@@ -1,5 +1,13 @@
 # 验证记录
 
+## 2026-12-13 · 名单标题悬停
+
+- 本机 Safari 确认 Monitor Focus 分组标题和 Holdings 标题的悬停底色贴齐面板左缘，右端使用共用 12px 内距和半圆。两个标题均可折叠并重新展开。Scan 和 Review 复用同一标题样式，本轮浏览器核对限于 Monitor。
+
+## 2026-12-13 · Review 名单精简
+
+- 本机 Safari 使用真实 Review 名单，确认 Trades 和 Focus 直接显示分组。Trades 折角随行悬停出现，点击原位置可展开 Buy / Sell。TypeScript 构建通过。本轮验证限于 Review 前端。
+
 ## 2026-12-12 · Monitor 收盘换窗与 Scan 价格线
 
 - 本机隔离实例读取真实 Longbridge 5m 与 Massive Daily。用可控交易时钟验证切股恰逢 5m 收盘、同时间戳官方修正，以及移出 Monitor 后加入时浏览器接收递增版本。原生 Safari 验证按住拖动时保留历史画面，松手后同版换窗且时间锚点偏移低于 1 CSS px，回到最右端显示最新 K 线。双图分别就绪时，已就绪的日图价格线可操作。

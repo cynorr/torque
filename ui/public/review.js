@@ -1,6 +1,6 @@
 import { post } from './api.js';
 import { listNavigation, listSection, navigateList, nearbyListSymbols, searchCandidate } from './list-controls.js';
-import { detailLabel, detailToggle, listCells, listHeader, listMinimumWidth, revealSymbolRow, selectSymbolRow, setListColumns, symbolRow } from './symbol-row.js';
+import { detailLabel, detailToggle, listCells, listMinimumWidth, revealSymbolRow, selectSymbolRow, setListColumns, symbolRow } from './symbol-row.js';
 import { $, dayKey } from './types.js';
 const labels = { trades: 'Trades', focus: 'Focus' };
 const tradeDate = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -221,11 +221,11 @@ export class ReviewList {
                 result.append(empty);
             }
             setListColumns(content, columns);
-            listHeader(header, columns, () => { });
-            header.hidden = !!query && !groups.size;
+            header.hidden = true;
+            header.replaceChildren();
             host.replaceChildren(result);
             scroller.scrollTop = top;
-            this.width(listMinimumWidth(header, content));
+            this.width(listMinimumWidth(content));
         }
         for (const [symbol, row] of this.rows)
             selectSymbolRow(row, symbol === this.selected);

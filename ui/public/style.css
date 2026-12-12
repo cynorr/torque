@@ -157,7 +157,16 @@ button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px
 .list-body .list-columns { position: sticky; top: 0; z-index: 2; height: 24px; background: var(--color-white); }
 .list-columns .count-badge { margin-inline-start: 3px; color: var(--color-ink); }
 .group { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px 0; font-size: var(--font-row); font-weight: 600; color: #747c87; }
-.section-toggle { display: inline-flex; align-items: center; gap: calc(var(--list-symbol-indent) - var(--list-chevron-width)); font: inherit; padding: 5px 0; }
+.section-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--list-symbol-indent) - var(--list-chevron-width));
+    font: inherit;
+    padding-block: 5px;
+    padding-inline: var(--list-content-inset) var(--list-column-gap);
+    margin-inline: calc(-1 * var(--list-content-inset)) calc(-1 * var(--list-column-gap));
+    border-radius: 0 999px 999px 0;
+}
 .list-chevron { display: inline-grid; place-items: center; flex: none; width: var(--list-chevron-width); height: 16px; }
 .list-chevron::before { content: ""; width: var(--list-chevron-size, 5px); height: var(--list-chevron-size, 5px); border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; translate: var(--list-chevron-shift, 0px) 0; transform: rotate(-45deg); }
 .section-toggle > .list-chevron { color: var(--color-ink); }
@@ -439,6 +448,8 @@ button:disabled { cursor: default; opacity: .45; }
 .holding-detail-node { position: absolute; z-index: 1; left: calc(var(--holding-tree-x) + 10px); top: 50%; transform: translateY(-50%); width: 5px; height: 5px; border: 1px solid currentColor; border-radius: 50%; color: var(--color-muted); background: var(--color-white); pointer-events: none; }
 .holding-trade:is([data-detail-kind="Sold"], [data-detail-kind="Stop"]) .holding-detail-node { background: currentColor; }
 [data-mode="review"] #symbols .symbol-row { touch-action: pan-y; }
+[data-mode="review"] #symbols .symbol-disclosure::before { opacity: 0; }
+:where([data-mode="review"]:not(.keyboard-row-nav)) #symbols .symbol-row:hover .symbol-disclosure::before { opacity: 1; }
 .review-trade .holding-detail-label { gap: var(--list-column-gap); }
 .review-trade [data-part="kind"] { flex: 0 0 3.5ch; }
 [data-review-event] { display: inline-grid; grid-template-columns: 6ch max-content; column-gap: .5ch; padding: 2px 0; text-align: start; }

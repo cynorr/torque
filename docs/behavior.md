@@ -4,7 +4,7 @@
 
 ## Alert 与入选规则
 
-Alert 的范围、Regular 触发、Scan/Monitor 共用、持久化、图表操作、统一未读提醒与后台声音只在 [alert.md](alert.md) 维护。手动及 Alert 移入 Focus 的重新分类与 section 首位规则只在 [list-design.md](list-design.md#统一移入-focus) 维护。两项已接入现有后台；实际验证范围见 [validation.md](validation.md)。
+Scan 画线与名单操作各自保存。价格线的触发范围、持久化、图表操作与后台声音见 [Alert](alert.md)。移入 Focus 的分类与顺序见 [List 设计](list-design.md#统一移入-focus)。
 
 Alert 悬停价格胶囊、双图改价及其删除操作见 [Alert 图表交互](alert.md#图表交互)；图表统一线段虚线、横纵独立的自由十字线和 Vol 显示只在 [Chart UI](chart-ui.md) 维护。
 
@@ -46,7 +46,7 @@ Massive 数据要求、拆股/整数成交量、来源时段与筛选配置统�
 
 历史成交和 Focus 使用独立复盘名单。Daily 复用 Massive 已发布数据，与下载的盘中周期独立就绪。复盘名单独立于实时订阅、提醒和交易操作。需求、数据范围、搜索与图表见 [Review](review.md)。
 
-三个模式切股时先显示浏览器已缓存的行情。邻近目标的 Daily 从本地历史提前读取。图表显示规则见 [Chart UI](chart-ui.md#data-boundaries)。
+三个模式预读当前名单的短窗，并为其他模式保留入口。切股先显示已缓存的行情，回看按视口连续读取本地历史。图表显示规则见 [Chart UI](chart-ui.md#chart-preloading-and-historical-windows)。
 
 ## List、Tag 与 Filter
 

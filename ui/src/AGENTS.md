@@ -7,7 +7,7 @@
 - Review 需求见 [Review](../../docs/review.md)。`list-controls.ts` 维护共用分组导航、键盘选股、翻组、预读目标、Section 与搜索候选。`review.ts` 管名单和 tab 状态，`review-charts.ts` 管事件标记与视口。Daily 的百分比比例与 F 统一由 `daily-chart-view.ts` 管理。
 - `layout.ts` 负责图表等宽分配与唯一图表组/List 分隔条。`main.ts` 负责模式和图表选择来源、页面内按 symbol 记忆的 [Intraday 周期](../../docs/chart-ui.md#mouse-zoom-and-periods)、R 重置可见图、按住 D 的价格区标记和共用名单悬停开关。样式在 `../public/style.css`，静态结构在 `../public/index.html`。
 - `additional-info.ts`：独立信息身份校验、分类显示精简、可空格式化及纽约自然日财报文案；原始分类保留在数据契约中，数据和文案见 [Additional Info](../../docs/additional-info.md)，财报配色见 [Chart UI](../../docs/chart-ui.md#headers-and-information)，不改变bar revision或Ready。
-- 前端美元金额、MDV20 和 Dollar Vol 复用 `types.ts` 的格式化函数，精度和范围见 [UI](../../docs/ui.md#金额格式)。三个模式都校验 WebSocket 的选择身份，`chart-history.ts` 共用历史缓存、版本合并和本地 Daily 预读。
+- 前端美元金额、MDV20 和 Dollar Vol 复用 `types.ts`。各模式保留 WebSocket 选择身份校验。`chart-history.ts` 维护预读、入口和版本缓存，`chart-viewport.ts` 按可见时间提交同版本历史页。需求见 [Chart UI](../../docs/chart-ui.md#chart-preloading-and-historical-windows)。
 - `chart.ts`：共用图表、十字线、成交额、交易日联动和 Intraday 首根 K 线标记。标记使用公开 pane primitive，以已加载 K 线判定最近交易日，规则见 [Linked trading day](../../docs/chart-ui.md#linked-trading-day)。`daily-chart-view.ts`：Daily 坐标策略、等比缩放、F 价格预览和裁切 primitive，唯一需求见 [Daily setup scale](../../docs/chart-ui.md#daily-setup-scale)。`chart-settings.ts` 维护统一图形参数，修改后构建并刷新页面。
 - 图表调整首先遵守 [Chart 首要开发准则](../../docs/chart-ui.md#implementation-principle)，优先内置参数和公开 API，保持 vendor 源码原样。
 - 名单归属、自动标签、Hidden 期限由后端计算；财报Earnings与形态负面Tag共用分类和Filters，优先级见List设计；自动 Excluded 仅当天候选可见，成员新出现只显示 NEW 标记。Filter、格式化和拖拽显示不能扩大行情订阅，也不能改变底层增长数值或计算口径。
@@ -18,7 +18,7 @@
 - TS 源码是维护入口；在项目根目录用 `npm run build --prefix ui` 生成对应 public JS，不直接修改生成 JS。保留图表 vendor 文件与许可。
 - Torque 的网页标题维护在 `ui/public/index.html`，Safari 网页 App 名称与图标由静态 manifest 提供。品牌文件归到 `ui/public/brand/`，图形规格只在 [Logo / Icon](../../docs/ui.md#品牌与平台实现) 维护。
 - Warning 统一用 `warnings.ts` 与共用胶囊 CSS，个股图标由 `symbol-row.ts` 创建和更新。严重原因直显，细粒度按图标就地展开；使用现有表头空间，Chart 告警不占绘图区高度，Holdings 告警不增加标题行。位置与交互见 [Warning](../../docs/ui.md#warning)。
-- Alert 创建价格取鼠标水平线，Scan/Monitor 共用 symbol 归属；UI 不计算名单分类或直接请求券商，入选 Focus 交由同一后端操作完成，详细规则不在这里重复。
+- Alert 创建价格取鼠标水平线。每张图使用自己已就绪的 symbol 绘制和编辑，保存成功后原位显示。规则见 [Alert](../../docs/alert.md)。
 - `alerts.ts`：公开图表primitive、手势、mutation和错误；`attention.ts`：仅symbol row的统一最新未读/节拍外观，不聚合标题；`main.ts`：所有选图和当前chart更新统一read，不区分主动/自动、不等待渲染。未读快捷键统一调用各名单jumpUnread，具体映射只维护在List交互，复用当前分组/排序，不改Tag筛选或另存游标。API持久化结果才更新横线，已读不改变灰线或generation，不建倒计时删除；未读有效期只按Alert需求由后台维护。
 - 只验证本次改动相关的离线场景；live 必须有明确范围与时限。同步唯一 UI 文档和必要产品文档，不新增交易入口、Atomic feature 自动 Alert 或通用框架。
 

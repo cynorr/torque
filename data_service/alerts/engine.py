@@ -45,13 +45,17 @@ class AlertEngine:
             CREATE TABLE IF NOT EXISTS alerts (
                 id TEXT PRIMARY KEY, symbol TEXT NOT NULL, price_cents INTEGER NOT NULL,
                 generation INTEGER NOT NULL, state TEXT NOT NULL,
-                created_at REAL NOT NULL, updated_at REAL NOT NULL, expires_at REAL NOT NULL);
+                created_at REAL NOT NULL, updated_at REAL NOT NULL, expires_at REAL NOT NULL,
+                focus_only INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS unread (
                 symbol TEXT PRIMARY KEY, direction TEXT NOT NULL, level INTEGER NOT NULL, fired_at REAL NOT NULL,
                 source TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS paused_auto (
                 symbol TEXT PRIMARY KEY, day TEXT NOT NULL);
         ''')
+        if 'focus_only' not in {row['name'] for row in self.db.execute('PRAGMA table_info(alerts)')}:
+            with self.db:
+                self.db.execute('ALTER TABLE alerts ADD COLUMN focus_only INTEGER NOT NULL DEFAULT 0')
         columns = {row['name'] for row in self.db.execute('PRAGMA table_info(unread)')}
         if 'level' not in columns:
             with self.db:
@@ -65,6 +69,7 @@ class AlertEngine:
         self.alerts = {row['id']: dict(row) for row in self.db.execute('SELECT * FROM alerts')}
         self.by_symbol = {}
         self.baselines, self.latest = {}, {}
+        self.focus = set()
         self.allowed, self.scope_known = set(), False
         self.revision, self.error = 0, None
         self.watchers = set()
@@ -104,19 +109,25 @@ class AlertEngine:
                 self.db.executemany('DELETE FROM unread WHERE symbol=?', [(symbol,) for symbol in stale])
             self._signal()
 
-    def maintain(self, allowed, scope_known):
+    def maintain(self, focus, scope_known, *, holdings=()):
         now = self.now()
         if now - self.heartbeat > 30:
             self.reset()
         self.heartbeat = now
-        allowed = set(allowed)
+        focus = set(focus)
+        allowed = focus | set(holdings)
+        for symbol in self.focus - focus:
+            for alert in self.by_symbol.get(symbol, ()):
+                if alert['focus_only']:
+                    self.baselines.pop(alert['id'], None)
+        self.focus = focus
         if allowed != self.allowed or scope_known != self.scope_known:
             self.revision += 1
         self.allowed, self.scope_known = allowed, scope_known
         self._clean_unread(now)
         self._roll_auto_pauses(now)
         removed = [a['id'] for a in self.alerts.values() if a['expires_at'] <= now or
-                   (scope_known and a['symbol'] not in allowed)]
+                   (scope_known and not a['focus_only'] and a['symbol'] not in allowed)]
         if removed:
             with self.db:
                 self.db.executemany('DELETE FROM alerts WHERE id=?', [(key,) for key in removed])
@@ -135,21 +146,25 @@ class AlertEngine:
 
     def _baseline(self, alert):
         quote = self.latest.get(alert['symbol'])
-        if quote and self._regular_day(self.now(), quote['timestamp']):
+        if quote and self._eligible(alert) and self._regular_day(self.now(), quote['timestamp']):
             self.baselines[alert['id']] = (quote['day'], quote['last_price'])
         else:
             self.baselines.pop(alert['id'], None)
 
-    def create(self, symbol, price):
-        """Core function entry; callers establish Focus/Holdings eligibility first."""
+    def _eligible(self, alert):
+        return alert['symbol'] in (self.focus if alert['focus_only'] else self.allowed)
+
+    def create(self, symbol, price, *, focus_only=False):
         symbol, cents = symbol_key(symbol), price_cents(price)
-        if symbol not in self.allowed:
+        if not focus_only and symbol not in self.allowed:
             raise ValueError('Alert symbol must be in current Focus or Holdings')
         now = self.now()
         alert = dict(id=uuid.uuid4().hex, symbol=symbol, price_cents=cents, generation=1,
-                     state='active', created_at=now, updated_at=now, expires_at=now + LIFETIME)
+                     state='active', created_at=now, updated_at=now, expires_at=now + LIFETIME,
+                     focus_only=int(focus_only))
         with self.db:
-            self.db.execute('INSERT INTO alerts VALUES (:id,:symbol,:price_cents,:generation,:state,:created_at,:updated_at,:expires_at)', alert)
+            self.db.execute('''INSERT INTO alerts (id,symbol,price_cents,generation,state,created_at,updated_at,expires_at,focus_only)
+                               VALUES (:id,:symbol,:price_cents,:generation,:state,:created_at,:updated_at,:expires_at,:focus_only)''', alert)
         self.alerts[alert['id']] = alert
         self._baseline(alert)
         self._changed()
@@ -158,7 +173,7 @@ class AlertEngine:
     def rearm(self, key, price, expected_generation=None):
         cents = price_cents(price)
         alert = self.alerts.get(key)
-        if not alert or alert['symbol'] not in self.allowed:
+        if not alert or (not alert['focus_only'] and alert['symbol'] not in self.allowed):
             raise ValueError('Alert is no longer available')
         if expected_generation is not None and (type(expected_generation) is not int or expected_generation != alert['generation']):
             raise ValueError('Alert changed; please select it again')
@@ -267,7 +282,7 @@ class AlertEngine:
             return
         self.latest[symbol] = dict(quote, day=day)
         for alert in list(self.by_symbol.get(symbol, [])):
-            if alert['state'] != 'active' or alert['expires_at'] <= now:
+            if alert['state'] != 'active' or alert['expires_at'] <= now or not self._eligible(alert):
                 continue
             baseline = self.baselines.get(alert['id'])
             self.baselines[alert['id']] = day, price

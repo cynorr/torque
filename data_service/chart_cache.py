@@ -18,6 +18,7 @@ class ChartCache:
         self.live, self.live_revisions = {}, {}
         self.history, self.dependencies, self.summaries = {}, {}, {}
         self.trade_atrs = {}
+        self.revision = 0
 
     def apply_candle(self, symbol, tf, row):
         return self.apply_candles(symbol, tf, [row])
@@ -65,10 +66,10 @@ class ChartCache:
             previous = self.history.get(key)
             base = closed_series(rows, tf, self.calendar, previous[1] if previous else None)
             if base is not None:
-                revision = previous[0] + 1 if previous else 1
+                self.revision += 1
                 bars = [Bar(symbol, tf, row['time'], row['open'], row['high'], row['low'],
                             row['close'], row['volume'], row.get('turnover')) for row in rows]
-                self.history[key] = revision, rows, base, bars
+                self.history[key] = self.revision, rows, base, bars
             self.dependencies[key] = dependency
         return self.history[key]
 

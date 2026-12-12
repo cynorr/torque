@@ -67,6 +67,7 @@ export type ChartData = {
     indicators?: Record<string, Point[]>;
     active: Row | null;
     indicator_preview: Record<string, Point>;
+    window?: { page: number; offset: number; total: number };
 };
 export type QuoteValue = {
     last_price: number;
@@ -112,6 +113,7 @@ export type View = {
     timeframe: string;
     server_time: number;
     run_id: string;
+    history_id?: string;
     mode?: string;
     app_mode?: AppMode;
     mock?: boolean;

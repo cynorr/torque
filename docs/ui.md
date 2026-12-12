@@ -16,11 +16,13 @@ Updated 2026-12-10. This file is the UI entry point and the only current specifi
 
 ## Chart UI
 
+Chart preloading, short-window caching and continuous historical navigation are specified in [Chart preloading and historical windows](chart-ui.md#chart-preloading-and-historical-windows).
+
 Chart layout, colors, margins, [headers and metric typography](chart-ui.md#headers-and-information), [turnover readout and five-day comparison](chart-ui.md#turnover-comparison), [Daily setup scale, coupled zoom, Reset and F price fit](chart-ui.md#daily-setup-scale), [Intraday period selection](chart-ui.md#mouse-zoom-and-periods), [Intraday day markers and trading-day linking](chart-ui.md#linked-trading-day), and status are maintained in [chart-ui.md](chart-ui.md). Longbridge cache freshness is defined only in [longbridge-data.md](longbridge-data.md); refresh uses a weak status hint while existing charts and valid values remain visible. Optional company names, concise category labels, market cap and earnings are governed by [Additional Info](additional-info.md), independently of chart data and Ready. All charts use the same manually adjustable default spacing; normal visible history depends on that spacing and panel width.
 
 ## Alert UI
 
-Scan/Monitor 图表设置、横线操作、统一未读提醒与后台声音的唯一详细要求见 [alert.md](alert.md)。图形及其颜色只在本文件下方 [Alert 图形](#alert-图形) 维护；加入 Focus 的分类规则见 [List 入选规则](list-design.md#统一移入-focus)。当前实现为公开series primitive、图表手势与Regular内持久未读状态；所有选图/当前chart更新统一已读，收盘清理。未读跳转与保留Tag筛选的规则见[List交互](list-interactions.md#未读-alert-导航)。
+Scan/Monitor 价格线及图表就绪、统一未读提醒与后台声音的唯一详细要求见 [Alert](alert.md)。图形及颜色见 [Alert 图形](#alert-图形)。未读跳转与 Tag 筛选规则见 [List 交互](list-interactions.md#未读-alert-导航)。
 
 ## Warning
 

@@ -15,7 +15,7 @@
 
 Longbridge 服务 Monitor 的 Daily / Intraday、名单、持仓行情、Alert 和 Intraday State，以及 Scan 的最新价格标记。完整行情范围为当前 Focus 及 Schwab 当前持仓、活动订单和 Sold Today 的并集，symbol 去重；只从当前账户/订单快照派生，不使用其他历史成交扩大范围。Schwab账户与订单范围见 [Schwab 账户与交易](schwab.md)。这些 symbol 请求 Quote、Trade 和官方 K 线，并进入既有 Alert 白名单。活动 Entry 已在此完整行情范围内，盘中监控角色见 [Intraday State](intraday-state.md#范围与原则)。
 
-正式服务持续订阅当前 workspace 完整 Discover / Focus / Excluded（含 Hidden）的 Quote。折叠、Filter、选股及切模式都沿用同一范围。Review 名单独立于实时订阅。Focus / Holdings仍保留完整行情，其余成员仅Quote，不请求Trade/candle或历史、不写bars、不加入Alert。全部按symbol去重，名单变化按差集增删；切模式复用已有订阅和缓存。三名单通常少于200只，沿用官方批量订阅及快照，不新增分批上限。
+正式服务持续订阅当前 workspace 完整 Discover / Focus / Excluded（含 Hidden）的 Quote。折叠、Filter、选股及切模式都沿用同一范围。Review 名单独立于实时订阅。Focus / Holdings 保留完整行情，其余成员仅 Quote。按 symbol 去重，名单变化按差集增删，切模式复用订阅和缓存。三名单通常少于 200 只，沿用官方批量订阅及快照。价格线的触发资格见 [Alert](alert.md#创建与有效范围)。
 
 唯一 SDK 入口为 `data_service/longbridge/client.py`。主账号提供应用使用的报价；官方 K 线与 SDK candle 通过统一入口选择所属账号，各账号独立复用 `AsyncQuoteContext`。context 持有连接、订阅和 candle 内存，关闭网页不停止后台。账号生命周期与访问台账只维护在 [多账号文档](longbridge-accounts.md)。
 

@@ -11,7 +11,7 @@ import { rankedRows, type IntradayState } from './intraday-state.js';
 import { listSection, navigateList, nearbyListSymbols, searchCandidate, type Candidate } from './list-controls.js';
 import type { ReviewList, ReviewState } from './review.js';
 
-export type ListState = { schwab?: import('./schwab-data.js').SchwabState | null; trading_enabled?: boolean; type?: string; board: Ticker[]; editable: boolean; mode?: string; app_mode?: AppMode; run_id?: string; mock?: boolean; date?: string; dates?: string[]; preferences?: Preferences; workspace_error?: string | null; notice?: string; holding_symbols?: string[]; current_regular_session?: boolean; massive?: MassiveState | null; scan_running?: boolean; intraday?: IntradayState; quote_health?: string | null; quote_warnings?: Record<string, string>; earnings_warning?: boolean; review_available?: boolean; review_error?: string | null; review?: ReviewState };
+export type ListState = { schwab?: import('./schwab-data.js').SchwabState | null; trading_enabled?: boolean; type?: string; board: Ticker[]; editable: boolean; mode?: string; app_mode?: AppMode; run_id?: string; history_id?: string; daily_revision?: number; mock?: boolean; date?: string; dates?: string[]; preferences?: Preferences; workspace_error?: string | null; notice?: string; holding_symbols?: string[]; current_regular_session?: boolean; massive?: MassiveState | null; scan_running?: boolean; intraday?: IntradayState; quote_health?: string | null; quote_warnings?: Record<string, string>; earnings_warning?: boolean; review_available?: boolean; review_error?: string | null; review?: ReviewState };
 
 type Search = { list: string; section: string; candidate?: Candidate; message: string; lookup?: Promise<Candidate | null> };
 
@@ -350,7 +350,7 @@ export class Watchlist {
         this.rows.get(this.selected)?.scrollIntoView({ block: 'nearest' });
     }
 
-    update(data: ListState, maintainSelection = true) {
+    update(data: ListState, maintainSelection = true, redraw = true) {
         this.tickers = data.board; this.preferences = data.preferences ?? this.preferences;
         this.editable = data.editable;
         this.regularSession = data.current_regular_session === true;
@@ -362,7 +362,7 @@ export class Watchlist {
         const members = (this.scan?.available(this.tickers) ?? this.tickers).filter(t => t.status === (this.scan?.activeList ?? 'focus'));
         if (maintainSelection && !this.isAdvancing() && !members.some(t => t.symbol === this.selected) && (this.selected || visible.length))
             this.onSelect(visible[0]?.symbol ?? '');
-        this.render();
+        if (redraw) this.render();
     }
 
     private clearDrop() {

@@ -6,7 +6,7 @@ Additional Info 的唯一需求见 [docs/additional-info.md](../docs/additional-
 
 复盘需求见 [Review](../docs/review.md)。`massive/history.py` 持有 Scan 和 Review 共用的已发布日线版本和图表缓存。`review.py` 管盘中分页续传与覆盖、成交标记、Focus 日期投影及盘中版本。Workbench 在页间安排 Massive 请求，Review 日线和盘中图独立推送，故障归属各自的模式与图表。
 
-- 本地图表预读复用 `GET /v1/chart?timeframe=1d`。Workbench 名单与图表使用同一 `run_id`。`http_api.py` 校验缓存版本的上下文并立即唤醒当前选择的发送任务。传输契约见 [开发维护](../docs/development.md#传输)。
+- 本地图表预读复用 `GET /v1/chart`。`chart_window.py` 在完整指标序列上选窗，`history_id` 标识行情上下文，`http_api.py` 用 `run_id` 校验当前选择的缓存版本并唤醒发送。传输契约见 [开发维护](../docs/development.md#传输)。
 
 - `longbridge/`仅含官方SDK入口、多账号访问台账、实时订阅与历史获取/检查；`market.py`组合行情、名单及盘中状态；`massive/pipeline.py`管理Massive准备任务。共享Bar、持久化和OHLC诊断集中在`storage.py`，图表序列与指标缓存集中在`chart_cache.py`，来源包不作为共用工具入口。
 - 列表快照发布全局 Quote 健康和逐股报价故障。历史状态只由图表和诊断入口计算，名单刷新不逐股读取历史诊断。Schwab 账户告警读取状态投影，交易网关不参与界面告警。
@@ -15,10 +15,10 @@ Additional Info 的唯一需求见 [docs/additional-info.md](../docs/additional-
 - Workbench 基于 Schwab 账户投影分配盘中监控角色，规则见 [Intraday State](../docs/intraday-state.md)。
 - `workspace.py` 管三名单归属、顺序、迁移与同步保存；`list_rules.py` 依据保存的条件计算逐股 Tag 和分类，不请求行情；财报日期由Workbench在当前名单的list_snapshot统一补入，纯日期算子位于features/events.py，不写回行情截面。
 - Scan/Monitor 的 Focus Release 共用现有名单移动及重新分类。自动报警暂停与撤回由 AlertEngine 负责，交易网关保持独立。
-- 手动与 Alert 移入 Focus 共用 [统一入选规则](../docs/list-design.md#统一移入-focus)；不继承来源 Tag/人工 section，不由 Alert 另写分类逻辑。
+- 显式加入 Focus 复用 [统一入选规则](../docs/list-design.md#统一移入-focus)。Alert 创建独立保存，触发资格以 [Alert](../docs/alert.md#创建与有效范围) 为准。
 - `preferences.py` 向前端提供 `filter-catalog.json`；条件由前端目录生成，后端原样保存，不重复增加条件字段/规则格式校验。Tag 的 `role` 决定用途，名称可以改。
 - 完整实时行情覆盖 Focus 与独立 Holdings，Discover/Excluded 为 Quote-only。切模式保留同一后台订阅，Review 名单独立。Quote 开启 Overnight，统一 latest 按 timestamp 选价并保留 trade_session。范围只在 Longbridge 数据要求维护。
-- Longbridge SDK 保留当天原生周期序列，ChartCache统一叠加官方closed，并从 30m 派生常规图表接口的整点 1h。1h 复用 30m 的调度与历史状态，仅存内存。盘中量比消费原生分钟序列。同日恢复用SQLite成功批次和最新官方closed判断缺口，刷新/恢复期间保留有效显示。接口与生命周期见Longbridge数据要求。
+- Longbridge SDK 保留当天原生周期序列，ChartCache统一叠加官方closed，并从 30m 派生常规图表接口的整点 1h。1h 复用 30m 的调度与历史状态，仅存内存。图表版本在 ChartCache 实例内递增。盘中量比消费原生分钟序列。同日恢复用SQLite成功批次和最新官方closed判断缺口，刷新/恢复期间保留有效显示。接口与生命周期见Longbridge数据要求。
 - 候选、当日人工 Discover、Focus 和有效 Hidden 计算完整特征。只继承 Focus 和有效 Hidden；机器 Excluded 为当天候选的派生结果，不保存成员身份。Focus 仍每日自动淘汰；已非候选的淘汰成员直接退出。Hidden 七个自然日内跳过分类；到期非候选退出。新进入 section 的成员在队首。
 - 日分类改动使用 `tests/test_list_rules.py` 的现有真实截面/名单及真实 SQLite 做定向验证；不为此连接真实券商或建立 Mock。
 

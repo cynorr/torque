@@ -51,8 +51,8 @@ export class DailyChartView implements ISeriesPrimitive {
     }
     attached(parameter: SeriesAttachedParameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => {}; }
-    update(closed: Row[], active: Row | null) {
-        const closes = closed.slice(-DAILY_ANCHOR_BARS).map(row => row.close).sort((a, b) => a - b);
+    update(closed: Row[], active: Row | null, anchor = closed) {
+        const closes = anchor.slice(-DAILY_ANCHOR_BARS).map(row => row.close).sort((a, b) => a - b);
         const middle = Math.floor(closes.length / 2);
         this.anchor = closes.length ? (closes[middle] + closes[Math.floor((closes.length - 1) / 2)]) / 2 : undefined;
         this.rows = [...closed, ...(active ? [active] : [])];

@@ -93,6 +93,9 @@ class Review:
         self.revision = self.events_revision = 0
         self.intraday_versions = defaultdict(int)
         self._chart = lru_cache(maxsize=10)(self._read_chart)
+        self.active_symbol = ''
+        self.active_charts = {}
+        self.chart_reads = {}
         self.snapshots = {}
         self.focus, self.trades, self.searches = {}, {}, {}
         self.target = self.floor = None
@@ -362,6 +365,7 @@ class Review:
 
         return {'session': self.session, 'revision': self.revision, 'events_revision': self.events_revision,
                 'daily_error': self.daily.error,
+                'chart_revisions': dict(self.intraday_versions),
                 'trades': board(self.trades), 'focus': board(self.focus),
                 'unclassified': sorted(self.searches.keys() - self.trades.keys() - self.focus.keys()),
                 'job': self.job, 'errors': self.errors, 'error': self.error, 'trade_error': self.trade_error,
@@ -376,11 +380,37 @@ class Review:
         base = closed_series(rows, period, self.calendar)
         return {**chart, 'bars': rows, 'indicators': base['series']}, None, None
 
+    def keep_active(self, symbol, period=None):
+        if symbol != self.active_symbol:
+            self.active_symbol = symbol
+            self.active_charts.clear()
+        if period and period != '1d':
+            revision = self.intraday_versions.get(symbol, 0)
+            if (period, revision) not in self.active_charts:
+                asyncio.create_task(self.chart(symbol, period, revision))
+
+    async def _load_chart(self, symbol, period, revision):
+        try:
+            part = await asyncio.to_thread(self._chart, symbol, period, revision)
+            if symbol == self.active_symbol and revision == self.intraday_versions.get(symbol, 0):
+                for key in list(self.active_charts):
+                    if key[0] == period:
+                        del self.active_charts[key]
+                self.active_charts[period, revision] = part
+            return part
+        finally:
+            self.chart_reads.pop((symbol, period, revision), None)
+
     async def chart(self, symbol, period, revision):
         try:
             if period == '1d':
                 return await asyncio.to_thread(self.daily.chart, symbol, self.daily.completed_date, revision)
-            return await asyncio.to_thread(self._chart, symbol, period, revision)
+            if symbol == self.active_symbol and (period, revision) in self.active_charts:
+                return self.active_charts[period, revision]
+            key = symbol, period, revision
+            if key not in self.chart_reads:
+                self.chart_reads[key] = asyncio.create_task(self._load_chart(*key))
+            return await asyncio.shield(self.chart_reads[key])
         except (OSError, sqlite3.Error, ValueError):
             log.exception('Review chart unavailable for %s %s', symbol, period)
             chart = {'revision': revision, 'active': None, 'indicator_preview': {}}
@@ -391,14 +421,16 @@ class Review:
         warnings = {tf: warning for tf, (_, _, warning) in parts.items() if warning}
         summary = parts['1d'][1] if '1d' in parts else None
         return {'app_mode': 'review', 'mode': 'review', 'symbol': symbol, 'timeframe': period,
-                'run_id': self.session, 'server_time': int(time.time()), 'charts': charts,
+                'run_id': self.session, 'history_id': self.session, 'server_time': int(time.time()), 'charts': charts,
                 **({'summary': summary} if summary is not None else {}),
                 'quote': {'regular': None, 'extended': {}, 'latest': None, 'connection_health': 'OFFLINE'},
                 'status': {'stage': 'full' if any(chart.get('bars') for chart in charts.values()) else 'loading',
                            'errors': [], 'warnings': warnings}}
 
-    async def view(self, symbol, period):
+    async def view(self, symbol, period, *, only=False):
         versions = self.chart_versions(symbol, period)
+        if only:
+            versions = {period: versions[period]}
         charts = await asyncio.gather(*(self.chart(symbol, tf, revision) for tf, revision in versions.items()))
         return self.view_payload(symbol, period, dict(zip(versions, charts)))
 

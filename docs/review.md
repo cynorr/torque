@@ -28,5 +28,5 @@ Review 与 Monitor 共用美东时间网格、OHLCV 聚合和图表指标。Revi
 
 - Trades 和 Focus 按美东周倒序，周标题只显示该周周一的日期。每个 tab 每股一行，归入最后成交或最后在列日期所在周。主行只显示 Symbol。Trades 展开后显示该股全部 Buy / Sell，日期和美东时间各自对齐，格式为 `Dec 11 13:04`。Focus 直接选股。切换保留各自的选择、折叠、滚动和视口，以及 Trades 明细的展开状态。共用样式见 [List UI](ui.md#list-ui)。
 - Search 先跳转已有股票。确认新 ticker 后存入共用 Unclassified 并排队。准备状态与成交上次成功同步日期显示在名单工具栏。
-- Daily 与所选盘中周期独立就绪和报错，Daily 重建完成后自动更新。平移、缩放和事件定位使用页面已载入的数据。默认盘中 1h，图表尺度、F 和切股预读见 [Chart UI](chart-ui.md)。
+- Daily 与所选盘中周期独立就绪和报错，Daily 重建完成后自动更新。首次回看或定位成交可从本地历史补齐目标窗口。默认盘中 1h，显示与预读见 [Chart UI](chart-ui.md#chart-preloading-and-historical-windows)。
 - Buy 和 Sell 按真实成交时间对齐 K 线。点击成交后保留时间，盘中补齐或切周期后定位到对应的 Regular K 线。缺少对应 K 线时保留日线定位。Focus 在 Daily 用统一圆点标出每个在列日。

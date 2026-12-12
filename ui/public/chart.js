@@ -70,6 +70,9 @@ export class Panel {
     markers;
     onHover = () => { };
     onSelect = () => { };
+    onLatest = () => { };
+    dailyAnchor;
+    latestCandle;
     constructor(id, daily) {
         this.id = id;
         this.daily = daily;
@@ -154,7 +157,7 @@ export class Panel {
             const renderer = { draw: target => target.useMediaCoordinateSpace(({ context, mediaSize }) => {
                     if (!turnoverPane && !this.priceDayMarkersVisible)
                         return;
-                    const latest = this.active ?? this.rows.at(-1);
+                    const latest = this.latestCandle ?? this.active ?? this.rows.at(-1);
                     if (!latest)
                         return;
                     const latestDay = dayKey(latest.time);
@@ -193,7 +196,9 @@ export class Panel {
         this.priceDayMarkersVisible = visible;
         this.redrawDayMarkers?.();
     }
-    resetLatest() {
+    resetLatest(returnToLatest = true) {
+        if (returnToLatest)
+            this.onLatest();
         if (this.dailyView)
             this.dailyView.restore();
         else
@@ -283,16 +288,16 @@ export class Panel {
             this.quotePrice = { line: this.candles.createPriceLine(options), price };
     }
     histogram(row) { return row.turnover == null ? { time: row.time } : { time: row.time, value: row.turnover, color: candleColor(row) + '99' }; }
-    render(data, snapshot = false) {
+    render(data, snapshot = false, rightOffset) {
         if (snapshot) {
-            if (this.snapshotRevision === data.revision)
+            if (rightOffset === undefined && this.snapshotRevision === data.revision)
                 return;
             this.snapshotRevision = data.revision;
         }
         const next = data.active;
         const rebuild = data.bars !== undefined || this.active?.time !== next?.time;
         const scale = this.chart.timeScale();
-        const position = rebuild && this.fitted && scale.scrollPosition() < 0 ? this.position() : null;
+        const position = rightOffset === undefined && rebuild && this.fitted && scale.scrollPosition() < 0 ? this.position() : null;
         if (data.bars !== undefined) {
             this.rows = data.bars;
             this.indicators = data.indicators ?? {};
@@ -334,7 +339,11 @@ export class Panel {
                 else
                     syncSeries(line, points);
             }
-            if (replaced && position)
+            if (rightOffset !== undefined) {
+                if (Math.abs(scale.scrollPosition() - rightOffset) > 0.001)
+                    scale.scrollToPosition(rightOffset, false);
+            }
+            else if (replaced && position)
                 this.restorePosition(position);
             else if (replaced && this.fitted)
                 scale.scrollToPosition(1, false);
@@ -355,7 +364,7 @@ export class Panel {
             scale.scrollToPosition(1, false);
             this.fitted = true;
         }
-        this.dailyView?.update(this.rows, this.active);
+        this.dailyView?.update(this.rows, this.active, this.dailyAnchor);
         $(this.id + '-empty').hidden = !!latest;
         this.showCandleInfo(this.rowAt(this.hoveredTime) ?? latest);
         for (const name of Object.keys(this.lines)) {
@@ -425,7 +434,7 @@ export class Panel {
         scale.scrollToPosition(scale.scrollPosition() + logical - (range.from + range.to) / 2, false);
     }
 }
-export function linkTradingDay(daily, intraday, onChartSelect) {
+export function linkTradingDay(daily, intraday, onChartSelect, loadDay) {
     let linking = false, selectedTime, selectedDay;
     let exactIntraday = false;
     const restored = new Map();
@@ -446,6 +455,8 @@ export function linkTradingDay(daily, intraday, onChartSelect) {
                     panel.reveal(match);
                 restored.set(panel, panel.key);
             }
+            else if (source && time !== undefined)
+                loadDay?.(panel, time);
         }
     }
     for (const [source, peer] of [[daily, intraday], [intraday, daily]]) {

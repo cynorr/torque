@@ -405,19 +405,19 @@ class MarketService:
                 result['latest'] = result['regular']
         return result
 
-    def view(self, symbol, tf, revisions=None, source='watchlist'):
+    def view(self, symbol, tf, revisions=None, source='watchlist', *, only=False):
         self.store.check(symbol)
         if tf != '1d' and tf not in INTRADAY:
             raise ValueError('Invalid chart timeframe')
         now = int(self.now())
         charts = {}
-        for period in ('1d',) if tf == '1d' else ('1d', tf):
+        for period in (tf,) if only or tf == '1d' else ('1d', tf):
             charts[period] = self.charts.chart(symbol, period, now,
                 known_revision=None if revisions is None else revisions.get(period))
         status = self.status(symbol, now)
         return {'symbol': symbol, 'timeframe': tf, 'server_time': now, 'run_id': self.run_id, 'mode': self.mode, 'app_mode': 'monitor',
                 'charts': charts, 'quote': self.quote(symbol, now), 'status': status,
-                'summary': self.charts.summary(symbol, now)}
+                **({'summary': self.charts.summary(symbol, now)} if '1d' in charts else {})}
 
     def board(self):
         now = int(self.now())
@@ -452,7 +452,7 @@ class MarketService:
             if symbol is None:
                 raise ValueError('symbol is required')
             tf = query.get('timeframe', ['5m'])[0]
-            return self.view(symbol, tf)
+            return self.view(symbol, tf, only=query.get('only') == ['1'])
         if path == '/v1/bars':
             if symbol is None:
                 raise ValueError('symbol is required')

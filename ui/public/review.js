@@ -17,6 +17,11 @@ function tabState() {
     return { symbol: '', event: undefined, position: undefined,
         scroll: 0, collapsed: new Set() };
 }
+function reviewItems(data, tab) {
+    return [...data[tab]].sort((a, b) => b.events[0].day.localeCompare(a.events[0].day) ||
+        (b.events[0].time ?? 0) - (a.events[0].time ?? 0) || a.symbol.localeCompare(b.symbol))
+        .concat(data.unclassified.map(symbol => ({ symbol, events: [] })));
+}
 export class ReviewList {
     select;
     capture;
@@ -40,7 +45,10 @@ export class ReviewList {
     }
     get selected() { return this.tabs[this.tab].symbol; }
     get selectedEvent() { return this.tabs[this.tab].event; }
-    get selectedSymbols() { return new Set(Object.values(this.tabs).map(tab => tab.symbol)); }
+    entry(data) {
+        const items = reviewItems(data, this.tab);
+        return items.some(item => item.symbol === this.selected) ? this.selected : items[0]?.symbol ?? '';
+    }
     events(symbol) { return this.items[this.tab].find(item => item.symbol === symbol)?.events ?? []; }
     clearEvent() { this.tabs[this.tab].event = undefined; }
     update(data) {
@@ -48,9 +56,7 @@ export class ReviewList {
         this.data = data;
         if (previous?.session !== data.session || previous.events_revision !== data.events_revision) {
             for (const tab of Object.keys(labels)) {
-                this.items[tab] = [...data[tab]].sort((a, b) => b.events[0].day.localeCompare(a.events[0].day) ||
-                    (b.events[0].time ?? 0) - (a.events[0].time ?? 0) || a.symbol.localeCompare(b.symbol))
-                    .concat(data.unclassified.map(symbol => ({ symbol, events: [] })));
+                this.items[tab] = reviewItems(data, tab);
                 if (!this.items[tab].some(item => item.symbol === this.tabs[tab].symbol)) {
                     this.tabs[tab].symbol = this.items[tab][0]?.symbol ?? '';
                     this.tabs[tab].event = undefined;

@@ -4,7 +4,7 @@
 
 [Schwab 账户与交易](docs/schwab.md) · [开发准则](docs/development-principles.md) · [List 需求与设计](docs/list-design.md) · [List UI](docs/ui.md#list-ui) · [List 交互](docs/list-interactions.md) · [Alert 需求](docs/alert.md) · [Chart UI](docs/chart-ui.md) · [Schwab 账户数据](docs/schwab.md) · [Schwab 持仓 UI](docs/schwab.md) · [Logo / Icon](docs/ui.md#logo--icon) · [运行逻辑](docs/behavior.md) · [开发维护](docs/development.md) · [UI 总入口](docs/ui.md) · [验证记录](docs/validation.md) · **[Longbridge 数据要求](docs/longbridge-data.md)** · [Longbridge 多账号与访问台账](docs/longbridge-accounts.md) · **[Massive 数据要求](docs/massive-data.md)** · [共用数据契约](docs/upstream-daily-data.md)
 
-Alert 与统一移入 Focus 已实现；完整需求分别见 [Alert](docs/alert.md) 与 [List 入选规则](docs/list-design.md#统一移入-focus)，模块维护入口为 [data_service/alerts/AGENTS.md](data_service/alerts/AGENTS.md)。
+Scan 可原位画价格线，触发资格由当前 Focus 决定。Alert 的完整需求见 [Alert](docs/alert.md)，模块维护入口为 [data_service/alerts/AGENTS.md](data_service/alerts/AGENTS.md)。
 
 Intraday State（盘中状态）提供 Focus、活动 Entry 与真实余仓的 Regular 状态、量比、自动声音和 In Play自动聚集；独立需求见 [intraday-state.md](docs/intraday-state.md)，模块入口见 [AGENTS.md](data_service/intraday_state/AGENTS.md)。参数在 [config/intraday-state.json](config/intraday-state.json)，修改后重启后台。
 
@@ -164,7 +164,7 @@ reconcile是有界真实近期窗口初始化，verify不联网。live验收需�
 | POST /v1/preferences | 同步保存完整Tag/显示偏好 |
 | GET /v1/filter-catalog | 唯一36字段目录 |
 | POST /v1/list | 查询、新增、删除、拖动、当日置顶/取消/置顶区调序；两模式共用三列表/主 section 移动 |
-| GET /v1/chart?symbol=PAYS.US&timeframe=1h | 只读图表。`timeframe=1d` 只读 Daily，Scan 始终只返回 Daily |
+| GET /v1/chart?symbol=PAYS.US&timeframe=1h | 只读图表。`limit` 选择短窗，`timeframe=1d` 只读 Daily |
 | GET /v1/universe、/v1/quotes、/v1/bars、/v1/readiness | Monitor诊断 |
 | GET /v1/schwab | 原生账户、订单、持仓和历史派生；只读已成功快照 |
 | WS /v1/stream | 唯一图表/名单更新通道 |

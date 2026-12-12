@@ -70,7 +70,10 @@ export class AlertChart {
             if (this.suppressed) { event.preventDefault(); event.stopImmediatePropagation(); if (name === 'click') this.suppressed = false; }
         }, true);
     }
-    rows() { return this.controller.active() ? this.controller.value?.alerts.filter(alert => alert.symbol === this.controller.symbol()) ?? [] : []; }
+    rows() {
+        const symbol = this.controller.symbol(this.panel);
+        return symbol ? this.controller.value?.alerts.filter(alert => alert.symbol === symbol) ?? [] : [];
+    }
     cents(alert: PriceAlert) { return this.controller.preview?.id === alert.id ? this.controller.preview.cents : alert.price_cents; }
     coordinate(alert: PriceAlert) { return this.panel.candles.priceToCoordinate(this.cents(alert) / 100); }
     hits(y: number) { return this.rows().filter(alert => nearPriceLine(this.coordinate(alert), y)); }
@@ -93,13 +96,14 @@ export class AlertChart {
     }
     private stop(event: PointerEvent) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
     private down(event: PointerEvent) {
-        if (!this.controller.active() || event.button !== 0 || !this.controller.symbol()) return;
+        const symbol = this.controller.symbol(this.panel);
+        if (event.button !== 0 || !symbol) return;
         const point = panePoint(this.panel, event);
         if (!point) return;
         // Pointerdown precedes the chart's mouse listeners, so alert gestures own this press.
         if (event.metaKey && event.altKey) {
             const price = this.panel.candles.coordinateToPrice(point.y);
-            if (price != null) { this.stop(event); void this.controller.create(price); }
+            if (price != null) { this.stop(event); void this.controller.create(symbol, price); }
             return;
         }
         if (this.remove.contains(event.target as Node)) {
@@ -157,8 +161,8 @@ export class AlertController {
     preview?: { id: string; cents: number };
     private layers: AlertChart[];
     private error = '';
-    constructor(panels: Panel[], public symbol: () => string, private mode: () => AppMode,
-                private created: (symbol: string) => Promise<void>, private changed: (value: AlertState) => void) {
+    constructor(panels: Panel[], private displayedSymbol: (panel: Panel) => string, private mode: () => AppMode,
+                private changed: (value: AlertState) => void) {
         this.layers = panels.map(panel => new AlertChart(panel, this));
         document.addEventListener('keydown', event => {
             if (!this.active() || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
@@ -171,6 +175,7 @@ export class AlertController {
         }, true);
     }
     active() { return this.mode() !== 'review'; }
+    symbol(panel: Panel) { return this.active() ? this.displayedSymbol(panel) : ''; }
     update(value: AlertState) {
         this.value = value;
         if (!value.alerts.some(alert => alert.id === this.selected)) this.selected = '';
@@ -179,19 +184,16 @@ export class AlertController {
     choose(id: string) { this.selected = id; this.redraw(); }
     changeSymbol() { this.layers.forEach(layer => layer.cancel()); this.choose(''); this.error = ''; this.render(); }
     redraw() { this.layers.forEach(layer => layer.primitive.requestUpdate()); }
-    async mutate(payload: object): Promise<boolean> {
-        if (!this.active()) return false;
+    async mutate(payload: object) {
+        if (!this.active()) return;
         try {
             const value = await post<AlertState>('alerts', payload);
             this.update(value);
-            this.error = ''; this.render(); return true;
-        } catch (error) { this.error = (error as Error).message; this.render(); return false; }
+            this.error = ''; this.render();
+        } catch (error) { this.error = (error as Error).message; this.render(); }
     }
-    async create(price: number) {
-        const target = this.symbol();
-        if (await this.mutate({ action: 'create', symbol: target, price, mode: this.mode() })) {
-            try { await this.created(target); } catch (error) { this.error = (error as Error).message; this.render(); }
-        }
+    create(symbol: string, price: number) {
+        return this.mutate({ action: 'create', symbol, price, mode: this.mode() });
     }
     async read(symbol: string) {
         if (this.value?.unread.some(notice => notice.symbol === symbol)) await this.mutate({ action: 'read', symbol });

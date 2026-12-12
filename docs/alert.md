@@ -1,6 +1,6 @@
 # Alert 需求
 
-更新：2026-11-24。提醒方式为后台独立播放声音与仅在所属 Regular 有效的 symbol 持久未读提醒。具体覆盖和未覆盖见 [validation.md](validation.md)。
+更新：2026-12-12。提醒方式为后台独立播放声音与仅在所属 Regular 有效的 symbol 持久未读提醒。具体覆盖和未覆盖见 [validation.md](validation.md)。
 
 本文件是 Alert 功能范围、触发、生命周期、图表操作、声音和验收的唯一需求入口。开发遵循 [development-principles.md](development-principles.md)，模块维护入口为 [data_service/alerts/AGENTS.md](../data_service/alerts/AGENTS.md)，职责与接口方案见 [development.md 的 Alert 章节](development.md#alert-实现)。移入 Focus 的完整规则只在 [List / 统一移入 Focus](list-design.md#统一移入-focus) 维护；图形与颜色的具体定义只在 [Logo / Icon](ui.md#alert-图形) 维护。
 
@@ -20,32 +20,19 @@
 - 每条 Alert 有独立 `alert_id`，按规范化的 `symbol`（例如 `AAPL.US`）归属和查询。同一 symbol 可以有多个 Alert，包括相同价格；symbol 不是唯一行主键。
 - 不以 Scan/Monitor、图表来源、日期、周期或 Holdings 批次区分 Alert。模式或周期切换不创建副本，Daily 与 Intraday 共用同一组 Alert。
 - Scan 与 Monitor 都允许设置、显示、选中、拖动和删除 Alert。Scan 使用 Daily，Monitor 使用 Daily/Intraday。Trade 横线的拖动独立处理，不触发 Alert 拖动；Command+Option 创建 Alert 保留优先权；Backspace 不撤交易订单。
-- Sold Today 不参与自动余仓风险报警，但不禁用已保存的手动价格线；手动线继续按 symbol 共用。同 symbol 同时持有和当天卖出，不复制检测、声音或未读。
+- Monitor 创建的手动线可在 Sold Today 所属 Holdings 范围内触发。手动线按 symbol 共用，同 symbol 的同时持有和当天卖出沿用一份检测、声音与未读。自动余仓风险规则见 [Intraday State](intraday-state.md)。
 - 创建价格就是按下鼠标左键时，鼠标纵坐标所对应水平线的价格；通过当前图表公开坐标 API 转换，不取 candle close、最高价、最低价或后台最新价，也不吸附 candle。
 - 后端把设置价格用 Decimal `ROUND_HALF_UP` 归一到两位小数，持久化为整数 cents；显示始终两位小数。价格必须有限且归一后大于零。
 - 直接保存点击得到的价格，不比较、不转换、不校正 Scan 与 Monitor 两种数据的价格口径。跨模式仍显示同一个数值。
 - 创建与改价可以在 Regular 之外进行；先持久化，等可用的 Regular 报价建立比较起点。
-- 历史 Scan 图表上的 Alert 操作也作用于当前有效 workspace 与当前 Alert 集合，不改写历史 workspace。历史名单本身的只读限制保留。
+- 历史 Scan 与当前 Scan 使用同一组价格线，触发资格取当前有效 workspace。
 
-## 创建时的名单处理
+## 创建与有效范围
 
-- 当前 Focus 或 Holdings（含当天清仓保留的 symbols）上创建 Alert，无需新增名单归属。Monitor 的 Holdings-only 选择保持独立，不强制加入 Focus。
-- 在 Scan 的 Discover 或任一 Excluded section（包括 Hidden、Extended、Broken、Under-50）图表上创建 Alert，立即将该 symbol 移入当前 Focus，然后保存 Alert；即使它同时属于 Holdings，这次 Scan 操作也执行入选 Focus。
-- 入选不弹确认、不等待下一次扫描，不依靠触发报警才移动。创建完成仍保持 Scan 展示及当前 symbol 选择，新归属及时同步。
-- Alert 入选与手动 Add/Move to Focus 共用 [统一移入 Focus](list-design.md#统一移入-focus) 的清理、重新匹配与 section 首位插入规则，Alert 不维护另一套 Tag 分类算法。
-- 已经属于 Focus 的 symbol 再创建 Alert，不清空其 Tag、人工 section 或现有排序。
-- 后端校验价格和操作对象后再执行入选；Focus 保存失败不创建 Alert。Focus 已成功保存而 Alert 保存失败时，明确提示 `Added to Focus; alert was not saved`，不显示成功横线，不建立跨 JSON/SQLite 的通用事务或回滚框架。
-
-## 有效范围
-
-允许集合为当前有效 workspace 的 Focus ∪ 当前已接受 Holdings ∪ 当天保留的清仓 Holdings symbols。日期采用现有纽约日期和交易日规则，不由正在查看的 Scan 日期决定。
-
-- 包含临时新加的 Focus；同 symbol 多个持仓批次只决定一次允许归属。
-- 只有同时离开 Focus 和 Holdings 才删除它的全部 Alert 及横线。仅删除 Focus，但 Holdings 仍包含该 symbol 时继续有效。
-- 当天清仓仍被 Holdings 保留时继续有效；次日不再保留且不在 Focus 时撤下 Alert。具体 Holdings 范围仍以 [schwab.md](schwab.md) 为准，不维护第二份持仓规则。
-- Filter、搜索、排序、折叠、选图与展示模式不改变允许范围；Discover/Excluded 的创建操作必须先完成入选 Focus，不能直接给它们订阅行情。
-- 启动重读 workspace，并按当前日期取得有效 Holdings 范围。首次 Holdings 尚未确认时，holdings-only Alert 等待范围确认；请求失败不能被解释为持仓已空，沿用上次已接受范围。
-- 出范围立即停止后续触发并持久化删除，不等 UI 连接；重新加入不会恢复已删除 Alert。
+- Scan 的 Discover、Focus 和 Excluded 图表均可直接画线。保存成功后原位显示，保留当前 symbol、名单和 Tab。线条沿用相同样式和操作。
+- Scan 创建的线仅在该 symbol 属于当前 Focus 时检测。移出 Focus 即清除该线的比较起点，保留线及原期限。再次加入后用第一份有效 Regular 报价取得新起点，之后穿越才报警。
+- Monitor 创建的线适用于当前 Focus 与有效 Holdings 的并集。Holdings 包含当天清仓保留的 symbol，范围见 [schwab.md](schwab.md)。同时离开两个范围时撤下这类价格线。启动时等待首次 Holdings 确认，请求失败沿用上次已接受范围。
+- 每条线的触发资格随名单归属变化。Filter、搜索、排序、折叠、选图和切换模式均为展示操作。画线只保存 Alert，名单变更使用 [List 操作](list-interactions.md)。
 - 未读提示按 symbol 持久化，离开已确认的 Focus/Holdings 联合范围时清理。归属从 Focus 转入 Holdings 时保留。价格线到期与未读各自按生命周期清理。
 
 ## 触发语义
@@ -77,10 +64,10 @@
 | 成功拖动/重新设置 | 新 generation，Active，黑色横线 |
 | 选图或更新当前图表 | 只标记该symbol已读，灰线保持，不区分操作来源或等待加载 |
 | Monitor Backspace 删除 | 删除选中 Alert 及横线；Scan 只用横线垃圾桶 |
-| 到期或出范围 | 删除 Alert 及横线，停止后续触发 |
-| 服务/Mac 重启 | 恢复尚未到期且仍在范围中的原状态 |
+| 到期 | 删除 Alert 及横线，停止后续触发 |
+| 服务/Mac 重启 | 恢复期限内的原状态，按所属线条的范围判断触发资格 |
 
-- 默认有效期为创建或成功重新设置后 `7 × 24` 小时；重启不延长。灰线也遵守该期限；symbol未读提示不因价格线到期自动清除。没有点击后倒计时或自动删除。
+- Scan 与 Monitor 共用创建或成功重新设置后 `7 × 24` 小时的期限，包含灰线。重启沿用原到期时间。未读按所属 Regular 清理。
 - 在独立 `runtime/alerts/alerts.sqlite3` 中保存 Alert 与最新未读提示，不使用可重建的 Longbridge/Massive 行情库，不把 Alert 写进每日 workspace。
 - 创建、修改、删除、触发与已读都立即提交 SQLite。成功响应前持久化完成；写失败显示错误，不假装已保存或已触发。
 - Triggered状态与symbol未读提示在同一事务提交，成功后才播放声音和发送WebSocket更新。每份报价只检查该symbol的Active Alert，不逐份报价写库。
@@ -98,7 +85,7 @@
 - 上下拖动时跟随鼠标预览两位小数价格，松手才提交一次。成功提交恢复 Active 并重新计算期限；明确拖动后提交相同的归一价格也可以重新激活灰线，普通点击不重设。
 - 拖动取消或提交失败恢复服务端已保存状态，并显示简短错误；不把未保存的预览当成 Active。
 - 创建、选中和拖动 Alert 的手势不同时触发交易日联动或图表平移；其余图表手势继续使用原生行为。
-- Daily 与 Intraday 同时显示同一 symbol 的 Alert，各自只按价格是否位于可见主图范围判断，不依赖悬停日期或另一张图的时间/价格范围；超出本图价格范围时不强制缩放。常规视图中任一图都能选中、拖动和删除，拖动预览与提交价格同步到两图。Daily 等比缩放、Intraday 原生价格轴缩放、pane resize 和周期切换后仍对准对应价格。Daily 的 F 价格预览只读，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale)。重叠 Alert 必须可以逐条选中和删除。
+- 每张图显示当前 symbol 后即可显示和操作其 Alert。Scan 使用 Daily，Monitor 两张图独立就绪。横线按本图可见价格范围显示，超出时保留原缩放。任一就绪图的拖动预览与提交价格同步到同 symbol 的另一张就绪图。Daily 等比缩放、Intraday 原生价格轴缩放、pane resize 和周期切换后仍对准对应价格。Daily 的 F 价格预览只读，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale)。重叠 Alert 必须可以逐条选中和删除。
 - 使用 Lightweight Charts 的内置参数和公开 primitive/坐标/命中检测 API；保持 vendor 文件原样，不使用私有接口或内部 DOM。
 
 ## 统一未读提醒
@@ -134,7 +121,7 @@
 ## 实施与必要验收
 
 1. 验证后台独立播放三种声音，不依赖页面或通知；使用临时库模拟触发，并进行实际听辨。
-2. 完成后端 Engine、SQLite、Regular 最新价入口、范围与生命周期。统一手动/Alert 移入 Focus 的公共流程，不另建分类策略。
+2. 验证 Engine、SQLite、Regular 最新价入口、创建与触发范围、共用生命周期。
 3. 完成同源 mutation 与独立 Alert WebSocket 快照，再接图表手势和持久未读提醒。函数接口复用该核心能力，为后续调用留入口。
 4. 只执行有关的定向验证与有界真实数据验证，记录日期、环境、覆盖和未覆盖范围。
 
@@ -142,7 +129,7 @@
 
 - Regular 两方向、到达、跳价、同秒不同价格、重复/旧 snapshot；扩展时段不触发、不更新起点，新 Regular 日和重启/恢复首价不补报。
 - 鼠标水平线价格、两位小数、同 symbol 多 Alert、Scan/Monitor 共用、不同周期同步、选择/退格/拖动与原生图表手势。
-- Discover/全部 Excluded 创建立即入 Focus；丢弃来源 Tag 和人工 section，按当前 Focus 规则重新分类；无匹配入 Unclassified，新入组首位；手动移入得到相同结果。
+- Discover/Excluded 原位画线，保存和改价独立于名单归属。入 Focus 后从新报价起算，离开后暂停检测并保留价格线。日图与盘中图各自就绪时可操作。
 - 持久化、Triggered 不重复、拖动重新激活、已读不修改价格线/generation、到期及 Focus/Holdings 联合范围、当天清仓保留和次日移除。
 - 未读提醒、选图即读、到期、Focus ADR 撤回、当天暂停与手动线独立；浏览器后台或退出时仍有声音；声音只随新触发播放、失败提示和退出清理，以及两版 macOS 的实际听辨。
 - TypeScript 变更后执行 `npm run build --prefix ui`；Python 只跑涉及本次行为的定向用例。真实行情限定当前允许范围中的少量 symbols 并规定结束条件，不建立故障注入、回放或压力测试框架。

@@ -89,7 +89,10 @@ export class AlertChart {
                 }
             }, true);
     }
-    rows() { return this.controller.active() ? this.controller.value?.alerts.filter(alert => alert.symbol === this.controller.symbol()) ?? [] : []; }
+    rows() {
+        const symbol = this.controller.symbol(this.panel);
+        return symbol ? this.controller.value?.alerts.filter(alert => alert.symbol === symbol) ?? [] : [];
+    }
     cents(alert) { return this.controller.preview?.id === alert.id ? this.controller.preview.cents : alert.price_cents; }
     coordinate(alert) { return this.panel.candles.priceToCoordinate(this.cents(alert) / 100); }
     hits(y) { return this.rows().filter(alert => nearPriceLine(this.coordinate(alert), y)); }
@@ -117,7 +120,8 @@ export class AlertChart {
     }
     stop(event) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
     down(event) {
-        if (!this.controller.active() || event.button !== 0 || !this.controller.symbol())
+        const symbol = this.controller.symbol(this.panel);
+        if (event.button !== 0 || !symbol)
             return;
         const point = panePoint(this.panel, event);
         if (!point)
@@ -127,7 +131,7 @@ export class AlertChart {
             const price = this.panel.candles.coordinateToPrice(point.y);
             if (price != null) {
                 this.stop(event);
-                void this.controller.create(price);
+                void this.controller.create(symbol, price);
             }
             return;
         }
@@ -192,19 +196,17 @@ export class AlertChart {
         this.controller.preview = undefined; this.drag = undefined; this.hovered = ''; this.suppressed = false; this.controller.redraw(); }
 }
 export class AlertController {
-    symbol;
+    displayedSymbol;
     mode;
-    created;
     changed;
     value;
     selected = '';
     preview;
     layers;
     error = '';
-    constructor(panels, symbol, mode, created, changed) {
-        this.symbol = symbol;
+    constructor(panels, displayedSymbol, mode, changed) {
+        this.displayedSymbol = displayedSymbol;
         this.mode = mode;
-        this.created = created;
         this.changed = changed;
         this.layers = panels.map(panel => new AlertChart(panel, this));
         document.addEventListener('keydown', event => {
@@ -224,6 +226,7 @@ export class AlertController {
         }, true);
     }
     active() { return this.mode() !== 'review'; }
+    symbol(panel) { return this.active() ? this.displayedSymbol(panel) : ''; }
     update(value) {
         this.value = value;
         if (!value.alerts.some(alert => alert.id === this.selected))
@@ -237,31 +240,20 @@ export class AlertController {
     redraw() { this.layers.forEach(layer => layer.primitive.requestUpdate()); }
     async mutate(payload) {
         if (!this.active())
-            return false;
+            return;
         try {
             const value = await post('alerts', payload);
             this.update(value);
             this.error = '';
             this.render();
-            return true;
         }
         catch (error) {
             this.error = error.message;
             this.render();
-            return false;
         }
     }
-    async create(price) {
-        const target = this.symbol();
-        if (await this.mutate({ action: 'create', symbol: target, price, mode: this.mode() })) {
-            try {
-                await this.created(target);
-            }
-            catch (error) {
-                this.error = error.message;
-                this.render();
-            }
-        }
+    create(symbol, price) {
+        return this.mutate({ action: 'create', symbol, price, mode: this.mode() });
     }
     async read(symbol) {
         if (this.value?.unread.some(notice => notice.symbol === symbol))

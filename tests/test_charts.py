@@ -77,6 +77,9 @@ def test_sdk_rollover_and_history_overlay_share_one_revisioned_view(store, cal):
     cache.apply_candle('PAYS.US', '5m', {**first, 'volume': 1})
     late = cache.chart('PAYS.US', '5m', now[0], official['revision'])
     assert late['revision'] == official['revision'] and 'bars' not in late
+    cache.remove('PAYS.US')
+    readded = cache.chart('PAYS.US', '5m', now[0], official['revision'])
+    assert readded['revision'] > official['revision'] and readded['bars'] == official['bars']
     assert cache.closed('PAYS.US', '5m')[1][0]['volume'] == 500
 
 

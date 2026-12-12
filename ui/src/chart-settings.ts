@@ -1,6 +1,7 @@
 // 所有日图与盘中图共用默认间距；单位为 px，可直接修改。
 // 2 px 在当前 1280 px 窗口的 Scan 日图中约显示 12 个月。
 export const BAR_SPACING = 5;
+export const CHART_WINDOW_BARS = 256;
 
 // Daily：最近已完成日 K 收盘中位数；锚点距底部 2/3。
 export const DAILY_ANCHOR_BARS = 5;

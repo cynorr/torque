@@ -417,7 +417,7 @@ export class Watchlist {
             { action: 'move', ticker: ticker.ticker, list_name: ticker.status, section: ticker.section ?? 'unclassified', index });
         this.rows.get(this.selected)?.scrollIntoView({ block: 'nearest' });
     }
-    update(data, maintainSelection = true) {
+    update(data, maintainSelection = true, redraw = true) {
         this.tickers = data.board;
         this.preferences = data.preferences ?? this.preferences;
         this.editable = data.editable;
@@ -430,7 +430,8 @@ export class Watchlist {
         const members = (this.scan?.available(this.tickers) ?? this.tickers).filter(t => t.status === (this.scan?.activeList ?? 'focus'));
         if (maintainSelection && !this.isAdvancing() && !members.some(t => t.symbol === this.selected) && (this.selected || visible.length))
             this.onSelect(visible[0]?.symbol ?? '');
-        this.render();
+        if (redraw)
+            this.render();
     }
     clearDrop() {
         document.querySelectorAll('.drop-before,.drop-after,.drop-section').forEach(node => node.classList.remove('drop-before', 'drop-after', 'drop-section'));

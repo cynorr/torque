@@ -60,8 +60,8 @@ export class DailyChartView {
     }
     attached(parameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => { }; }
-    update(closed, active) {
-        const closes = closed.slice(-DAILY_ANCHOR_BARS).map(row => row.close).sort((a, b) => a - b);
+    update(closed, active, anchor = closed) {
+        const closes = anchor.slice(-DAILY_ANCHOR_BARS).map(row => row.close).sort((a, b) => a - b);
         const middle = Math.floor(closes.length / 2);
         this.anchor = closes.length ? (closes[middle] + closes[Math.floor((closes.length - 1) / 2)]) / 2 : undefined;
         this.rows = [...closed, ...(active ? [active] : [])];

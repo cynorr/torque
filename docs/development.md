@@ -35,7 +35,8 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 | chart_cache.py / indicators.py | SDK当天序列与官方closed统一读取、revision/指标缓存；唯一指标公式 |
 | http_api.py | aiohttp 静态页面、诊断 HTTP、List mutation、WebSocket/Origin 校验 |
 | ui/src/main.ts / types.ts | WS 选择与重连、按 symbol 保存在页面内存的 Intraday 周期、显示状态、契约 |
-| ui/src/chart-history.ts | 当前数据上下文的图表缓存、相邻日图预读、按周期合并历史版本 |
+| data_service/chart_window.py | 从完整指标序列按根数、页或时间戳选出图表窗口 |
+| ui/src/chart-history.ts / chart-viewport.ts | 按模式预读与版本合并，维护当前图表的历史页、视口及分段提交 |
 | ui/src/list.ts | 统一内联搜索/新增、输入查询生命周期、置顶与拖动/快捷键移动、折叠、共用列定义和按字段更新行 |
 | ui/src/scan.ts / filters.ts / tags.ts / board.ts | 日期/三列表、统一可见结果与持仓屏蔽、Tag 条件/外观草稿、分组/列定义和Scan格式化 |
 | ui/src/list-controls.ts / symbol-row.ts | 共用列表导航、Section、搜索候选、Symbol 行和展开树 |
@@ -76,9 +77,9 @@ Tag 外观 metadata 为独立的 `{icon,color,background:'transparent'|'frosted'
 
 需求只在 [alert.md](alert.md)，模块入口见 [alerts/AGENTS.md](../data_service/alerts/AGENTS.md)。Workbench持有AlertEngine与AlertSound，MarketService只把校验后的Regular Quote交给手动检测，把Intraday State转换交给同一notify入口；不为提醒单独创建行情context。
 
-- runtime/alerts/alerts.sqlite3 保存 alerts、unread 和 paused_auto。unread 以 symbol 为主键，保存最新 direction、level、fired_at 与内部 source。无法确认来源的记录遵循正常已读、出范围及收盘清理。paused_auto 存当前 symbol 和美东日期，复用服务时钟在日期轮转时清理。
+- `runtime/alerts/alerts.sqlite3` 保存 alerts、unread 和 paused_auto。手动线共用 alerts 表与 expires_at。focus_only 表示只按 Focus 检测，其他线按 Focus/Holdings 并集检测。unread 以 symbol 为主键，保存最新 direction、level、fired_at 与 source。paused_auto 按现有服务时钟和美东日期清理。
 - AlertEngine共用_clean_unread，用已有_regular_day同时校验当前时刻和fired_at是否属于同一Regular，并合并原scope清理。构造、maintain和state输出都经过此入口；跨收盘清理不等待scope_known，不改价格线，不增加期限字段、任务或Massive/Refresh依赖。
-- create/rearm/delete仍管理手动线；read(symbol)只删除当前symbol的unread，不改变任何线条或generation。触发后灰线保留，无点击后倒计时；只有拖动重新激活、主动删除、到期或出范围改变线生命周期。
+- Workbench 校验 Scan 所选 symbol 并向 AlertEngine 提交创建。AlertEngine 由既有报价入口和当前归属判断资格，退出 Focus 时清理对应 focus_only 线的比较起点。create/rearm/delete 管理同一份价格线。read(symbol) 只清未读。前端 `alerts.ts` 的显示与编辑使用发起手势的图表所显示的 symbol。
 - AlertEngine.notify 是唯一报警入口。自动来源分为 Candidate ADR（Focus、Entry）、持仓 ADR 和 EMA，暂停 gate 在同一入口。手动触发将 Triggered 和未读在同一事务提交。提交成功后交给 sound.play。Intraday State 在 Candidate 首次有效状态及上行降级时调用 withdraw_focus_adr，按来源和触发档位删除失效记录。
 - sound.py每次play建立独立任务，一次afplay播放完整两段WAV。beat_offsets是资源生成与播放节拍的共同来源；播放器启动后按实际本机时钟发布pulse_at，沿用现有Alert WS。playing每symbol仅输出最新任务的symbol/fired_at/pulse_at；旧任务仍可自然播放完，前端只响应当前未读fired_at的节拍。没有队列、抢占、历史或逐帧消息。退出取消任务并终止播放器；scripts/build_alert_sounds.py只用于离线准备资源。
 - GET /v1/alerts 和 WS alerts 提供 revision、alerts、unread、eligible_symbols、paused_auto_symbols、scope_known、sound、error。unread 项包含 symbol、direction、level、fired_at。POST 接受 create、rearm、delete、read 和 pause_auto，pause_auto 携带 symbol 与布尔 paused。M 与共用圆形按钮调用同一操作。
@@ -183,11 +184,11 @@ LongbridgeClient显式enable_overnight=True。Quote的regular/pre/post/overnight
 
 ## 传输
 
-同源 HTTP 提供静态资源与 `/v1/universe`。`/health`、`/v1/quotes`、`/v1/bars`、`/v1/readiness` 为只读诊断。`/v1/chart` 提供只读图表，`timeframe=1d` 只返回 Daily 和对应摘要，保持原调度优先级。
+同源 HTTP 提供静态资源和只读图表。`GET /v1/scan?mode=...` 读取指定模式的名单快照。`GET /v1/chart` 接受 `mode`、`symbol`、`timeframe`、`limit`、`page` 或 `at`，`only=1` 只返回指定周期。页编号从最新端的 0 开始，响应窗口带原序列偏移和总根数。未指定 `limit` 时返回完整图表，用于诊断。读接口保持原调度优先级。
 
-当前选择及后续更新走 `/v1/stream`。`select` 带 symbol、timeframe、request_id、mode、source，可附当前 `run_id` 和已缓存周期的 revisions。服务端只认同一 `run_id` 的版本，并立即唤醒发送任务。Scan 和 Monitor 约 5 Hz 推送图表预览、约 1 Hz 推送名单。Review 按版本推送，独立读取周期完成时唤醒发送，无更新时每五秒发心跳。名单推送独立于选中 Symbol，图表更新校验模式、来源、请求和连接身份。`run_id` 标识后端实例和数据上下文。保留 Origin 校验和每连接独立的发送任务。
+当前选择及后续更新走 `/v1/stream`。`select` 携带 symbol、timeframe、request_id、mode、source 和短窗 limit，可附 `run_id` 与已缓存周期的 revisions。服务端核对 `run_id` 后立即唤醒发送。Scan 和 Monitor 约 5 Hz 推送图表预览、约 1 Hz 推送名单。Review 按版本推送，独立读取周期完成时唤醒发送，无更新时每五秒发心跳。名单推送独立于选中 Symbol，图表更新校验模式、来源、请求和连接身份。
 
-浏览器按 `run_id` 缓存最近 12 个 Symbol 的完整 Daily，保留当前和上一只实时盘中行情，Review 保留两个 tab 所选股的盘中行情。当前日图就绪后串行预读相邻可见行和相邻非空组首行。切股优先装入目标 Symbol 已缓存的数据，再用当前选择的 WebSocket 消息更新。预读取自本机图表接口，数据上下文变化时清空并取消旧预读。
+名单与图表使用 `history_id` 标识可复用的行情上下文，切模式后的 `run_id` 可独立变化。Monitor 使用 ChartCache 的进程内递增版本，移出 symbol 时释放序列。浏览器预热当前模式名单及其他入口。`chart-viewport.ts` 以可见时间定位换版所需的页，齐备后一次提交同版本窗口。Review 在已有完整指标缓存上保留当前股票正在使用的历史序列，并合并同版本的并发读取。显示规则见 [图表预读与历史窗口](chart-ui.md#chart-preloading-and-historical-windows)。
 
 list_state使用schwab字段传递原生账户快照，trading_enabled表达是否启用券商交易接入，Monitor看图不依赖该开关。GET /v1/schwab读取相同成功快照；schwab_quote推送Bid/Ask，保留symbol/request_id/mode/source身份校验。真实金融请求继续使用/v1/trade/orders/...，由原网关单次执行，未知结果不自动重发。
 

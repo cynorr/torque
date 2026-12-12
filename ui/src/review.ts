@@ -16,6 +16,7 @@ export type ReviewEvent = { day: string; time?: number; kind: 'Buy' | 'Sell' | '
 type ReviewItem = { symbol: string; events: ReviewEvent[] };
 export type ReviewState = Record<Tab, ReviewItem[]> & {
     session: string; events_revision: number;
+    chart_revisions?: Record<string, number>;
     daily_error: string | null;
     unclassified: string[]; job: string | null; errors: Record<string, string>;
     error: string | null; focus_error: string | null; trade_error: string | null; trade_sync: string | null;
@@ -31,6 +32,12 @@ function monday(day: string) {
 function tabState() {
     return { symbol: '', event: undefined as ReviewEvent | undefined, position: undefined as ReviewPosition | undefined,
         scroll: 0, collapsed: new Set<string>() };
+}
+
+function reviewItems(data: ReviewState, tab: Tab) {
+    return [...data[tab]].sort((a, b) => b.events[0].day.localeCompare(a.events[0].day) ||
+        (b.events[0].time ?? 0) - (a.events[0].time ?? 0) || a.symbol.localeCompare(b.symbol))
+        .concat(data.unclassified.map(symbol => ({ symbol, events: [] })));
 }
 
 export class ReviewList {
@@ -49,7 +56,10 @@ export class ReviewList {
 
     get selected() { return this.tabs[this.tab].symbol; }
     get selectedEvent() { return this.tabs[this.tab].event; }
-    get selectedSymbols() { return new Set(Object.values(this.tabs).map(tab => tab.symbol)); }
+    entry(data: ReviewState) {
+        const items = reviewItems(data, this.tab);
+        return items.some(item => item.symbol === this.selected) ? this.selected : items[0]?.symbol ?? '';
+    }
     events(symbol: string) { return this.items[this.tab].find(item => item.symbol === symbol)?.events ?? []; }
     clearEvent() { this.tabs[this.tab].event = undefined; }
 
@@ -58,9 +68,7 @@ export class ReviewList {
         this.data = data;
         if (previous?.session !== data.session || previous.events_revision !== data.events_revision) {
             for (const tab of Object.keys(labels) as Tab[]) {
-                this.items[tab] = [...data[tab]].sort((a, b) => b.events[0].day.localeCompare(a.events[0].day) ||
-                    (b.events[0].time ?? 0) - (a.events[0].time ?? 0) || a.symbol.localeCompare(b.symbol))
-                    .concat(data.unclassified.map(symbol => ({ symbol, events: [] })));
+                this.items[tab] = reviewItems(data, tab);
                 if (!this.items[tab].some(item => item.symbol === this.tabs[tab].symbol)) {
                     this.tabs[tab].symbol = this.items[tab][0]?.symbol ?? '';
                     this.tabs[tab].event = undefined;

@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 
 from aiohttp import web, WSMsgType
 
+from .chart_window import window_view
+
 UI_ROOT = Path(__file__).resolve().parents[1] / 'ui' / 'public'
 log = logging.getLogger(__name__)
 
@@ -40,7 +42,16 @@ def create_app(service, cors_origin=None):
 
     async def api(request):
         query = {k: request.query.getall(k) for k in request.query}
-        return web.json_response(await service.api(request.path, query), dumps=lambda v: json.dumps(v, allow_nan=False))
+        size = page = 0
+        at = None
+        if request.path == '/v1/chart' and 'limit' in query:
+            size = int(query['limit'][0])
+            page = int(query.get('page', ['0'])[0])
+            at = int(query['at'][0]) if 'at' in query else None
+            if size <= 0 or page < 0:
+                raise ValueError('Invalid chart window')
+        result = await service.api(request.path, query)
+        return web.json_response(window_view(result, size, page, at), dumps=lambda v: json.dumps(v, allow_nan=False))
 
     def check_origin(request):
         origin = request.headers.get('Origin')
@@ -69,6 +80,7 @@ def create_app(service, cors_origin=None):
             symbol = ''
         source = 'watchlist'
         request_id = 0
+        window_size = 0
         revisions = {}
         def chart_context():
             return service.review.session if service.mode == 'review' else service.run_id
@@ -87,11 +99,11 @@ def create_app(service, cors_origin=None):
             review_loads.clear()
 
         async def review_message(review, selection, period, revision):
-            selected, timeframe, selected_id = selection
+            selected, timeframe, selected_id, size = selection
             part = await review.chart(selected, period, revision)
             message = {'type': 'view', 'request_id': selected_id,
                        **review.view_payload(selected, timeframe, {period: part})}
-            return await asyncio.to_thread(json.dumps, message, allow_nan=False)
+            return await asyncio.to_thread(json.dumps, window_view(message, size), allow_nan=False)
 
         async def wait_for_update():
             try:
@@ -126,13 +138,13 @@ def create_app(service, cors_origin=None):
                         elif now - last_board >= 5:
                             await ws.send_json({'type': 'ping'})
                             last_board = now
-                        selection = symbol, tf, request_id
+                        selection = symbol, tf, request_id, window_size
                         if selection != last_review_selection:
                             cancel_review_loads()
                             last_review_selection = selection
                         if service.mode == 'review' and source == 'review' and symbol in review.symbols:
                             for period, revision in review.chart_versions(symbol, tf).items():
-                                if service.mode != 'review' or selection != (symbol, tf, request_id):
+                                if service.mode != 'review' or selection != (symbol, tf, request_id, window_size):
                                     break
                                 if revisions.get(period) == revision:
                                     continue
@@ -173,7 +185,7 @@ def create_app(service, cors_origin=None):
                         view = service.view(symbol, tf, revisions, source=source)
                         revisions = {period: chart['revision'] for period, chart in view['charts'].items()}
                         message = {'type': 'view', 'request_id': request_id, **view}
-                        await ws.send_json(message, dumps=lambda v: json.dumps(v, allow_nan=False))
+                        await ws.send_json(window_view(message, window_size), dumps=lambda v: json.dumps(v, allow_nan=False))
                     else:
                         revisions = {}
                     await wait_for_update()
@@ -200,8 +212,12 @@ def create_app(service, cors_origin=None):
                         if payload.get('mode') and payload['mode'] != ('monitor' if service.mode == 'simulation' else service.mode):
                             raise ValueError('Selection belongs to a previous mode')
                         new_id = int(payload['request_id'])
+                        new_size = int(payload.get('limit', 0))
+                        if new_size < 0:
+                            raise ValueError('Invalid chart window')
                         service.select(new_symbol, new_tf, source=new_source)
                         symbol, tf, source, request_id = new_symbol, new_tf, new_source, new_id
+                        window_size = new_size
                         cached = payload.get('revisions', {})
                         revision_context = chart_context()
                         revisions = cached if payload.get('run_id') == revision_context and isinstance(cached, dict) else {}

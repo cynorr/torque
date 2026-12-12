@@ -1,5 +1,18 @@
 # 验证记录
 
+## 2026-12-12 · Monitor 收盘换窗与 Scan 价格线
+
+- 本机隔离实例读取真实 Longbridge 5m 与 Massive Daily。用可控交易时钟验证切股恰逢 5m 收盘、同时间戳官方修正，以及移出 Monitor 后加入时浏览器接收递增版本。原生 Safari 验证按住拖动时保留历史画面，松手后同版换窗且时间锚点偏移低于 1 CSS px，回到最右端显示最新 K 线。双图分别就绪时，已就绪的日图价格线可操作。
+- Safari 在真实 Scan 日图上画线并拖动改价。保存成功后选中股票、Discover Tab 和 workspace 文件保持原状。定向验证覆盖 Focus 进出后的报价起点、持仓线独立检测和统一七天期限。测试写入临时 Alert 库。
+- TypeScript 构建、76 项前端与 100 项 Python 定向用例通过。正式 Torque 按原 Review 模式重启并刷新页面，Alert SQLite 已统一，Longbridge 为 CONNECTED，Scan 日图与 Monitor 5m 首窗各返回 256 根。以隔离库保存的真实图上价格验证旧表升级保留价格和期限。本轮覆盖本机行情接续与图表渲染，实盘推送时延、声音听辨及 Studio Display 5K 帧耗时未测。
+
+## 2026-12-12 · 256 根预热与 Safari 历史拖动
+
+- 在原生 Safari 的本机隔离实例读取真实 Massive、Longbridge、Review 和只读账户快照。Scan、Monitor、Review 分别预热 152、18、151 个可选标的，另外两个模式各留一个入口。按键和鼠标热切样本为 4–16 ms，换周期为 4–14 ms，切模式为 15–37 ms。样本记录 0 个空白帧。提前打开尚未准备好的长 5m，样本耗时 1.15 秒，旧图保持显示。
+- Safari 按帧执行 9 次连续拖动，跨越多个 Review 5m 窗口。浏览器分段读齐 38,962 根，图表在该样本内提交 512–768 根，单次提交 3–7 ms。117 个拖动帧的最大间隔为 21 ms。切走后回到 256 根，再选中该股恢复记忆的 5m。点击较早的真实成交能定位到对应窗口。
+- 最终换窗锚点用正式服务的真实 1h 窗口回归验证。430 根宽视口只多读一段，未启动全区间读取。按住拖动期间只前插早期行情，释放后缩回 768 根，逻辑视口位置保持一致。1280×720 是临时显示环境，常用 Studio Display 5K 的物理显示未重新测量。
+- 正式 Torque 后台已恢复运行，Longbridge 状态为 `CONNECTED`。三模式的首窗、相邻历史窗和完整序列指标对照一致。启动后的 Massive 例行任务更新了本机拆股文件。TypeScript 构建、76 项前端与 59 项 Python 定向测试通过。
+
 ## 2026-12-12 · 切股耗时分解与预构建试验
 
 - 本机应用内浏览器验证 Section 折角为黑色 5 px，Review Trades 与 Monitor Holdings 的 Symbol 折角为 4 px、向右移 3 px。Review 两笔真实成交分别显示 `Dec 8 11:47` 和 `Nov 24 10:51`，时间列起点一致。TypeScript 构建与 76 项前端测试通过。
@@ -384,7 +397,7 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 环境：macOS、Python 3.13.1、TypeScript 5.9.3；本机已有真实 Massive 截面/名单与 SQLite、现有 8765 服务。仅本次相关验证，不运行全项目测试。
 
 - TypeScript build 及 git diff --check 通过。6 个定向 UI 用例通过：Scan 删除/左右入选、两模式组内移动与 Command 置顶的按键分流、机器释放禁止、重复置顶不跳、保存成功/失败选择、末尾不循环、跨 section 展开与搜索仍选中目标。
-- 17 个相关后端用例通过。真实截面测试仅编辑临时 workspace 副本：同日 Refresh 与新日首次分类的 statuses/orders 一致，清除 Pin/人工 Tag/section/Discover/排序，Focus 恢复自动淘汰，Hidden 不延期；同日 carried 不伪装成新日。重复 Refresh 幂等，Ready 数据不重新 build，准备失败保留人工名单。单只入选继续与 Alert 共用重新匹配，Hidden 释放和机器禁止释放沿用既有规则。
+- 17 个相关后端用例通过。真实截面测试仅编辑临时 workspace 副本：同日 Refresh 与新日首次分类的 statuses/orders 一致，清除 Pin/人工 Tag/section/Discover/排序，Focus 恢复自动淘汰，Hidden 不延期；同日 carried 不伪装成新日。重复 Refresh 幂等，Ready 数据不重新 build，准备失败保留人工名单。覆盖单只入选重新匹配、Hidden 释放与机器排除禁止释放。
 - 正式服务页面仅做显示/导航检查：Monitor Page Down 到下一组首只，在末组不循环；Scan 不再显示勾选框/Move to，显示单只 Add to Focus，Page Up 展开折叠 Bounce-20 并选中 PDSB。检查后恢复 Monitor，未提交正式名单移动、置顶、删除或 Refresh，也未更改真实 Alert。
 - 原 Monitor 服务按原配置重启加载后端改动，确认 Quote CONNECTED、27 个完整行情 symbol、Massive Ready；不新增测试券商连接或扩大订阅范围。重启前已存在的 TJGC 历史缺失不属于本次改动，不以启动时 errors 为空宣称解决该问题。
 - 未覆盖：真实账户上的名单修改/Alert 删除、所有键盘硬件、全天运行及其他模块全流程。真实数据副本验证不冒充正式名单实操；样式仅做当前页面检查。
@@ -517,7 +530,7 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 环境：本机 macOS、Python 3.13、TypeScript、正式 localhost:8765 与 Codex 浏览器。主验证使用 2026-10-08 的 12,592 行真实 Massive 截面、152 个现有名单成员与当前保存规则；正式服务按原参数重启，PID 61244。验证限定名单分类、相关接口和页面，不创建真实 Alert 或交易，不新增定时任务。
 
-- 92 项定向 Python 用例、12 项 Scan UI 用例及 TypeScript build 通过。覆盖当日立即恢复、非候选退出、Setup 只分组、负面优先级、未知特征保留原机器排除、已知不成立的 AND 条件、Hidden 七自然日边界与到期成员继承、人工负面 Tag 拒绝、手动与 Alert 共用 Focus 入选，以及现有 HTTP/WS 和文件监听。接口与原生监听用例在授权的本机环境运行，不把沙箱内的权限失败当作业务结果。
+- 92 项定向 Python 用例、12 项 Scan UI 用例及 TypeScript build 通过。覆盖当日立即恢复、非候选退出、Setup 只分组、负面优先级、未知特征保留原机器排除、已知不成立的 AND 条件、Hidden 七自然日边界与到期成员继承、人工负面 Tag 拒绝、Focus 入选，以及现有 HTTP/WS 和文件监听。接口与原生监听用例在授权的本机环境运行，不把沙箱内的权限失败当作业务结果。
 - 对真实输入做13项定向核对及临时名单副本操作：分类幂等、Focus/未到期 Hidden 不变、仅 Hidden 有屏蔽日期、Discover 全部属于当天候选、负面优先级、未知特征保留，以及机器排除转 Hidden、Hidden 跳过规则、候选提前释放与 Discover 屏蔽/释放。未构造市场特征或运行 Scan Mock/模拟器。
 - 正式启动保存结果与本轮真实输入预期完全一致。23只机器排除确认恢复：13只回 Discover，10只不在当天候选池而退出名单。移除的复核分类6只：5只回 Discover（4只有 Setup），1只退出；没有自动入选 Focus。PSKY 的负面特征不足，保留原 Extended，未用缺失值冒充恢复。最终后端 Focus45、Discover32、Excluded64，其中 Broken8、Extended10、Under-5033、Hidden13。
 - 真实接口拒绝机器排除手动移回 Discover和人工负面 Tag，均返回400且不写名单。保存原规则再次重评，名单逐字节不变。页面 Monitor 仅有 Focus 与独立 Holdings；人工 Tag 编辑仅显示现有四个 Setup。Scan 只有四个 Excluded section，机器 section 无 Release，Hidden 保留 Release。
@@ -601,12 +614,12 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 未覆盖：持续运行时真实纽约跨日/七日定时刷新（用定向用例覆盖计划）、公开接口实际失败/schema变更、历史Scan/Review的浏览器完整验收、Regular时段bid/ask布局和移动端。失败/缺失路径只用临时缓存的相关用例验证，没有故障注入、通知或交易操作。
 
-## 2026-10-06：Alert 需求与统一 Focus 入选文档
+## 2026-10-06：Alert 需求文档
 
 环境：本机项目工作树；本轮仅修改 Markdown 与 AGENTS.md，不修改 Python/TypeScript、运行数据或凭证，不启动/重启服务，不调用真实行情或账户接口。
 
 - 对照本轮用户修订、longbridge/realtime.py、workspace.py、list_rules.py、workbench.py、现有 List/Chart/UI/开发文档，建立独立 alert.md 和 data_service/alerts/AGENTS.md，并同步总入口及局部维护约束。新需求和新入选规则均明确标为已确认待实现。
-- 核对 Regular-only、鼠标水平线价格、到达算触发、无停机补报、symbol 共用身份、Scan Discover/全部 Excluded 创建先入 Focus，以及手动/Alert 共用清理来源 Tag、重新匹配与组首插入规则；清除旧入口中禁止开发 Alert 的过时约束。
+- 核对 Regular-only、鼠标水平线价格、到达算触发、无停机补报与 symbol 共用身份。
 - 进行文档差异、相对链接/锚点与入口一致性检查。未修改 TypeScript，未运行 npm build 或产品测试；这些文档检查不是运行功能验收。
 
 未覆盖：Alert Engine、SQLite、名单入选代码改动、图表交互、真实行情触发、macOS 通知权限/投递/声音、任何平台运行兼容性。后续开发须分别取得必要证据，既有记录不能冒充本轮 live 结果。

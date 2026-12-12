@@ -1,52 +1,76 @@
+import { CHART_WINDOW_BARS } from './chart-settings.js';
 import type { AppMode, ChartData, View } from './types.js';
 
-const RECENT_SYMBOLS = 12;
-
+export type ChartTarget = { mode: AppMode; historyId: string; symbol: string; timeframe: string; only?: boolean };
 export type ChartSnapshot = { charts: Record<string, ChartData>; warnings: Record<string, string>; summary?: View['summary'] };
 
+type ModeHistory = { id: string; symbols: Map<string, ChartSnapshot> };
+
 export class ChartHistory {
-    private runId?: string;
-    private readonly snapshots = new Map<string, ChartSnapshot>();
-    private keepIntraday = new Set<string>();
+    private readonly modes = new Map<AppMode, ModeHistory>();
     private preload?: AbortController;
     private preloadKey = '';
+    private queue: ChartTarget[] = [];
 
-    use(runId?: string) {
-        if (this.runId === runId) return;
-        this.stopPreload();
-        this.snapshots.clear();
-        this.runId = runId;
+    use(mode: AppMode, id: string) {
+        if (this.modes.get(mode)?.id !== id)
+            this.modes.set(mode, { id, symbols: new Map() });
     }
 
-    get(symbol: string) { return this.snapshots.get(symbol); }
+    get(mode: AppMode, symbol: string) { return this.modes.get(mode)?.symbols.get(symbol); }
 
-    known(symbol: string, timeframe: string) {
-        const snapshot = this.get(symbol);
-        if (!this.runId || !snapshot) return;
+    known(mode: AppMode, symbol: string, timeframe: string, runId?: string) {
+        const snapshot = this.get(mode, symbol);
+        if (!runId || !snapshot) return;
         const revisions: Record<string, number> = {};
         for (const period of ['1d', timeframe]) {
             const chart = snapshot.charts[period];
             if (chart) revisions[period] = chart.revision;
         }
-        return { run_id: this.runId, revisions };
+        return { run_id: runId, revisions };
     }
 
-    retainIntraday(symbols: Iterable<string>) {
-        this.keepIntraday = new Set(symbols);
-        for (const [symbol, snapshot] of this.snapshots) {
-            if (this.keepIntraday.has(symbol)) continue;
-            for (const period of Object.keys(snapshot.charts)) {
-                if (period === '1d') continue;
-                delete snapshot.charts[period];
-                delete snapshot.warnings[period];
+    retain(mode: AppMode, periods: ReadonlyMap<string, string>, active?: string) {
+        const symbols = this.modes.get(mode)?.symbols;
+        if (!symbols) return;
+        for (const [symbol, snapshot] of symbols) {
+            if (symbol === active) continue;
+            const period = periods.get(symbol);
+            if (period === undefined) {
+                symbols.delete(symbol);
+                continue;
+            }
+            for (const tf of Object.keys(snapshot.charts)) {
+                if (tf === '1d' || tf === period) continue;
+                delete snapshot.charts[tf];
+                delete snapshot.warnings[tf];
             }
         }
     }
 
-    receive(view: View) {
-        const snapshot: ChartSnapshot = this.get(view.symbol) ?? { charts: {}, warnings: {} };
+    invalidate(mode: AppMode, daily?: number, intraday?: Record<string, number>) {
+        const symbols = this.modes.get(mode)?.symbols;
+        if (!symbols) return;
+        for (const [symbol, snapshot] of symbols) {
+            if (daily !== undefined && snapshot.charts['1d']?.revision !== daily)
+                delete snapshot.charts['1d'];
+            const revision = intraday?.[symbol];
+            if (revision === undefined) continue;
+            for (const [period, chart] of Object.entries(snapshot.charts)) {
+                if (period !== '1d' && chart.revision !== revision) delete snapshot.charts[period];
+            }
+        }
+    }
+
+    receive(mode: AppMode, view: View, preload = false) {
+        const bucket = this.modes.get(mode);
+        if (!bucket || bucket.id !== (view.history_id ?? view.run_id)) return;
+        const snapshot: ChartSnapshot = bucket.symbols.get(view.symbol) ?? { charts: {}, warnings: {} };
+        const daily = view.charts['1d'];
+        const acceptsSummary = daily && (!snapshot.charts['1d'] || snapshot.charts['1d'].revision <= daily.revision);
         for (const [period, chart] of Object.entries(view.charts)) {
             const previous = snapshot.charts[period];
+            if (previous && (previous.revision > chart.revision || preload && previous.revision === chart.revision)) continue;
             const warning = view.status.warnings?.[period];
             if (chart.bars !== undefined) snapshot.charts[period] = chart;
             else if (previous?.revision === chart.revision && !warning)
@@ -54,52 +78,64 @@ export class ChartHistory {
             if (warning) snapshot.warnings[period] = warning;
             else delete snapshot.warnings[period];
         }
-        if (view.summary) snapshot.summary = view.summary;
-        this.snapshots.delete(view.symbol);
-        this.snapshots.set(view.symbol, snapshot);
-        if (this.snapshots.size > RECENT_SYMBOLS) {
-            for (const symbol of this.snapshots.keys()) {
-                if (this.keepIntraday.has(symbol)) continue;
-                this.snapshots.delete(symbol);
-                break;
-            }
-        }
+        if (acceptsSummary && view.summary) snapshot.summary = view.summary;
+        bucket.symbols.set(view.symbol, snapshot);
+        return snapshot;
+    }
+
+    has(target: ChartTarget) {
+        const snapshot = this.get(target.mode, target.symbol);
+        return !!snapshot?.charts[target.timeframe] && (target.only || !!snapshot.charts['1d']);
     }
 
     stopPreload() {
         this.preload?.abort();
         this.preload = undefined;
         this.preloadKey = '';
+        this.queue = [];
     }
 
-    preloadDaily(mode: AppMode, neighbors: string[]) {
-        const runId = this.runId;
-        if (!runId) return;
-        const symbols = [...new Set(neighbors)];
-        const key = symbols.join(',');
+    warm(targets: ChartTarget[], changed: (target: ChartTarget) => void) {
+        const pending = targets.filter(target => !this.has(target));
+        const key = pending.map(({ mode, historyId, symbol, timeframe, only }) => [mode, historyId, symbol, timeframe, only].join('/')).join(',');
         if (key === this.preloadKey) return;
-        this.stopPreload();
         this.preloadKey = key;
+        this.queue = pending;
+        if (this.preload || !pending.length) return;
         const controller = new AbortController();
         this.preload = controller;
-        void this.readNeighbors(mode, runId, symbols, controller.signal);
+        void this.readQueue(controller, changed);
     }
 
-    private async readNeighbors(mode: AppMode, runId: string, symbols: string[], signal: AbortSignal) {
-        for (const symbol of symbols) {
-            if (signal.aborted) return;
-            if (this.get(symbol)?.charts['1d']) continue;
-            try {
-                const params = new URLSearchParams({ symbol, timeframe: '1d' });
-                const response = await fetch('/v1/chart?' + params, { signal });
-                if (!response.ok) continue;
-                const view: View = await response.json();
-                if (signal.aborted || this.runId !== runId) return;
-                if (view.run_id === runId && view.app_mode === mode && view.symbol === symbol && view.timeframe === '1d' &&
-                    view.charts['1d']?.bars && !this.get(symbol)?.charts['1d']) this.receive(view);
-            } catch {
-                // The selected symbol still uses the live stream if a speculative read fails.
+    private async readQueue(controller: AbortController, changed: (target: ChartTarget) => void) {
+        const { signal } = controller;
+        try {
+            while (!signal.aborted) {
+                const target = this.queue.shift();
+                if (!target) break;
+                if (this.has(target)) continue;
+                try {
+                    const view = await this.read(target, signal);
+                    if (!signal.aborted && view && this.receive(target.mode, view, true)) changed(target);
+                } catch {
+                    // Visible selections obtain data or an error from their own stream request.
+                }
             }
+        } finally {
+            if (this.preload === controller) this.preload = undefined;
         }
+    }
+
+    async read(target: ChartTarget, signal: AbortSignal, page = 0, at?: number): Promise<View | undefined> {
+        const { mode, symbol, timeframe, historyId, only } = target;
+        const query = new URLSearchParams({ mode, symbol, timeframe, limit: String(CHART_WINDOW_BARS) });
+        if (only) query.set('only', '1');
+        if (at !== undefined) query.set('at', String(at));
+        else if (page) query.set('page', String(page));
+        const response = await fetch('/v1/chart?' + query, { cache: 'no-store', signal });
+        if (!response.ok) throw new Error('Chart history unavailable');
+        const view: View = await response.json();
+        if (!signal.aborted && this.modes.get(mode)?.id === historyId && (view.history_id ?? view.run_id) === historyId &&
+            view.app_mode === mode && view.symbol === symbol && view.timeframe === timeframe) return view;
     }
 }

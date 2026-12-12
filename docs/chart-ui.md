@@ -119,14 +119,23 @@ Purpose: compare the amount traded, rather than the number of shares, while pres
 - Judge the horizontal price/volume line and vertical time line independently in each chart. A missing or offscreen peer time does not hide an in-range horizontal line; an offscreen price/volume value does not hide an available, visible time line. Show each component wherever its own coordinate is within that chart's visible range, with no snap, forced pan or scale change. When only price/volume can be located, show the horizontal line and axis label without a vertical line or invented time label; keep the latest OHLC/Vol readout when there is no matching bar.
 - Daily-to-Intraday maps to that day's first available intraday candle, or the previously selected intraday time on the same day. Intraday-to-Daily maps to that day's Daily candle.
 - Do not copy logical/time ranges directly between different periods. Use a reentrancy guard for programmatic crosshair updates.
-- Linking only uses loaded history. When the peer has no bars for the selected day, omit its vertical time line and retain any in-range horizontal price/volume line; do not invent data or initiate historical downloads. Leaving or clearing hover removes both linked components.
+- Hover uses loaded bars. When the peer lacks the hovered day, show any in-range horizontal line. Explicit selection can load the selected day from local history. Leaving or clearing hover removes both linked components.
 
 ## Data boundaries
 
-- Chart history belongs to the current mode and data context. The browser preloads Daily for adjacent symbols and Page Up/Page Down targets from the local service. Cached bars appear as soon as the symbol changes. A period still awaiting data shows its own loading or error state. Python computes the indicators, and preloading only reads existing history.
+- Chart history follows the mode and data context. Python computes indicators from the complete series before selecting any visible window.
 - Monitor Daily, 5m, 15m and 30m use SDK candles and authoritative closed-history overlay. The backend derives 1h from the same 30m window using the [Longbridge data rules](longbridge-data.md#整点-1h).
 - Insufficient SMA65 history leaves the line absent. Longbridge cache freshness and source boundaries follow [longbridge-data.md](longbridge-data.md).
 - Scan and Review share completed Massive Daily bars. Review loads the same symbol history as Scan on the latest published day, plus its downloaded Regular Intraday history for the selected period. Coverage and event markers follow [Review](review.md).
+
+## Chart preloading and historical windows
+
+- The browser prepares a window of **256 candles** for every symbol in the active mode's lists. Scan prepares Daily. Monitor prepares Daily and the remembered Intraday period for Focus and Holdings. Review uses that rule for Trades, Focus and Unclassified. Adjacent rows and section jumps receive priority while the rest of each list warms.
+- Each inactive mode retains one entry selection and its chart windows. A warm entry appears while the backend confirms the mode. Once a symbol is active, its other Intraday periods prepare the same short window. Leaving the symbol releases its extended history and retains Daily and the remembered Intraday window.
+- A warm selection draws directly from the browser cache. A pending chart keeps its previous correctly labelled view until the selected data arrives. Daily and Intraday become ready independently. Monitor streams live prices and changed history for the current selection after the first frame.
+- A viewport wider than the initial window fills its visible left edge from local history. The first pan toward older bars or user zoom out starts reading the rest of that chart's local history. A historical click prepares the window around its timestamp first. Background reads collect successive pages. During a held drag, the chart can prepend older bars while keeping the right edge of the data fixed. Changes to that edge wait until release. Indicators retain their original values.
+- On a new closed-history revision, the live cache continues to update. A historical viewport keeps its rendered bars while loading the pages covering the visible times. The chart replaces them together after release and preserves their time anchor. The latest view uses the live window immediately.
+- Returning to the latest bar uses the cached recent window. Selecting another stock or period cancels pending history reads for the old chart. Full history remains available through continuous panning and event navigation within the source's existing coverage.
 
 ## Alert interaction
 

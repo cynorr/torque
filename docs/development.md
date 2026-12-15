@@ -204,7 +204,7 @@ Watchlist.handleKey 维护观察名单键盘入口，ScanControls 管理 Tag/Fil
 
 Watchlist 和 Review 在 `list-controls.ts` 共用方向键、Page 导航及预读目标。Holdings 共用相邻 Symbol 查找、行聚焦和滚动定位。各名单提供自己的有序主行与图表选择来源。共同的键盘切股入口隐藏名单指针和悬停层，`main.ts` 在鼠标位置变化或鼠标按下后恢复。
 
-Scan、Monitor、Review 和 Holdings 共用标题及明细折角的轨道和 Symbol 文字起点。Grid 命名列界定价格胶囊，末格对齐铃铛。`symbol-row.ts` 共用最小内容测宽以及 Ext 和盘中状态列的最小宽度。Monitor Focus 测量两套列定义，测宽的缓存键取决于盘中功能是否启用。Scan 用当前表头测宽，Review 用当前名单测宽。Scan 的分界线按 Massive 准备状态切换动画，状态文字与 Scan 导航同排。
+Scan、Monitor、Review 和 Holdings 共用标题及明细折角的轨道和 Symbol 文字起点。Grid 命名列界定价格胶囊，末格对齐铃铛。`symbol-row.ts` 共用最小内容测宽以及 Ext 和盘中状态列的最小宽度。Monitor Focus 测量两套列定义，测宽的缓存键取决于盘中功能是否启用。Scan 用当前表头测宽，Review 用当前名单测宽。共用顶栏参与名单测宽。Chart 与 List 分界复用 `--header-height`，Holdings 列名沿用持仓 Grid，`main.ts` 只更新同一条 List 分界线的运行状态。
 
 前端只有一套 Search 状态（目标 Section、候选、提示与在途 lookup）。/ 和 + 共用入口；Scan全局Search目标为Discover置顶，显式Focus section的+保留目标。Scan查询本地只读SQLite并截断到所选日，Monitor使用static_info。输入后 1 秒延迟只用于 lookup，写文件仍同步立即执行。输入变化/退出会取消等待及 fetch，并以 Search 对象身份忽略迟到结果；Enter 复用正在执行的 lookup。最终 add 仍由后端验证，不能信任前端传来的证券名称。Shift 换序复用 move，目标 index 为移除主动 ticker 后的位置，不新增 swap 接口。
 
@@ -232,6 +232,6 @@ ui/src/intraday-state.ts 集中处理 ADR 方向、格式、Badge、缺失与低
 
 原生账户、历史、交易交互和接口唯一入口为 [schwab.md](schwab.md)，网关设计见 [schwab-backend.md](schwab-backend.md)。schwab.py / SchwabService负责Positions/Orders投影、历史生命周期、订阅及显式卖出流程；schwab_history.py负责股票/ETF成交归一、轮次和FIFO。MarketService提供共用行情，Workbench组合两模式；chart_cache.py按revision提供ATR20与EMA，HTTP/UI不直接调用券商。Schwab网关的认证、风控、单次写入及未知结果契约保持独立。
 
-trade-ticket 的 CSS grid 仅排列数量、预估与按钮，align-content:end 固定按钮底边，row-gap 只向上展开前两行；顶部报价与反馈使用独立绝对定位，不参与这三行的间距。trade.ts 的 `quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，刻度和 input 共用映射，数量预览和 Send 使用实际股数。ResizeObserver 在轨道尺寸变化时重算标签，报价更新复用未变化的节点。原生 :active 在拖动中冻结档位映射。Accepted 的短暂反馈由独立前端计时器管理，不订阅账户或订单状态作为关闭条件；写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义只维护在 Schwab 账户与交易 与 Chart UI。
+Intraday 左侧信息和 Daily 共享 CSS 表头位置，Monitor 用 Grid 让数量轴与数值行在同一列，操作按钮行沿表头分界定位。`trade.ts` 用当前股票的双边报价控制 Price 槽位显隐，`quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，刻度和 input 共用映射，数量预览和 Send 使用实际股数。ResizeObserver 在轨道尺寸变化时重算标签，原生 `:active` 在拖动中冻结档位映射。Buy Stop 的 Ask 替补仅供预估金额使用。Accepted 的短暂反馈由独立前端计时器管理，不订阅账户或订单状态作为关闭条件。写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义见 [Schwab 账户与交易](schwab.md#交易区与图上操作) 与 [Chart UI](chart-ui.md#trade-ticket)。
 
 schwab-data.ts 从同一账户行生成单一标记与明细。保护 Stop 按原生子单归属与订单身份去重，和独立 Stop 共用预估函数。schwab-holdings.ts 让表头、主行、明细、Total 共用字段对齐，CSS 按时段隐藏字段。撤单控件随时段放入对应单元格，日期固定用 P/L Day。CSS 按明细类型和相邻行绘制树线，普通报价复用节点。铃铛沿用共用 attention 操作。字段口径只在 [Schwab 账户与交易](schwab.md) 维护，成交归属由 schwab_history.py 计算。前后端支持 PENDING_ACTIVATION 及 AWAITING_RELEASE_TIME 止损的改价和改数量，新 ID 以该状态返回可结束旧改单预览。List 时钟由 main.ts 的既有 view.server_time 更新。

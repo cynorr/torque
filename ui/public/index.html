@@ -35,25 +35,47 @@
   <div class="chart-gap" id="chart-gap" aria-hidden="true"></div>
   <article class="chart-panel" id="intraday-panel" aria-label="Intraday chart">
     <div class="chart-header">
-      <div class="chart-toolbar"><strong class="last-price">—</strong><button id="intraday-latest" class="latest icon-button" aria-label="Intraday: reset view and go to latest" title="Reset view &amp; go to latest">↦</button></div>
-      <div class="period-row"><div class="timeframes" role="group" aria-label="Intraday period"><button data-tf="5m" aria-pressed="false">5m</button><button data-tf="15m" aria-pressed="false">15m</button><button data-tf="30m" aria-pressed="false">30m</button><button data-tf="1h" class="active" aria-pressed="true">1h</button></div><span id="intraday-warning" class="warning-slot"></span></div>
-      <div class="intraday-details"><span id="intraday-market-cap" hidden></span><span id="market-cap-warning" class="warning-slot"></span><div class="spread" hidden><span class="bid"></span><span class="ask"></span></div></div>
-      <div class="header-bottom"><div id="intraday-legend" class="legend"><span class="ema10">EMA 10</span><span class="ema20">EMA 20</span><span class="sma65">SMA 65</span></div><span id="intraday-state" class="state" role="status"></span></div>
-      <section id="trade-ticket" class="trade-ticket" aria-label="Trade ticket" hidden>
-        <div class="trade-quotes"><span id="trade-spread-percent" aria-label="Bid ask spread"></span><div class="trade-prices"><span id="trade-ask" aria-label="Schwab Ask">—</span><span id="trade-bid" aria-label="Schwab Bid">—</span></div><span id="trade-spread-value" aria-label="Bid ask difference"></span></div>
-        <div id="trade-size" class="trade-size trade-inactive" aria-hidden="true"><div class="trade-quantity"><output id="trade-qty" for="trade-ruler"></output><span id="trade-percent"></span></div><div class="trade-parameters"><div id="trade-sell-presets" hidden><button data-sell-percent="25" type="button">25%</button><button data-sell-percent="30" type="button">30%</button><button data-sell-percent="40" type="button">40%</button><button data-sell-percent="50" type="button">50%</button></div><div id="trade-ema-periods" class="mode-switch" role="group" aria-label="Daily EMA period" hidden><button data-ema-period="10" type="button">10</button><button data-ema-period="20" type="button">20</button></div></div><div class="trade-ruler-axis"><input id="trade-ruler" type="range" min="0" max="1000" step="1" value="0" aria-label="Order quantity"><div id="trade-ruler-ticks" aria-hidden="true"></div></div></div>
-        <div id="trade-preview" class="trade-preview trade-inactive" aria-hidden="true"><span id="trade-estimate"></span><span id="trade-risk"></span></div>
-        <div class="trade-actions">
-          <div class="trade-side" role="group" aria-label="Order type">
-            <div class="trade-buy-side" role="group" aria-label="Buy"><button type="button" data-trade-mode="market-buy" aria-label="Buy Market" aria-pressed="false">Market</button><button type="button" data-trade-mode="breakout-buy" aria-label="Buy Stop" aria-pressed="false">Stop</button></div>
-            <div class="trade-sell-side" role="group" aria-label="Sell"><button type="button" data-trade-mode="market-sell" aria-label="Sell Market" aria-pressed="false">Market</button><button type="button" data-trade-mode="atr-stop" aria-label="Full holding ATR Stop" aria-pressed="false">ATR</button><button type="button" data-trade-mode="ema-stop" aria-label="Full holding delayed EMA Stop" aria-pressed="false">EMA</button></div>
+      <div class="intraday-info">
+        <div class="intraday-price">
+          <strong id="intraday-last-price" class="last-price">—</strong>
+          <div id="trade-quotes" class="trade-quotes" hidden>
+            <span id="trade-spread-percent" aria-label="Bid ask spread"></span>
+            <div class="trade-prices"><span id="trade-ask" aria-label="Schwab Ask">—</span><span id="trade-bid" aria-label="Schwab Bid">—</span></div>
+            <span id="trade-spread-value" aria-label="Bid ask difference"></span>
           </div>
-          <div class="trade-commit-actions"><button id="trade-auto" class="icon-button" type="button" aria-label="Restore automatic prices" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg></button><div class="mode-switch trade-send-pill"><button id="trade-submit" class="active" type="button" disabled>Send</button></div></div>
         </div>
-        <div id="trade-feedback" class="trade-feedback" hidden><span id="trade-message" class="warning-capsule" role="status"></span><span id="trade-cancellations" class="warning-capsule warning-critical" role="status" hidden></span><div class="trade-feedback-actions"><button id="trade-refresh" type="button" hidden>Refresh orders</button><button id="trade-checked" type="button" hidden>Checked in Schwab</button></div></div>
-      </section>
+        <div class="period-row"><div class="timeframes" role="group" aria-label="Intraday period"><button data-tf="5m" aria-pressed="false">5m</button><button data-tf="15m" aria-pressed="false">15m</button><button data-tf="30m" aria-pressed="false">30m</button><button data-tf="1h" class="active" aria-pressed="true">1h</button></div><span id="intraday-warning" class="warning-slot"></span></div>
+        <div class="intraday-details"><span id="intraday-market-cap" hidden></span><span id="market-cap-warning" class="warning-slot"></span><div class="spread" hidden><span class="bid"></span><span class="ask"></span></div><span id="intraday-state" class="state" role="status"></span></div>
+      </div>
+      <div id="trade-size" class="trade-size trade-inactive" aria-hidden="true" hidden>
+        <div class="trade-ruler-axis"><input id="trade-ruler" type="range" min="0" max="1000" step="1" value="0" aria-label="Order quantity"><div id="trade-ruler-ticks" aria-hidden="true"></div></div>
+        <div class="trade-parameters">
+          <div id="trade-sell-presets" hidden><button data-sell-percent="25" type="button">25%</button><button data-sell-percent="30" type="button">30%</button><button data-sell-percent="40" type="button">40%</button><button data-sell-percent="50" type="button">50%</button></div>
+          <div id="trade-ema-periods" class="mode-switch" role="group" aria-label="Daily EMA period" hidden><button data-ema-period="10" type="button">10</button><button data-ema-period="20" type="button">20</button></div>
+        </div>
+        <div class="trade-preview">
+          <div class="trade-quantity"><output id="trade-qty" for="trade-ruler"></output><span id="trade-percent"></span></div>
+          <span id="trade-risk"></span><span id="trade-estimate"></span>
+        </div>
+      </div>
+      <button id="intraday-latest" class="latest icon-button" aria-label="Intraday: reset view and go to latest" title="Reset view &amp; go to latest">↦</button>
+      <div class="header-bottom">
+        <div id="intraday-legend" class="legend"><span class="ema10">EMA 10</span><span class="ema20">EMA 20</span><span class="sma65">SMA 65</span></div>
+        <section id="trade-ticket" class="trade-ticket" aria-label="Trade ticket" hidden>
+          <div class="trade-actions">
+            <div class="trade-side" role="group" aria-label="Order type">
+              <div class="trade-buy-side" role="group" aria-label="Buy"><button type="button" data-trade-mode="market-buy" aria-label="Buy Market" aria-pressed="false">Market</button><button type="button" data-trade-mode="breakout-buy" aria-label="Buy Stop" aria-pressed="false">Stop</button></div>
+              <div class="trade-sell-side" role="group" aria-label="Sell"><button type="button" data-trade-mode="market-sell" aria-label="Sell Market" aria-pressed="false">Market</button><button type="button" data-trade-mode="atr-stop" aria-label="Full holding ATR Stop" aria-pressed="false">ATR</button><button type="button" data-trade-mode="ema-stop" aria-label="Full holding delayed EMA Stop" aria-pressed="false">EMA</button></div>
+            </div>
+            <div class="trade-commit-actions"><button id="trade-auto" class="icon-button" type="button" aria-label="Restore automatic prices" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg></button><div class="mode-switch trade-send-pill"><button id="trade-submit" class="active" type="button" disabled>Send</button></div></div>
+          </div>
+        </section>
+      </div>
     </div>
-    <div id="intraday-ohlc" class="ohlc">—</div>
+    <div class="intraday-readout">
+      <div id="intraday-ohlc" class="ohlc">—</div>
+      <div id="trade-feedback" class="trade-feedback" hidden><span id="trade-message" class="warning-capsule" role="status"></span><span id="trade-cancellations" class="warning-capsule warning-critical" role="status" hidden></span><div class="trade-feedback-actions"><button id="trade-refresh" type="button" hidden>Refresh orders</button><button id="trade-checked" type="button" hidden>Checked in Schwab</button></div></div>
+    </div>
     <div class="chart-host" id="intraday-chart">
       <div class="volume-label" id="intraday-volume">
         <span>Dollar Vol</span><span class="volume-value" id="intraday-turnover">—</span>
@@ -65,15 +87,24 @@
   <aside class="watchlist" aria-label="Watchlist">
     <div class="list-top list-card">
     <div class="list-header">
-    <div class="list-heading"><div class="mode-switch" role="group" aria-label="Application mode"><button data-app-mode="scan">Scan</button><button data-app-mode="monitor" class="active">Monitor</button><button data-app-mode="review" hidden>Review</button></div><span id="symbol-count" class="count-badge"></span><span id="simulation" class="pill" hidden title="Synthetic data. No broker connection.">SIM</span><span id="mock-data" class="pill" hidden title="Synthetic daily bars">MOCK</span><div class="market-clock"><time class="clock"></time></div></div>
-    <input id="search" type="search" placeholder="Search" aria-label="Search ticker" aria-keyshortcuts="/" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20">
+      <div class="list-heading">
+        <div class="list-mode-controls">
+          <div class="mode-switch" role="group" aria-label="Application mode"><button data-app-mode="scan">Scan</button><button data-app-mode="monitor" class="active">Monitor</button><button data-app-mode="review" hidden>Review</button></div>
+          <span id="symbol-count" class="count-badge"></span>
+        </div>
+        <label class="list-search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.25"/><path d="m10 10 3.5 3.5"/></svg><input id="search" type="search" aria-label="Search ticker" aria-keyshortcuts="/" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"></label>
+        <div class="market-clock">
+          <span id="simulation" class="pill" hidden title="Synthetic data. No broker connection.">SIM</span><span id="mock-data" class="pill" hidden title="Synthetic daily bars">MOCK</span>
+          <time class="clock"></time>
+        </div>
+      </div>
       <div id="scan-navigation" class="scan-navigation" hidden>
         <div id="scan-lists" class="scan-pills" role="group" aria-label="Scan list"></div>
         <div class="scan-status"><div id="scan-progress" class="scan-progress" role="status" hidden></div><span id="scan-warning" class="warning-capsule warning-critical" role="status" hidden></span></div>
         <div class="scan-date-controls"><span class="list-select"><select id="scan-date" aria-label="Scan trading date"></select></span><time id="review-sync-date" aria-label="Last trade sync date" hidden></time><button id="scan-refresh">Refresh</button></div>
       </div>
-      <div id="scan-divider" class="scan-divider" aria-hidden="true"></div>
     </div>
+    <div id="list-divider" aria-hidden="true"></div>
     <section id="scan-controls" class="scan-controls" hidden aria-label="Scan filters">
       <div class="list-tools"><button id="filter-toggle" aria-expanded="false" aria-controls="filter-editor">Filters <span id="filter-count"></span></button><span id="earnings-filter-warning" class="warning-slot"></span><div class="tag-row"><div id="scan-tags" class="scan-pills" aria-label="Saved Tags"></div></div><button id="tag-add" class="add-button" aria-label="Create Tag">+</button></div>
       <section id="filter-editor" aria-label="Tag and Filter editor" hidden><span id="tag-unsaved" hidden>Unsaved</span>
@@ -89,8 +120,6 @@
       </section>
       <div id="scan-error" class="list-message" role="alert"></div>
     </section>
-    <div id="workspace-error" class="list-message" role="alert"></div>
-    <div id="list-notice" class="list-message" role="status"></div>
     <section id="schwab-holdings" class="holdings-list" aria-label="Schwab holdings and orders" hidden>
       <div class="group list-content holdings-heading">
         <div class="holdings-title">
@@ -116,6 +145,8 @@
         <div id="schwab-empty" class="list-message"></div>
       </div>
     </section>
+    <div id="workspace-error" class="list-message" role="alert"></div>
+    <div id="list-notice" class="list-message" role="status"></div>
     </div>
     <div class="list-card list-main">
       <div id="list-body" class="list-body">

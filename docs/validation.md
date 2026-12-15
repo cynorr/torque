@@ -1,5 +1,11 @@
 # 验证记录
 
+## 2026-12-16 · Chart、交易区与 List 对齐
+
+- 本机 macOS、隔离 Chrome 1280×860、2×，使用正式服务的真实行情和持仓核对 Scan、Monitor 与 Review。Scan 计数距模式按钮 8px。三种模式的 Search 左右间距均为 2:1，Review 实测底线 129px、左右分别留 32px 和 16px。三种模式均通过 `/` 聚焦并输入，输入时保留灰色底线。Scan 和 Review 保留导航上方留白。Monitor 的 Holdings 标题下移 5px，展开时分界在表头顶部下方 120px，与图表齐平，折叠时隐藏。
+- Monitor 使用 APPN.US 核对 540px 面板。报价与 Daily 股票代码中心对齐，Market Cap 与 Daily 指标底部对齐，周期控件上下各留 5.75px。滑轨与 Reset 中心线重合，策略和 Send 仍距分界 6.5px。真实持仓验证了卖出和 EMA 选项的位置及卖出比例选择。
+- 拖动确认 Buy Market 总额更新，Buy Stop 显示总额和 Risk。样本的 Regular High/Low 齐全，缺价分支及实际重新授权未覆盖。TypeScript 构建通过。浏览器仅放行读取和模式切换，结束时恢复原模式。
+
 ## 2026-12-15 · Daily 固定比例与名单宽度
 
 - 本机 macOS 用项目 TypeScript 编译器构建，7 项图表定向用例通过。覆盖 Daily、Intraday 共用的 5 CSS px 默认中心距，以及 Daily 换股、横向缩放和高 pane 下的固定百分比比例。按随附渲染器核算，2× 下默认实体宽 4 CSS px，净空间距 1 CSS px。实际屏幕观感留作人工查看。
@@ -290,9 +296,9 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 环境：本机macOS、现有TypeScript项目，仅调整Schwab明细DOM和CSS。Buy/Sold保留平级与原缩进，移除背景、加入树线和空心/实心圆点；类型与较小灰色日期独立排列，数字列保持原位置。TypeScript build、Schwab原生数据及共用持仓布局定向用例、git diff --check通过。未改后端或FIFO；未进行截图、真实交易写入或全量测试，实际视觉由本人确认。
 
-## 2026-11-17：Trade 策略按钮与票据对齐
+## 2026-11-17：Trade 策略按钮
 
-环境：本机 macOS，仅修改 CSS 及对应 UI 规范。未选策略使用浅蓝/浅红背景和白字，Send 与策略按钮共用 11px/600 字体及 30px 高度/行高；首尾标签通过内边距向内部直线侧校正，票据由按钮组自然撑宽，数量/预估不参与自然测宽，滑杆两端按胶囊直线边缘对齐。git diff --check 通过，改动范围核对仅含样式和文档；未修改后端或 TypeScript，未运行交易/行情测试、截图或浏览器视觉验证，实际观感由本人查看。
+环境：本机 macOS，仅修改 CSS 及对应 UI 规范。未选策略使用浅蓝/浅红背景和白字，Send 与策略按钮共用 11px/600 字体及 30px 高度/行高，首尾标签通过内边距向内部直线侧校正。git diff --check 通过，实际观感由本人查看。
 
 ## 2026-11-17：Schwab 卖出策略与 Stop 数量/延迟
 
@@ -360,19 +366,6 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 本机 CSS 静态检查：Buy/Sell 高度从 35px 改为现有 Send 的 30px；Buy 上下区域为 18/12px，Sell 行高同步 30px。保留横向 padding、字体、宽度与平移，35px 按钮所在行和其他模块位置不变。git diff --check 通过。纯 CSS 调整，按用户要求不截图、不扩大测试，未改 TypeScript 或交易逻辑。
 
-## 2026-10-29：交易区水平视觉对齐
-
-本机 CSS 静态检查：Qty、预估和 Buy/Sell 共用 translateX(-15px)，按现有 30px Send 胶囊的半径对齐右侧矩形本体；不改变宽度、行距或垂直位置，Auto/Send、报价不参与平移。保留用户已调整的 row-gap:12px、字号与按钮大小。git diff --check 通过；本轮无 TypeScript/后端改动，按用户要求不做截图或扩大测试，最终视觉由用户手动查看。
-
-## 2026-10-29：交易区间距从固定按钮向上展开
-
-环境：本机 macOS，现有正式服务与真实 GTLB，美东 10 月 28 日约 23:34–23:37。仅修改两条布局 CSS 与相关文档；保留用户手调的字号、按钮大小，未改 TypeScript 或交易逻辑，未重启服务或发送真实交易。
-
-- 原布局四行自顶部排列，row-gap 增大会增加总高度、把按钮推到容器裁切区。现在只有 Qty、预估、按钮三行进入 grid，使用 align-content:end；报价和反馈独立绝对定位。
-- 临时分别将同一 CSS 的 row-gap 设为 6/8/12px，通过实际浏览器重载测量。Qty 顶部为 82/78/70px，预估顶部为 122/120/116px；按钮始终为 162–197px，Send 底部始终为 194.5px，报价始终为顶部 20px、右边缘 836px。默认已恢复为原来的 6px。
-- 在 12px 间距下实际拖动数量从 344 到 520，预估正常更新；浏览/激活状态切换未移动按钮和报价。截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-bottom-anchor.png`。
-- 本轮只做布局浏览器检查及 git diff --check，不重复未改动的 TypeScript 构建或账户/交易用例。未验证任意极大间距、所有窗口尺寸及实体输入硬件。
-
 ## 2026-10-29：数量轴恢复原生拖动与交易细节
 
 环境：本机 macOS、TypeScript 5.9.3，现有正式 8765 服务及真实 GTLB 数据，美东 10 月 28 日约 23:08–23:14。只改前端，未重启后端、修改交易网关或发送真实订单/改单/撤单。
@@ -380,7 +373,6 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 - 删除上一轮数量轴的显式指针捕获、全局隐藏光标 CSS 和自定义拖动生命周期，恢复浏览器原生 range；普通指针始终显示，仅借原生 :active 冻结拖动中的数量步长与范围。本机浏览器在改动前能拖动，未复现用户实体触控板的失败，因此不将指针捕获认定为已证实的硬件故障原因；删除这层干预以恢复最直接的原生路径。
 - `npm run build --prefix ui` 通过；Trade 与 Schwab 数据定向 UI 用例 24 项通过。原光标状态用例删除，改为验证原生 input 更新数量与预估金额、报价变化期间不改变拖动范围、释放后刷新步长仍保留数量。
 - 实际浏览器连续拖动 Market 数量 364→670→150，右端选择 821、键盘左移为 820；Buy Stop 从 344 拖至 520，预估总额同步；Sell 从全部 400 拖到 200，再从右端选回 400。均未点击 Send。本轮没有实体鼠标/触控板硬件验收，不用自动化拖动冒充该覆盖。
-- 百分比未发现其他模块覆盖，原嵌套行内文本盒为 29.5px 高、带半像素定位；移除外层 span 后独立块级文本盒为 34px 高，报价起点改为整数 10px。截图及元素命中检查中百分比完整可见，最上层为自身，不声称已复现用户端的裁切原因。
 - 实际 GTLB 取消按钮为 16×16px，SVG 为 14×14px，四边间距均为 1px，保留原交叉线粗细。截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-native-qty.png`。相关唯一 UI/Chart/Trade 与开发文档已同步，未运行全项目测试。
 
 ## 2026-10-26：Home / End 未读导航快捷键
@@ -756,31 +748,13 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 - 正式 Charts 窗口已刷新加载构建并恢复刷新前BTGO选择；未重启真实服务或修改正式Alert。临时页已关闭，验证服务按时结束并清除临时库。
 - 需求和职责同步 alert.md、chart-ui.md、ui.md、development.md、behavior.md；相对链接/锚点及 `git diff --check` 通过。未修改 vendor。未重新覆盖真实Regular触发、macOS通知、全部周期/价格轴缩放/pane resize或macOS27；离线UI证据不替代这些验收。
 
-## 2026-10-29 — Trade 顶栏报价与 Buy 四分区微调
-
-环境：本机现有 localhost:8765 正式页面与真实 Regular 报价；本轮只调整 CSS/静态标签，执行构建及局部浏览器核对，不重跑全量用例、不重启服务。
-
-- `npm run build --prefix ui` 与 `git diff --check` 通过。Ask/Bid 和左上价格均为28px，矩形顶部19.5px、行高34px完全一致；中间双行价差为26px高，垂直居中。Qty/预览/按钮的顶部仍分别为86/124/162px。TEAM真实三位数报价220.18/219.68在固定区域完整显示，时钟/归位位于同一顶栏的报价左侧，没有重叠。
-- Buy/Sell标题14px加粗，stop/market小写11px正常字重，文字距中界线两侧各6px。分别激活两种买入方式后，另一方式下方区域保留原浅灰，两个全高度点击目标仍生效。
-- Auto原SVG容器中心与按钮一致，路径边界中心约偏左0.214px、偏下0.381px；向右上各补偿0.5px后，路径中心相对按钮约为右0.286px、上0.119px。仅作视觉补偿，没有改变图标尺寸或按钮位置。
-- Console无error/warn。只切选既有symbol及草稿方式，没有点击Send/撤单，也没有拖动图上横线；不验证真实交易或新故障路径。截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-card-top-aligned.png`。
-
-## 2026-10-29 — Trade 报价与标尺视觉精简
-
-环境：本机现有正式 localhost:8765 页面、真实 Regular 报价；本轮仅改前端外观和刻度节点，不重启服务，不发送真实交易请求。
-
-- `npm run build --prefix ui`、`git diff --check` 通过；未扩大测试范围。页面核对黑蓝 Ask / 黑红 Bid、灰色差值与原百分比颜色；数量标签保持不变，所有小刻度节点已移除，恢复清晰细黑直线。
-- Buy 区域选中背景整体变深，当前方式白字、另一方式灰字，Stop/Market 切换正常；Buy/Sell 字重700，Stop/Market仍400。轨道左端598.40625px；胶囊曲线顶点580.90625px，加半径17.5px后的直线起点与轨道相同，Send右端仍870px。
-- 真实按住数量滑柄期间，range :active=true，body与range计算出的cursor均为none；释放后恢复default，数量可正常调整。只操作卡片按钮和数量轴，未拖动图上横线、未操作提醒或金融写入；console无error/warn。截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-card-refinement.png`。
-
-## 2026-10-29 — Trade 卡片对齐、点击区域与短暂反馈
+## 2026-10-29 — Trade 点击区域与短暂反馈
 
 环境：本机 macOS、项目 Node/TypeScript 与 Python 3.13，现有正式 localhost:8765 服务及真实 Regular 报价。只核对本轮卡片、草稿交互和反馈，不扩大为后端全量回归。
 
 - `npm run build --prefix ui`、Trade 定向 16 项前端用例与 `git diff --check` 通过。新增覆盖数量两端/不重叠刻度、Sell 末端真实数量、风险金额整数、已知离线不发送、连接中断结果未知、Accepted 两秒后消失且不被账户快照刷新延长、后续错误不被旧计时器清除。写请求全部使用内存 fetch 替身，没有真实下单、改单或撤单。
-- 真实页面核对：轨道宽 271.59375px，左端 598.40625px、右端 870px；Ask、总额、Buy/Sell 左端均相同，Send 胶囊右端与轨道相同。浏览/激活四行矩形完全一致；Ask/spread/Bid 两侧间隔均 8px，22px 的价差双行位于 26px 报价高度内。刻度从 0 至实际 maximum，自适应显示不重叠数字。Buy Stop 和 Buy Market 的上半部均可直接点击。卡片内 title 数量为零，console 无 error/warn。
 - 浏览器拖价核对误命中了相邻 SKYA Alert；随后依据本机 SQLite WAL 中的原记录，完整恢复为 2.97、triggered、generation=2 及原 updated_at/expires_at。服务按原命令重启，GET /health 与 GET /v1/alerts 已核对恢复后的真实状态。未改 Alert 实现；未继续在真实提醒相邻处拖价，双图/Auto 的规则由上述定向用例验证。
-- 最终效果截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-card-polish.png`。Accepted 与故障反馈通过替身和可控时钟验证，未用真实交易验证。
+- Accepted 与故障反馈通过替身和可控时钟验证，未用真实交易验证。
 
 
 ## 2026-12-10 Review

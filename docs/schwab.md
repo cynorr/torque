@@ -48,13 +48,13 @@ Total Net Liq / P/L / P/L Day 仅汇总当前券商余仓；P/L Day Total 不合
 
 ## 持仓布局、选择与自然宽度
 
-Holdings 与模式按钮、ET 和 Search 位于 Monitor 上卡，Focus 位于下卡。标题栏在 Search 下留出间隔，复用名单 Section 的折角、文字缩进和计数，账户净值靠右。Holdings 按内容平铺，整体折叠并记忆。展开时 Total 下方留 8 px，折叠时标题栏下方留 12 px。账户总值显示为整数。最后成功账户更新时间不足一分钟时隐藏，延迟时显示原成功时间。见 [List UI](ui.md#section顺序与选择)。
+Holdings 位于 Monitor 上卡的共用顶栏下方，Focus 位于下卡。Holdings 标题复用名单 Section 的折角、文字缩进和计数，靠近下方列名，账户净值靠右。展开时列名紧贴共用表头分界线，持仓按内容平铺，Total 下方留 8 px。整体折叠并记忆，折叠时隐藏分界线。账户总值显示为整数。最后成功账户更新时间不足一分钟时隐藏，延迟时显示原成功时间。见 [List UI](ui.md#独立-holdings-入口)。
 
-认证或账户及订单快照刷新失败的原因胶囊位于 Holdings 计数右侧，留 20px 间距，同一行显示，折叠时仍可见。标题行高度及折叠留白固定。沿用最近成功快照与更新时间，恢复后移除胶囊。单股 Longbridge 报价错误使用 Symbol 旁的局部图标。具体样式见 [Warning](ui.md#warning)。
+认证或账户及订单快照刷新失败的原因胶囊位于 Holdings 计数右侧，留 20px 间距，同一行显示，折叠时仍可见。重新授权的表单和反馈位于共用分界线下。沿用最近成功快照与更新时间，恢复后移除胶囊。单股 Longbridge 报价错误使用 Symbol 旁的局部图标。具体样式见 [Warning](ui.md#warning)。
 
 一个symbol一行，持仓选择与Watchlist保持独立。名单刷新、Filter或从Focus删除同ticker不抢走持仓选择；选中账户行消失时先选首条持仓，再回名单。主行及明细随报价复用节点，排序不修改后端数据或workspace。
 
-表头、主行、展开明细和 Total 共享 Grid 轨道，数据列按可见内容定宽，数值右对齐。表头下沿是 1 px 实线。Total 使用常规字重，上沿用 0.5 px 实线，颜色复用 Chart pane 的分隔线灰。余量由末位操作列吸收，铃铛和 Focus 对齐。Ext 与盘中状态列沿用 Focus 的字段最小宽度，长数值或展开明细可提高 List 的最小宽度。开收盘宽度预留、行间隙和默认 List 宽度见 [UI 总规范](ui.md#宽度与视觉)。
+表头、主行、展开明细和 Total 共享 Grid 轨道，数据列按可见内容定宽，数值右对齐。Total 使用常规字重，上沿用 0.5 px 实线，颜色复用 Chart pane 的分隔线灰。余量由末位操作列吸收，铃铛和 Focus 对齐。Ext 与盘中状态列沿用 Focus 的字段最小宽度，长数值或展开明细可提高 List 的最小宽度。开收盘宽度预留、行间隙和默认 List 宽度见 [UI 总规范](ui.md#宽度与视觉)。
 
 ## 历史范围与成交链
 
@@ -109,7 +109,7 @@ Entry 与真实余仓共享 Longbridge 盘中数据。候选提醒、余仓风�
 
 ## 交易区与图上操作
 
-Monitor 使用 Daily/Intraday 图表，顶部报价固定在归位按钮左侧，时钟位于共用 List 顶部。底部数量、预估、策略与 Send 的几何只在 [Chart UI](chart-ui.md#trade-ticket) 维护，颜色与图形只在 [UI / Trade 图形](ui.md#trade-图形) 维护。浏览时隐藏数量/预估但保留空间；选择策略不会移动报价或 Send。
+Monitor 使用 Daily/Intraday 图表。当前股票的 Schwab Ask 和 Bid 均可用时，在 Intraday 的 Price 位置显示双边报价和价差，缺任一侧时显示图表现价。交易区的布局见 [Chart UI](chart-ui.md#trade-ticket)，颜色与图形见 [UI / Trade 图形](ui.md#trade-图形)。浏览时隐藏数量和预估并保留空间。
 
 - 底部两个独立单行胶囊：蓝色买入 `Market / Stop`，红色卖出 `Market / ATR / EMA`。每项直接选择，再点 Send；无大号 Buy/Sell 标题、二层标签、隐藏类型或 Review。再次点击当前项回到浏览。卡片无悬停说明，保留可访问名称。
 - 可编辑的买卖数量标尺共用整股档位，左端为 1 股，右端为精确上限。买入上限由名义金额限制和参考价决定，市价卖出及真实 Stop 数量编辑的上限取当前整股余仓。仅能选 1 股时显示固定单档。没有可选股数时禁用数量标尺与新单 Send。
@@ -120,7 +120,7 @@ Monitor 使用 Daily/Intraday 图表，顶部报价固定在归位按钮左侧�
 - 已有活动 Stop 常驻，多单分开显示。点击可编辑线即载入该单数量。可只改数量、只拖价格或同时修改，统一点 Send 提交一张 PUT。无可选余仓时可使用原单数量只改价格。选另一张 Stop/新策略放弃未提交编辑，Esc 清除编辑。PENDING_ACTIVATION、AWAITING_RELEASE_TIME 均可申请修改，包括 editable=false；AWAITING_PARENT_ORDER 不可编辑。延迟 Stop 的手动修改保留原 DAY/releaseTime。
 - Stop 目标价必须为正且低于当前 Bid，否则 Send 禁用。后端在撤任何旧单之前使用新 Schwab Bid 再校验；失败不撤旧单、不切为市价。新单与真实改单发送期间冻结操作；成功回浏览，真实替换等待新 ID 出现在快照前禁用重复提交。
 
-报价突出 (Ask − Bid) / Bid × 100%，其右侧上方 Ask、下方 Bid，绝对差值在 Bid 右侧底部对齐。百分比严格大于 ui/src/trade.ts 的 SPREAD_WARNING_PERCENT 时使用红色粗体；默认 0.5，单位为百分比数值。显示金额为整数，Risk 保留两位百分比和整数金额；它是价差估算。
+报价突出 (Ask − Bid) / Bid × 100%。百分比严格大于 `ui/src/trade.ts` 的 `SPREAD_WARNING_PERCENT` 时使用红色粗体，默认 0.5，单位为百分比数值。预估金额随数量更新，由对应价格乘以股数。Buy Stop 优先用 Buy 价预估总额，Buy 价缺失时仅在总额预览中使用当前 Schwab Ask。Risk 使用实际 Buy 与 Stop 草稿的价差，显示两位百分比和整数金额。各项缺少计算所需的价格时留空。
 
 ## 卖出策略
 

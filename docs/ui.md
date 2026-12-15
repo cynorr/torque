@@ -1,13 +1,13 @@
 # UI layout and interactions
 
-Updated 2026-12-15. This file is the UI entry point and the only current specification for shared layout, List UI and Logo / Icon. General Chart and Holdings details are maintained only in [chart-ui.md](chart-ui.md) and [schwab.md](schwab.md). Alert interactions and lifecycle are maintained only in [alert.md](alert.md). The product UI is English only. List lifecycle and classification rules are maintained in [list-design.md](list-design.md); backend behavior is maintained in [behavior.md](behavior.md), with Holdings data requirements in [schwab.md](schwab.md).
+Updated 2026-12-16. This file is the UI entry point and the only current specification for shared layout, List UI and Logo / Icon. General Chart and Holdings details are maintained only in [chart-ui.md](chart-ui.md) and [schwab.md](schwab.md). Alert interactions and lifecycle are maintained only in [alert.md](alert.md). The product UI is English only. List lifecycle and classification rules are maintained in [list-design.md](list-design.md); backend behavior is maintained in [behavior.md](behavior.md), with Holdings data requirements in [schwab.md](schwab.md).
 
 ## Layout
 
 - Monitor and Review have Daily, Intraday and List panels. Scan has Daily and List. Panel width rules are defined once in **List UI / 宽度与视觉** below.
-- The workspace has chart-owned headers. Browser and Dock branding follow [Logo / Icon](#品牌与平台实现). Chart headers follow [Chart UI](chart-ui.md#headers-and-information).
+- The horizontal rule below the Chart and List headers aligns across modes. Chart headers follow [Chart UI](chart-ui.md#headers-and-information). Browser and Dock branding follow [Logo / Icon](#品牌与平台实现).
 - White floating cards with generous corners on a neutral background. Black header/column rules and divider handles; internal chart panes follow [Chart UI](chart-ui.md#colors-margins-and-reference-lines).
-- Search, period selector, price-session labels and resize handles use pills.
+- The period selector, price-session labels and resize handles use pills.
 
 ## 金额格式
 
@@ -165,9 +165,9 @@ Symbol 未读图形统一使用 [Symbol row template](#symbol-row-template)，�
 - List 默认宽度和可拖动下限取工具栏、当前名单及可见 Holdings 所需宽度的最大值，再留 **16px** 余量。列间距为 **12px**。余下空间由可见图表等分，每图至少 **320px**。Monitor 双图均至少 **540px**，以容纳 Intraday 交易票据。窗口窄于所需宽度时，工作区横向滚动。
 - Monitor 的 Focus 和 Holdings 均按 Regular 与非 Regular 两套列所需宽度的较大值预留空间。开收盘由服务端交易日历切换列显隐。启用盘中状态时，从进入 Monitor 起就为状态列预留宽度。Holdings 长数值或展开明细可增宽，所需宽度保留至离开 Monitor。
 - 图表之间保留 12px 间距，图表组与 List 之间共用一个 12px 分隔条。拖动时各图等宽。打开页面、切模式或双击分隔条回到按内容计算的默认宽度。
-- Scan 和 Review 的名单头部与左图分界等高，高度见 [Chart UI](chart-ui.md#headers-and-information)。Monitor 的头部按内容高度排布。模式按钮等宽，与 ET 同行，Search 保持整行。Scan 和 Monitor 的观察名单列头固定在自身纵向滚动区顶部。
+- 三种模式的 List 与图表共用表头分界高度，见 [Chart UI](chart-ui.md#headers-and-information)。Search 位于模式区与右侧时钟区之间，左侧间距是右侧的两倍，右侧至少留 16 px。输入区宽 112–144 px，使用灰色放大镜和单条灰色底线，聚焦时保留同一外观及文字光标。Scan 和 Review 在顶栏与原有导航之间留白，Monitor 在顶栏下排列 Holdings 标题和列名。Scan 和 Monitor 的观察名单列头固定在各自滚动区顶部。
 - ET 时钟位于 List 右上角，与模式按钮同排居中。使用 12px、26px 行高和右侧 12px 内距。Scan 和 Monitor 使用 view.server_time，Review 使用本机时间。
-- 名单按钮、组标题与 Holdings 的计数使用独立的 10 px 黑色常规字。Scan 结果数在模式按钮旁，Monitor Focus 结果数紧跟 Symbol 列头。Filter 条件数继承 Filter 按钮的字号和颜色。
+- 名单按钮、组标题与 Holdings 的计数使用独立的 10 px 黑色常规字。Scan 结果数紧跟等宽模式按钮，Monitor Focus 结果数紧跟 Symbol 列头。Filter 条件数继承 Filter 按钮的字号和颜色。
 
 ### 展示范围与控件
 
@@ -234,7 +234,7 @@ Symbol 未读图形统一使用 [Symbol row template](#symbol-row-template)，�
 
 ### 独立 Holdings 入口
 
-Monitor 上卡包含模式按钮、ET、Search 和可折叠 Holdings，下卡在 Focus 表头上方留 12 px。上卡按内容排布。Holdings 字段、订单明细、Total 和折叠见 [Schwab 持仓 UI](schwab.md#持仓布局选择与自然宽度)。
+Monitor 上卡包含共用顶栏和可折叠 Holdings，下卡在 Focus 表头上方留 12 px。Holdings 字段、订单明细、Total 和折叠见 [Schwab 持仓 UI](schwab.md#持仓布局选择与自然宽度)。
 
 ### Scan 日期与准备状态
 
@@ -268,4 +268,4 @@ Monitor 整合 Longbridge 双图与 Schwab 持仓、提醒和交易。Holdings �
 
 Buy 使用 Blue、Stop 使用 Red，Daily/Intraday 均在 K 线和指标下方绘制细实线；使用公开 primitive 的 bottom 层，实线宽度为一个物理像素（Retina 也不增粗），右轴原生标签只显示价格。横线上不常驻 Buy/Stop、数量、Auto/Draft/Awaiting 或把手。直接命中横线后显示上下调整光标；重合线可再次点击轮换。手动 Alert 保留原虚线与悬停胶囊，双方共用坐标换算、命中范围和横线 renderer，编辑/提交规则独立。多个真实订单分别绘制；未激活或不可编辑订单不可拖动。绘制与命中使用公开 API，不修改 vendor。
 
-交易区报价突出价差百分比，右侧同列蓝色 Ask / 红色 Bid，绝对差灰色；百分比宽价差时主红粗体。底部蓝色 Market/Stop 与红色 Market/ATR/EMA 为两个独立单行胶囊，未选分段使用对应主色与白色混合后的浅色背景和白字，所选分段使用主色背景；悬停只加深同色背景。字体使用 semibold；所有策略名保持可见，每个分段全高度可点，不加 Buy/Sell 大标题、二层类型或悬停说明。Auto 沿用圆形回转箭头，Send 沿用现有实心模式胶囊，字体与策略按钮共用同一样式并与策略组拉开距离，统一提交新单或真实 Stop 修改。买卖共用细黑数量轴和等距档位，原生滑动使用普通指针；百分比/EMA 参数复用轴上方空间。浏览时保留布局，报价独立固定；策略组决定票据自然宽度，滑杆/预估同步向左扩展并按胶囊直线边缘对齐。首尾标签通过非对称内边距向内部直线侧做光学校正，中间分段保持居中，不增加 JS 测宽。Schwab 增加 Days/Sold 主列，Sold百分比在Symbol与Net Liq之间使用小号灰字、不显示列名；逐笔明细使用平级树线，树干对齐symbol首字母中心，数量与Sold百分比对齐，灰色日期与P/L Day列右对齐，沿用 Holdings 单行行高和财务列对齐；NEW取当天实际买入，Entry/NEW 使用小号 symbol-flag；取消按钮沿用红底白色 ×。具体几何只在 [Chart UI](chart-ui.md#trade-ticket) 维护，策略、字段和 Send 语义只在 [Schwab 账户与交易](schwab.md) 维护。
+交易区报价突出价差百分比，右侧同列蓝色 Ask / 红色 Bid，绝对差灰色；百分比宽价差时主红粗体。蓝色 Market/Stop 与红色 Market/ATR/EMA 为两个独立单行胶囊，未选分段使用对应主色与白色混合后的浅色背景和白字，所选分段使用主色背景；悬停只加深同色背景。字体使用 semibold；所有策略名保持可见，每个分段全高度可点，不加 Buy/Sell 大标题、二层类型或悬停说明。Auto 沿用圆形回转箭头，Send 沿用现有实心模式胶囊，字体与策略按钮共用同一样式并与策略组拉开距离，统一提交新单或真实 Stop 修改。买卖共用细黑数量轴和等距档位，原生滑动使用普通指针；百分比/EMA 参数复用轴上方空间。首尾标签通过非对称内边距向内部直线侧做光学校正，中间分段保持居中，不增加 JS 测宽。Schwab 增加 Days/Sold 主列，Sold百分比在Symbol与Net Liq之间使用小号灰字、不显示列名；逐笔明细使用平级树线，树干对齐symbol首字母中心，数量与Sold百分比对齐，灰色日期与P/L Day列右对齐，沿用 Holdings 单行行高和财务列对齐；NEW取当天实际买入，Entry/NEW 使用小号 symbol-flag；取消按钮沿用红底白色 ×。具体几何只在 [Chart UI](chart-ui.md#trade-ticket) 维护，策略、字段和 Send 语义只在 [Schwab 账户与交易](schwab.md) 维护。

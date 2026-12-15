@@ -1,6 +1,6 @@
 # List 交互
 
-更新于 2026-12-10。
+更新于 2026-12-16。
 
 ## 背景与设计哲学
 
@@ -81,7 +81,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 Review 复用同一输入与确认流程。精确匹配已有股票时跳转到对应名单，新候选确认后加入 Unclassified。详见 [Review](review.md#名单与图表)。
 
 - List 模块的 Tag 新增与 section 新增只使用一套加号按钮样式：26×26px、21px 字号、圆形 hover 背景；Tag 与 section 加号距面板右边同为8px。
-- Search 与可编辑 Focus setup 组的 `+` 共用唯一行内输入，placeholder 始终为 `Search`，不使用新增弹窗。`/` 随时清空并开始搜索；Scan全局新股加入当日Discover置顶，Monitor仍加入Focus；Focus 组内 `+` 指定该 section 为新增目标。Esc 退出并恢复全名单。
+- 共用顶栏的 Search 与可编辑 Focus setup 组的 `+` 使用同一个输入框。`/` 随时清空并开始搜索；Scan全局新股加入当日Discover置顶，Monitor仍加入Focus；Focus 组内 `+` 指定该 section 为新增目标。Esc 退出并恢复全名单。
 - 即时筛选本地 ticker，仅显示匹配组，无空组或 No matches；没有本地结果时隐藏报价列头。搜索临时展示折叠组，选中结果只展开当前模式的对应组。
 - 没有精确本地 ticker 时，停输一秒发起精确查询：Scan 读本地 Daily，Monitor 经后端官方 static_info。查询不保存、不订阅；输入变化或退出后丢弃旧响应。
 - 有效新候选位于本地匹配前，显示蓝色 ticker、公司名和 Add。Enter 优先选择精确已有 ticker；已展示的新候选优先于局部匹配，否则选择首个本地匹配或发起/等待查询。确认新候选后沿用add保存、选图并退出；Scan全局Search新股进入Discover置顶并切到Discover、清除Tag显示筛选，section的+仍按显式目标加入。已有Discover可置顶并选中，已有Focus/Excluded只选择、不移动。

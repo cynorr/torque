@@ -111,7 +111,7 @@ function applyList(data, preview = false) {
         progress.textContent = status?.text ?? '';
     warningCapsule($('scan-warning'), status?.warning ?? '');
     setWarning(earningsWarning, appMode === 'scan' && data.earnings_warning ? 'Earnings data may be stale' : '');
-    $('scan-divider').dataset.running = String(!!status?.running);
+    $('list-divider').dataset.running = String(!!status?.running);
     scan.update(data);
     watchlist.useReview(reviewState ? review : undefined);
     if (changed) {

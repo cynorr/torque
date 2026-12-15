@@ -70,7 +70,7 @@ Tag 图案与颜色独立保存，只影响展示；改名保留已有图案绑�
 
 Scan 名单、Monitor Focus 和 Holdings 共用 Symbol 主行、方向键导航及鼠标悬停反馈。方向键选中一行后，悬停高亮等到鼠标输入恢复。详见 [名单导航](list-interactions.md#导航与快捷键)。
 
-搜索仍使用列表上方Search与/入口。Monitor通过主账号Longbridge context的static_info验证新股票；Scan只读本地Daily。查询不写名单、不订阅。确认 Add 后默认加入 Focus，Focus section 的 + 使用指定组；具体入口与排序交互统一见 List UI。盘中可以调整主 section，逐股 Tag 仍由保存的条件计算。保存失败回退内存并显示错误。
+搜索使用三种模式共用顶栏的 Search 与 `/` 入口。Monitor 通过主账号 Longbridge context 的 static_info 验证新股票，Scan 只读本地 Daily。查询不写名单、不订阅。Add 的目标和排序见 [List 交互](list-interactions.md#search-与-add)。盘中可以调整主 section，逐股 Tag 仍由保存的条件计算。保存失败回退内存并显示错误。
 
 一个watchdog原生事件监听days，新日期workspace出现自动跟随；Monitor始终使用最新名单，历史Scan只读。外部修改自动重读，Focus变更立即同步行情范围；已有行情状态复用，排序/主section移动不重下载。只有同时不在Focus和Holdings才退订；已有行情缓存保留；重新加入按 Longbridge 数据要求初始化。两类实时列表都为空时清空图表并保留搜索入口。`--symbols`会话始终限制指定Focus子集并禁用编辑；模拟器只写临时名单。
 
@@ -82,7 +82,7 @@ Longbridge 调度、重试、恢复与窗口状态统一见 [longbridge-data.md]
 
 官方 Daily、5m、15m、30m 的 closed 数据存 SQLite，SDK open candle 和指标保留在内存。Intraday 的整点 1h 从统一的 30m 序列生成。数据口径、初始化和恢复见 [Longbridge 数据说明](longbridge-data.md)。
 
-Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见 [周期控件](chart-ui.md#mouse-zoom-and-periods)。所有 chart 使用统一、可人工调整的初始 bar spacing。常规可见历史长度随间距与面板宽度变化。Daily 使用近期已完成收盘中位数锚点和跨股票统一的固定线性百分比比例，横向独立缩放。远端历史、报价和价格线不扩大常规视图。Daily 的 Reset 与 F 价格预览只改变显示，历史 Scan 不跳日期，也不触发下载。Intraday 保留原生缩放。背景、参数、参考线和完整交互见 [Chart UI / Daily setup scale](chart-ui.md#daily-setup-scale)。
+Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见 [周期控件](chart-ui.md#mouse-zoom-and-periods)。所有 chart 使用统一、可人工调整的初始 bar spacing。常规可见历史长度随间距与面板宽度变化。Daily 使用近期已完成收盘中位数锚点和跨股票统一的固定线性百分比比例，横向独立缩放。远端历史、报价和价格线不扩大常规视图。Daily 的 Reset 与 F 价格预览只改变显示，历史 Scan 不跳日期，也不触发下载。Intraday 保留原生缩放。Monitor 的 Intraday 表头以当前股票的 Schwab 双边报价优先，缺任一侧时显示图表现价。图表参数和布局见 [Chart UI](chart-ui.md)。
 
 所有图表下方面板显示成交额及后端计算的五交易日成交额比较，tooltip保留原始股数；显示与缺失规则只在 [Turnover comparison](chart-ui.md#turnover-comparison) 维护。Intraday State 的量比、等级、排序和现有报警继续使用原始 volume，本轮不迁移报警。
 

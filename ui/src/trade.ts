@@ -286,12 +286,19 @@ export class TradeController {
     }
     render() {
         const snapshot = this.state;
-        const visible = this.appMode() === 'monitor' && snapshot !== null; $('trade-ticket').hidden = !visible;
-        if (!visible) { this.lines.forEach(layer => layer.update([])); return; }
+        const visible = this.appMode() === 'monitor' && snapshot !== null;
+        const ask = numeric(this.quote.ask), bid = numeric(this.quote.bid);
+        const showQuotes = visible && ask != null && ask > 0 && bid != null && bid > 0;
+        $('trade-quotes').hidden = !showQuotes;
+        $('intraday-last-price').hidden = showQuotes;
+        const size = $('trade-size');
+        $('trade-ticket').hidden = size.hidden = !visible;
+        if (!visible) { $('trade-feedback').hidden = true; this.lines.forEach(layer => layer.update([])); return; }
         const pending = this.pendingStop(), active = this.mode != null || !!pending, breakout = this.mode === 'breakout-buy';
         const positionStop = this.mode === 'atr-stop' || this.mode === 'ema-stop';
         const held = this.held();
-        for (const id of ['trade-size', 'trade-preview']) { $(id).classList.toggle('trade-inactive', !active); $(id).setAttribute('aria-hidden', String(!active)); }
+        size.classList.toggle('trade-inactive', !active);
+        size.setAttribute('aria-hidden', String(!active));
         $('trade-ticket').dataset.editing = pending ? 'stop' : this.mode ?? 'browse';
         $('trade-sell-presets').hidden = this.mode !== 'market-sell';
         $('trade-ema-periods').hidden = this.mode !== 'ema-stop';
@@ -322,14 +329,15 @@ export class TradeController {
         ruler.setAttribute('aria-valuetext', qty == null ? 'No quantity selected' : qty === 1 ? '1 share' : `${qty} shares`);
         $('trade-qty').textContent = active && qty != null ? this.qty : '';
         $('trade-percent').textContent = active && qty != null && selling && held > 0 ? `${(qty / held * 100).toFixed(1).replace(/\.0$/, '')}%` : '';
-        const ask = numeric(this.quote.ask), bid = numeric(this.quote.bid), spread = ask != null && bid != null ? ask - bid : null;
+        const spread = ask != null && bid != null ? ask - bid : null;
         $('trade-ask').textContent = ask?.toFixed(2) ?? '—'; $('trade-bid').textContent = bid?.toFixed(2) ?? '—';
         const spreadPercent = spread != null && bid && bid > 0 ? spread / bid * 100 : null;
         $('trade-spread-percent').textContent = spreadPercent != null ? spreadPercent.toFixed(2) + '%' : '';
         $('trade-spread-value').textContent = spread?.toFixed(2) ?? '';
         $('trade-spread-percent').classList.toggle('spread-wide', spreadPercent != null && spreadPercent > SPREAD_WARNING_PERCENT);
         const distance = (breakout || positionStop) && reference != null && reference > 0 && numeric(this.stop) != null ? reference - Number(this.stop) : null;
-        $('trade-estimate').textContent = active && reference != null && qty != null ? Math.round(reference * qty).toLocaleString('en-US') : '';
+        const estimatePrice = reference ?? (breakout && ask != null && ask > 0 ? ask : null);
+        $('trade-estimate').textContent = active && estimatePrice != null && qty != null ? Math.round(estimatePrice * qty).toLocaleString('en-US') : '';
         $('trade-risk').textContent = active && distance != null && qty != null ? `Risk ${(distance / reference! * 100).toFixed(2)}% ｜ ${Math.round(distance * qty).toLocaleString('en-US')}` : '';
         const invalidStop = positionStop && !this.stopValid(this.stop) || pending && !this.stopValid(this.previews.get(pending.order_id!) ?? pending.stop_price ?? '');
         const health = snapshot.health;
@@ -341,9 +349,12 @@ export class TradeController {
             this.mode === 'ema-stop' && !this.fieldsValid() ? 'Today’s EMA order unavailable' : '';
         const duplicate = this.message === 'Schwab authorization required' && health.auth_status === 'auth_required';
         const message = (duplicate ? '' : this.message) || status;
-        warningCapsule($('trade-message'), message);
-        $('trade-message').classList.toggle('warning-critical', !!message && message !== 'Accepted');
-        warningCapsule($('trade-cancellations'), this.cancelRequested.length ? 'Stop cancellation requested: ' + this.cancelRequested.join(', ') : '');
+        const feedback = $('trade-message'), cancellations = $('trade-cancellations');
+        feedback.title = message;
+        warningCapsule(feedback, message);
+        feedback.classList.toggle('warning-critical', !!message && message !== 'Accepted');
+        cancellations.title = this.cancelRequested.length ? 'Stop cancellation requested: ' + this.cancelRequested.join(', ') : '';
+        warningCapsule(cancellations, cancellations.title);
         $('trade-feedback').hidden = !message && !this.cancelRequested.length && !this.unknown;
         $('trade-checked').hidden = !this.unknown;
         $('trade-refresh').hidden = !this.unknown;

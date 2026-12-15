@@ -1,21 +1,23 @@
 import { $ } from './types.js';
+import { listMinimumWidth } from './symbol-row.js';
 // One chart group and one list; every visible chart has the same width.
-const LIST_WIDTH_RATIO = 0.32;
-const LIST_MIN_WIDTH = 680;
+const LIST_WIDTH_ALLOWANCE = 16;
 const CHART_MIN_WIDTH = 320;
 const DIVIDER_WIDTH = 12;
 const WORKSPACE_PADDING = 20;
 export function initLayout() {
     const root = $('workspace');
+    const toolbars = Array.from(root.querySelectorAll('.list-heading, .scan-navigation, .list-tools, .holdings-heading'));
     let listRatio = null, watchlistWidth = 0, holdingsWidth = 0;
     function widths() {
         const charts = Array.from(root.querySelectorAll('.chart-panel')).filter(panel => !panel.hidden);
         const count = charts.length;
         const chartMin = Math.max(CHART_MIN_WIDTH, ...charts.map(panel => Number(panel.dataset.minWidth ?? CHART_MIN_WIDTH)));
-        const listMin = Math.max(LIST_MIN_WIDTH, watchlistWidth, count > 1 ? holdingsWidth : 0);
+        const toolbarWidth = Math.max(...toolbars.map(row => row.getClientRects().length ? listMinimumWidth(row) : 0));
+        const listMin = Math.max(toolbarWidth, watchlistWidth, root.dataset.mode === 'monitor' ? holdingsWidth : 0) + LIST_WIDTH_ALLOWANCE;
         const minimum = chartMin * count + listMin;
-        const available = Math.max(minimum, root.clientWidth - WORKSPACE_PADDING - DIVIDER_WIDTH * count);
-        const list = Math.max(listMin, Math.min(available * (listRatio ?? LIST_WIDTH_RATIO), available - chartMin * count));
+        const available = Math.max(minimum, root.parentElement.clientWidth - WORKSPACE_PADDING - DIVIDER_WIDTH * count);
+        const list = listRatio === null ? listMin : Math.max(listMin, Math.min(available * listRatio, available - chartMin * count));
         return { count, chartMin, listMin, minimum, available, list };
     }
     function paint() {
@@ -64,7 +66,7 @@ export function initLayout() {
             if (holdingsWidth === width)
                 return;
             holdingsWidth = width;
-            if (widths().count > 1)
+            if (root.dataset.mode === 'monitor')
                 paint();
         } };
 }

@@ -1,6 +1,6 @@
 # UI layout and interactions
 
-Updated 2026-12-10. This file is the UI entry point and the only current specification for shared layout, List UI and Logo / Icon. General Chart and Holdings details are maintained only in [chart-ui.md](chart-ui.md) and [schwab.md](schwab.md). Alert interactions and lifecycle are maintained only in [alert.md](alert.md). The product UI is English only. List lifecycle and classification rules are maintained in [list-design.md](list-design.md); backend behavior is maintained in [behavior.md](behavior.md), with Holdings data requirements in [schwab.md](schwab.md).
+Updated 2026-12-15. This file is the UI entry point and the only current specification for shared layout, List UI and Logo / Icon. General Chart and Holdings details are maintained only in [chart-ui.md](chart-ui.md) and [schwab.md](schwab.md). Alert interactions and lifecycle are maintained only in [alert.md](alert.md). The product UI is English only. List lifecycle and classification rules are maintained in [list-design.md](list-design.md); backend behavior is maintained in [behavior.md](behavior.md), with Holdings data requirements in [schwab.md](schwab.md).
 
 ## Layout
 
@@ -18,7 +18,7 @@ Updated 2026-12-10. This file is the UI entry point and the only current specifi
 
 Chart preloading, short-window caching and continuous historical navigation are specified in [Chart preloading and historical windows](chart-ui.md#chart-preloading-and-historical-windows).
 
-Chart layout, colors, margins, [headers and metric typography](chart-ui.md#headers-and-information), [turnover readout and five-day comparison](chart-ui.md#turnover-comparison), [Daily setup scale, coupled zoom, Reset and F price fit](chart-ui.md#daily-setup-scale), [Intraday period selection](chart-ui.md#mouse-zoom-and-periods), [Intraday day markers and trading-day linking](chart-ui.md#linked-trading-day), and status are maintained in [chart-ui.md](chart-ui.md). Longbridge cache freshness is defined only in [longbridge-data.md](longbridge-data.md); refresh uses a weak status hint while existing charts and valid values remain visible. Optional company names, concise category labels, market cap and earnings are governed by [Additional Info](additional-info.md), independently of chart data and Ready. All charts use the same manually adjustable default spacing; normal visible history depends on that spacing and panel width.
+Chart layout, colors, margins, [headers and metric typography](chart-ui.md#headers-and-information), [turnover readout and five-day comparison](chart-ui.md#turnover-comparison), [Daily fixed percentage scale, horizontal zoom, Reset and F price fit](chart-ui.md#daily-setup-scale), [Intraday period selection](chart-ui.md#mouse-zoom-and-periods), [Intraday day markers and trading-day linking](chart-ui.md#linked-trading-day), and status are maintained in [chart-ui.md](chart-ui.md). Longbridge cache freshness is defined only in [longbridge-data.md](longbridge-data.md); refresh uses a weak status hint while existing charts and valid values remain visible. Optional company names, concise category labels, market cap and earnings are governed by [Additional Info](additional-info.md), independently of chart data and Ready. All charts use the same manually adjustable default spacing; normal visible history depends on that spacing and panel width.
 
 ## Alert UI
 
@@ -162,8 +162,9 @@ Symbol 未读图形统一使用 [Symbol row template](#symbol-row-template)，�
 
 ### 宽度与视觉
 
-- 扣除工作区内边距和间距后，List 默认占可用面板宽度 **32%**，最小 **680px**；其余空间由当前可见图表等分，一个图占满、多个图始终等宽。每个图至少 **320px**；Monitor 的 Intraday 票据需要 540px，因此双图均至少 540px。分配函数按图表数量和各组件最小宽度计算，不为模式维护不同分配算法。数值统一维护在 `layout.ts`。
-- 图表之间保留 12px 间距，图表组与 List 之间共用一个 12px 分隔条。拖动时各图等宽，名单弹性列压缩到列定义允许的最小宽度。打开页面、切模式或双击分隔条恢复默认比例。当前可见列及 Holdings 的自然内容共同约束最小宽度。低于整体工作区的最小宽度时工作区维持其最小尺寸，名单数据区域平铺。
+- List 默认宽度和可拖动下限取工具栏、当前名单及可见 Holdings 所需宽度的最大值，再留 **16px** 余量。列间距为 **12px**。余下空间由可见图表等分，每图至少 **320px**。Monitor 双图均至少 **540px**，以容纳 Intraday 交易票据。窗口窄于所需宽度时，工作区横向滚动。
+- Monitor 的 Focus 和 Holdings 均按 Regular 与非 Regular 两套列所需宽度的较大值预留空间。开收盘由服务端交易日历切换列显隐。启用盘中状态时，从进入 Monitor 起就为状态列预留宽度。Holdings 长数值或展开明细可增宽，所需宽度保留至离开 Monitor。
+- 图表之间保留 12px 间距，图表组与 List 之间共用一个 12px 分隔条。拖动时各图等宽。打开页面、切模式或双击分隔条回到按内容计算的默认宽度。
 - Scan 和 Review 的名单头部与左图分界等高，高度见 [Chart UI](chart-ui.md#headers-and-information)。Monitor 的头部按内容高度排布。模式按钮等宽，与 ET 同行，Search 保持整行。Scan 和 Monitor 的观察名单列头固定在自身纵向滚动区顶部。
 - ET 时钟位于 List 右上角，与模式按钮同排居中。使用 12px、26px 行高和右侧 12px 内距。Scan 和 Monitor 使用 view.server_time，Review 使用本机时间。
 - 名单按钮、组标题与 Holdings 的计数使用独立的 10 px 黑色常规字。Scan 结果数在模式按钮旁，Monitor Focus 结果数紧跟 Symbol 列头。Filter 条件数继承 Filter 按钮的字号和颜色。

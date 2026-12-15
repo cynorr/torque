@@ -1,6 +1,6 @@
 # Chart UI
 
-Updated: 2026-12-12. This is the current specification for general chart appearance and interaction. The product UI is English only. See [UI](ui.md), [List widths](ui.md#宽度与视觉), [Alerts](alert.md), [Longbridge data](longbridge-data.md) and [indicator behavior](behavior.md).
+Updated 2026-12-15. This is the current specification for general chart appearance and interaction. The product UI is English only. See [UI](ui.md), [List widths](ui.md#宽度与视觉), [Alerts](alert.md), [Longbridge data](longbridge-data.md) and [indicator behavior](behavior.md).
 
 ## Implementation principle
 
@@ -13,15 +13,15 @@ Updated: 2026-12-12. This is the current specification for general chart appeara
 - Monitor has Daily and Intraday charts; Scan has Daily only. Use local Lightweight Charts 5.2.0, with a main candlestick pane above a smaller turnover pane. The native pane divider remains draggable.
 - Daily owns the enlarged symbol; Intraday owns the equally styled headline price and ET clock. Both charts show OHLC. Chart cards follow the shared layout in [ui.md](ui.md#layout).
 - All three modes share one default candle spacing for Daily and Intraday. Visible history depends on spacing and panel width.
-- Keep spacing across ticker changes and panel resizing. Short histories stay aligned right with blank space on the left. Daily uses the coupled scale and reset below. Intraday retains its independent native zoom.
+- Keep spacing across ticker changes and panel resizing. Short histories stay aligned right with blank space on the left. Daily uses the fixed percentage scale below. Intraday retains its independent native zoom.
 - Manual defaults are centralized in [ui/src/chart-settings.ts](../ui/src/chart-settings.ts). Change them there, run `npm run build --prefix ui`, then refresh the page. Do not add a settings screen or saved per-symbol defaults.
 
 | Parameter | Current manual value | Effect |
 | --- | --- | --- |
-| `BAR_SPACING` | 5px | Passed directly to built-in timeScale.barSpacing; increasing it makes candles wider and shows fewer bars in the same width |
+| `BAR_SPACING` | 5 CSS px | Shared center-to-center distance for Daily and Intraday. The renderer draws a 4 CSS px body and 1 CSS px gap on a 2× display, or a 3 CSS px body and 2 CSS px gap on a 1× display. |
 | `DAILY_ANCHOR_BARS` | 5 | Completed Daily closes used for the median anchor |
-| `DAILY_ANCHOR_POSITION` | 2/3 | Anchor position measured upward from the bottom of the main price pane |
-| `DAILY_PERCENT_BAR_SPACING` | 1 | One percentage point relative to the anchor occupies one candle-center spacing |
+| `DAILY_ANCHOR_POSITION` | 0.72 | Anchor position measured upward from the bottom of the main price pane |
+| `DAILY_PERCENT_PX` | 7 CSS px | Fixed vertical distance per percentage point relative to the Daily anchor. |
 | `DAILY_PRICE_SCALE_MIN_WIDTH` | 96px | Shared space for Daily price labels in the normal view and the F preview |
 | `VOLUME_PANE_RATIO` | 0.28 | Volume occupies 28% of the chart area by default (main 0.72 / volume 0.28); increasing it makes the volume pane taller and moves the divider upward |
 
@@ -31,20 +31,20 @@ The default volume divider is moderately higher than before; it remains adjustab
 
 ### Background and purpose
 
-Swing scanning prioritizes clear recent setups, especially the latest six months, and fast visual comparison across symbols. Fitting every visible high and low to the pane makes an old high or one extreme wick dominate the scale: JBDI's 2026-10-13 spike and the older highs in YMAT/BNC illustrate the problem. It can also make BKYI's roughly 20% ADR and DXC's roughly 5% ADR appear similarly sized. The default Daily view therefore gives recent setups a stable location and a shared percentage-to-candle-spacing ratio. The full price range of visible candles is available on demand.
+Swing scanning prioritizes clear recent setups, especially the latest six months, and fast visual comparison across symbols. Fitting every visible high and low to the pane makes an old high or one extreme wick dominate the scale, as in JBDI's 2026-10-13 spike and the older highs in YMAT/BNC. It can also make BKYI's roughly 20% ADR and DXC's roughly 5% ADR appear similarly sized. The default Daily view puts recent setups at a stable height and gives every symbol the same vertical distance per percentage point. The full price range of visible candles is available on demand.
 
 ### Anchor and linear scale
 
 - Scan, Monitor and Review use the same fixed Daily percentage scale and default candle spacing.
 - The anchor `A` is the median of the latest five **completed** Daily closes, using the available completed records for shorter histories. Even sample counts use the mean of the two middle closes. The active SDK candle and quotes never contribute. No completed records means there is no fixed anchor yet.
-- Place `A` at two-thirds of the main price pane's height measured upward from its bottom, excluding the volume pane and axes. New completed bars or official corrections update the anchor; live active-candle/quote changes, hovering and horizontal panning do not.
-- Use one **linear** price scale. With candle-center spacing `b`, vertical displacement from the anchor is `b × DAILY_PERCENT_BAR_SPACING × 100 × (price / A − 1)`. The first version uses `1% = 1 spacing`: 5px at default spacing. Percentages refer to `A`, not each individual candle's price. Axis labels remain actual prices. The resulting visible interval can extend below zero when zoomed far out; that coordinate space is blank and does not invent negative-price candles.
+- Place `A` at 72% of the main price pane's height measured upward from its bottom, excluding the volume pane and axes. The anchor price updates on new completed bars and official corrections.
+- Use one **linear** price scale. Vertical displacement from `A` is `DAILY_PERCENT_PX × 100 × (price / A − 1)`. Axis labels show actual prices. Pane height determines how much price range is visible. A tall pane can extend the scale below zero.
 - Only this coordinate policy determines the normal Daily price range. Old highs/lows, wicks, moving averages, quotes, Alert and Trade lines do not enlarge it. Price and overlay coordinates stay shared; volume continues to autoscale independently. There are no per-symbol scale gears or automatic scale changes.
 - Historical Scan uses completed data through its selected date. Viewing or moving the viewport does not download history, change the selected date or modify the dataset.
 
-### Coupled zoom and Reset
+### Horizontal zoom and Reset
 
-- Retain native horizontal zoom and horizontal panning. A change in candle spacing changes vertical percentage distances by the same factor, preserving shape and angle. Disable independent Daily price-axis stretching, vertical panning and native axis double-click resets. Increasing pane height or window width changes coverage, not the percentage-to-spacing ratio.
+- Retain native horizontal zoom and horizontal panning at the fixed Daily price scale. Disable Daily price-axis stretching, vertical panning and native axis double-click resets.
 - Opening or switching modes sets Daily spacing to `BAR_SPACING`. Manual zoom lasts within the mode. Restoring a position or revealing a trading day on the linked chart moves the time axis without rescaling it.
 - Daily `↦` is **Reset view & go to latest**: end any F preview, restore default spacing and the matching vertical ratio, restore the anchor position, and immediately return to the newest available bar with one-bar right offset. Historical Scan stays on the selected date. This action does not fetch or refresh data. Intraday `↦` restores default spacing and native price autoscale, then returns to latest; ordinary Intraday zoom, price-axis scaling, panning and margins remain unchanged.
 

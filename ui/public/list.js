@@ -6,6 +6,19 @@ import { attentionState, autoAlertButton } from './attention.js';
 import { extendedPercentText, listHeader, listMinimumWidth, revealSymbolRow, setListColumns, symbolRow, updateSymbolRow } from './symbol-row.js';
 import { rankedRows } from './intraday-state.js';
 import { listSection, navigateList, nearbyListSymbols, searchCandidate } from './list-controls.js';
+function focusMinimumWidth(content, intraday) {
+    const probe = document.createElement('div');
+    probe.className = 'list-grid-row';
+    probe.style.position = 'absolute';
+    probe.style.visibility = 'hidden';
+    content.append(probe);
+    setListColumns(probe, listColumns(false, false));
+    const extended = listMinimumWidth(probe, content);
+    setListColumns(probe, listColumns(false, true, intraday));
+    const regular = listMinimumWidth(probe, content);
+    probe.remove();
+    return Math.max(extended, regular);
+}
 export class Watchlist {
     onSelect;
     onUpdate;
@@ -32,6 +45,7 @@ export class Watchlist {
     suppressClick = false;
     regularSession = false;
     columnsKey = '';
+    widthKey = '';
     focusCount = countBadge(0);
     intraday = { enabled: false, symbols: {} };
     review;
@@ -285,7 +299,7 @@ export class Watchlist {
         $('list-notice').textContent = '';
         this.endDrag();
         this.editable = false;
-        this.key = this.columnsKey = '';
+        this.key = this.columnsKey = this.widthKey = '';
         this.review = review;
     }
     cancelLookup() {
@@ -645,9 +659,9 @@ export class Watchlist {
         const columns = listColumns(scan, this.regularSession, this.stateVisible);
         const columnsKey = JSON.stringify(columns);
         const previousColumnsKey = this.columnsKey;
+        const content = $('list-content'), header = $('list-columns');
         if (columnsKey !== this.columnsKey) {
             this.columnsKey = columnsKey;
-            const content = $('list-content'), header = $('list-columns');
             setListColumns(content, columns, this.priceEnd);
             listHeader(header, columns, (cell, column) => {
                 if (column.field === 'growth') {
@@ -659,13 +673,17 @@ export class Watchlist {
                 }
             });
             header.hidden = false;
-            this.width(listMinimumWidth(header, content));
+        }
+        const widthKey = scan ? columnsKey : `monitor:${this.intraday.enabled}`;
+        if (widthKey !== this.widthKey) {
+            this.widthKey = widthKey;
+            this.width(scan ? listMinimumWidth(header, content) : focusMinimumWidth(content, this.intraday.enabled));
         }
         const candidate = this.search?.candidate;
         const showCandidate = candidate && !this.scan?.isHolding(candidate.ticker + '.US') && !this.tickers.some(t => t.ticker === candidate.ticker);
         const tags = this.preferences?.tags ?? [];
         const extracted = new Set(sections.filter(section => section.group.inPlay).flatMap(section => section.items.map(t => t.symbol)));
-        $('list-columns').hidden = !!this.search && !visible.length;
+        header.hidden = !!this.search && !visible.length;
         if (this.search)
             $('list-notice').textContent = this.search.message;
         const key = JSON.stringify([visible.map(t => [this.rowKey(t), extracted.has(t.symbol)]), columnsKey,

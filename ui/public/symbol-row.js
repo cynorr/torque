@@ -1,6 +1,12 @@
 import { attentionAppearance } from './attention.js';
 import { adrText, adrTitle, stateAppearance, volumeBadge } from './intraday-state.js';
 import { setWarning, warningButton } from './warnings.js';
+export const EXT_LIST_MIN_WIDTH = 68;
+export const INTRADAY_LIST_COLUMNS = [
+    { field: 'state-adr', label: 'ADR', minWidth: 64 },
+    { field: 'cum-vol', label: 'CumVol', minWidth: 62 },
+    { field: 'local-vol', label: 'LocalVol', minWidth: 62 },
+];
 export function extendedPercentText(value) {
     if (value == null)
         return '';
@@ -14,11 +20,11 @@ export function setListColumns(host, columns, priceEnd) {
     else
         host.style.removeProperty('--price-end');
 }
-export function listMinimumWidth(grid, content = grid) {
+export function listMinimumWidth(grid, content = grid, extraWidth) {
     const viewport = content.parentElement;
     const { marginLeft, marginRight } = getComputedStyle(content);
     grid.style.width = 'min-content';
-    const width = grid.getBoundingClientRect().width;
+    const width = grid.getBoundingClientRect().width + (extraWidth?.() ?? 0);
     grid.style.removeProperty('width');
     return Math.ceil(width + parseFloat(marginLeft) + parseFloat(marginRight) + viewport.offsetWidth - viewport.clientWidth);
 }

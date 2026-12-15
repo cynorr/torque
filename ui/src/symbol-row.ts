@@ -3,6 +3,12 @@ import { adrText, adrTitle, stateAppearance, volumeBadge, type SymbolState } fro
 import { setWarning, warningButton } from './warnings.js';
 
 export type ListColumn<Field extends string = string> = { field: Field; label: string; width: string };
+export const EXT_LIST_MIN_WIDTH = 68;
+export const INTRADAY_LIST_COLUMNS = [
+    { field: 'state-adr', label: 'ADR', minWidth: 64 },
+    { field: 'cum-vol', label: 'CumVol', minWidth: 62 },
+    { field: 'local-vol', label: 'LocalVol', minWidth: 62 },
+] as const;
 
 export function extendedPercentText(value: number | null) {
     if (value == null) return '';
@@ -16,11 +22,11 @@ export function setListColumns(host: HTMLElement, columns: readonly ListColumn[]
     else host.style.removeProperty('--price-end');
 }
 
-export function listMinimumWidth(grid: HTMLElement, content = grid) {
+export function listMinimumWidth(grid: HTMLElement, content = grid, extraWidth?: () => number) {
     const viewport = content.parentElement!;
     const { marginLeft, marginRight } = getComputedStyle(content);
     grid.style.width = 'min-content';
-    const width = grid.getBoundingClientRect().width;
+    const width = grid.getBoundingClientRect().width + (extraWidth?.() ?? 0);
     grid.style.removeProperty('width');
     return Math.ceil(width + parseFloat(marginLeft) + parseFloat(marginRight) + viewport.offsetWidth - viewport.clientWidth);
 }

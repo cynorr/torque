@@ -49,7 +49,7 @@ const review = new ReviewList((next, position) => select(next, 'review', '', pos
 }), () => watchlist.render(), applyList, layout.setWatchlistWidth);
 const reviewCharts = new ReviewCharts(dailyWindow, intradayWindow, dayLink, review);
 const trade = new TradeController([daily, intraday], () => modePending || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode);
-const schwab = new SchwabHoldings((next, key) => select(next, 'holdings', key), () => appMode === 'monitor' && selectionSource === 'holdings', id => { if (!modePending) void trade.cancel(id); }, width => { if (appMode === 'monitor') layout.setHoldingsWidth(width); }, toggleAutoPause);
+const schwab = new SchwabHoldings((next, key) => select(next, 'holdings', key), () => appMode === 'monitor' && selectionSource === 'holdings', id => { if (!modePending) void trade.cancel(id); }, layout.setHoldingsWidth, toggleAutoPause);
 const scan = new ScanControls(applyList, () => { watchlist.render(); const rows = scan.visible(watchlist.tickers); if (selectionSource === 'watchlist' && !rows.some(row => row.symbol === symbol)) select(rows[0]?.symbol ?? ''); });
 watchlist.scan = scan;
 const alerts = new AlertController([daily, intraday], panel => {

@@ -82,7 +82,7 @@ Longbridge 调度、重试、恢复与窗口状态统一见 [longbridge-data.md]
 
 官方 Daily、5m、15m、30m 的 closed 数据存 SQLite，SDK open candle 和指标保留在内存。Intraday 的整点 1h 从统一的 30m 序列生成。数据口径、初始化和恢复见 [Longbridge 数据说明](longbridge-data.md)。
 
-Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见 [周期控件](chart-ui.md#mouse-zoom-and-periods)。所有 chart 使用统一、可人工调整的初始 bar spacing；常规可见历史长度随间距与面板宽度变化。Daily使用近期已完成收盘中位数锚点和统一线性百分比/间距比例，横纵等比缩放；远端历史、报价和价格线不扩大常规视图。Daily 的 Reset 与 F 价格预览只改变显示，历史Scan不跳日期，也不触发下载；Intraday保留原生缩放。背景、参数、参考线和完整交互只在 [Chart UI / Daily setup scale](chart-ui.md#daily-setup-scale) 维护。
+Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见 [周期控件](chart-ui.md#mouse-zoom-and-periods)。所有 chart 使用统一、可人工调整的初始 bar spacing。常规可见历史长度随间距与面板宽度变化。Daily 使用近期已完成收盘中位数锚点和跨股票统一的固定线性百分比比例，横向独立缩放。远端历史、报价和价格线不扩大常规视图。Daily 的 Reset 与 F 价格预览只改变显示，历史 Scan 不跳日期，也不触发下载。Intraday 保留原生缩放。背景、参数、参考线和完整交互见 [Chart UI / Daily setup scale](chart-ui.md#daily-setup-scale)。
 
 所有图表下方面板显示成交额及后端计算的五交易日成交额比较，tooltip保留原始股数；显示与缺失规则只在 [Turnover comparison](chart-ui.md#turnover-comparison) 维护。Intraday State 的量比、等级、排序和现有报警继续使用原始 volume，本轮不迁移报警。
 

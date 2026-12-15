@@ -1,5 +1,5 @@
 import { $, money } from './types.js';
-import { adjacentSymbol, detailLabel, detailToggle, extendedPercentText, listCells, listHeader, listMinimumWidth, revealSymbolRow, setListColumns, symbolRow, updateSymbolRow } from './symbol-row.js';
+import { adjacentSymbol, detailLabel, detailToggle, extendedPercentText, listCells, listHeader, listMinimumWidth, revealSymbolRow, setListColumns, symbolRow, updateSymbolRow, EXT_LIST_MIN_WIDTH, INTRADAY_LIST_COLUMNS } from './symbol-row.js';
 import { attentionState, autoAlertButton } from './attention.js';
 import { compareRank } from './intraday-state.js';
 import { numeric, openPercent, entryAmount, holdingTag, holdingDetails } from './schwab-data.js';
@@ -21,6 +21,8 @@ export function orderedAccountRows(rows, sort, intraday) {
         return sort === 'symbol' ? String(y).localeCompare(String(x)) : x == null ? y == null ? 0 : 1 : y == null ? -1 : Number(y) - Number(x);
     });
 }
+const extendedColumn = { field: 'extended_percent', label: 'Ext', width: 'max-content', minWidth: EXT_LIST_MIN_WIDTH };
+const intradayColumns = INTRADAY_LIST_COLUMNS.map(column => ({ ...column, width: 'max-content' }));
 const columns = [
     { field: 'symbol', label: 'Symbol', width: 'max-content' },
     { field: 'sold_percent', label: '', width: 'max-content' },
@@ -29,11 +31,9 @@ const columns = [
     { field: 'percent', label: 'P/L %', width: 'max-content' },
     { field: 'open_profit_loss', label: 'P/L', width: 'max-content' },
     { field: 'change_percent', label: 'Chg%', width: 'max-content' },
-    { field: 'extended_percent', label: 'Ext', width: 'max-content' },
+    extendedColumn,
     { field: 'day_profit_loss', label: 'P/L Day', width: 'max-content' },
-    { field: 'state-adr', label: 'ADR', width: 'max-content' },
-    { field: 'cum-vol', label: 'CumVol', width: 'max-content' },
-    { field: 'local-vol', label: 'LocalVol', width: 'max-content' },
+    ...intradayColumns,
     { field: 'actions', label: '', width: 'minmax(calc(var(--row-action-size) + var(--row-action-end-gap)), 1fr)' },
 ];
 export function holdingsColumns(regular, intraday) {
@@ -204,8 +204,11 @@ export class SchwabHoldings {
             return;
         this.visibleFields = new Set(visible.map(({ field }) => field));
         setListColumns(this.grid, visible, this.stateVisible ? 'cum-vol' : 'actions');
-        listHeader($('schwab-head'), visible, (cell, { field, label }) => {
+        listHeader($('schwab-head'), visible, (cell, column) => {
+            const { field, label } = column;
             cell.setAttribute('role', 'columnheader');
+            if ('minWidth' in column)
+                cell.style.minWidth = `${column.minWidth}px`;
             if (['state-adr', 'cum-vol', 'local-vol', 'actions'].includes(field))
                 return;
             const button = document.createElement('button');
@@ -220,17 +223,31 @@ export class SchwabHoldings {
             this.showFields(cells);
         for (const { cells } of this.details.values())
             this.showFields(cells);
-        this.minimumWidth = 0;
         this.widthSignature = '';
     }
     measureWidth() {
         if (this.collapsed)
             return;
-        const signature = Array.from(this.grid.querySelectorAll('[data-field]:not([hidden])'), cell => `${cell.textContent?.length ?? 0}${cell.querySelector('.warning-icon:not([hidden])') ? '!' : ''}`).join(',');
+        const cells = this.grid.querySelectorAll('[data-field]:not([hidden])');
+        const signature = `${this.states.enabled}:${Array.from(cells, cell => `${cell.textContent?.length ?? 0}${cell.querySelector('.warning-icon:not([hidden])') ? '!' : ''}`).join(',')}`;
         if (signature === this.widthSignature)
             return;
         this.widthSignature = signature;
-        this.minimumWidth = Math.max(this.minimumWidth, listMinimumWidth(this.grid));
+        const header = $('schwab-head');
+        const gap = parseFloat(getComputedStyle(this.grid).columnGap);
+        const sessionColumns = [[extendedColumn], this.states.enabled ? intradayColumns : []];
+        const width = listMinimumWidth(this.grid, this.grid, () => {
+            let visibleWidth = 0;
+            const sessionWidths = sessionColumns.map(group => group.reduce((sum, { field, minWidth }) => {
+                const cell = header.querySelector(`[data-field="${field}"]`);
+                const track = (cell?.getBoundingClientRect().width ?? minWidth) + gap;
+                if (cell)
+                    visibleWidth += track;
+                return sum + track;
+            }, 0));
+            return Math.max(...sessionWidths) - visibleWidth;
+        });
+        this.minimumWidth = Math.max(this.minimumWidth, width);
         this.width(this.minimumWidth);
     }
     mainRow(item) {

@@ -43,7 +43,7 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 | ui/src/review.ts / review-charts.ts | Review 周分组、tab 状态、事件标记与视口 |
 | ui/src/tag-appearance.ts | 内置轮廓图案、旧 Tag 外观默认值与共用 SVG 渲染 |
 | scripts/build_scan_mock.py | 明确指定目录的合成日 K/截面/测试名单 |
-| ui/src/chart.ts / chart-settings.ts / daily-chart-view.ts / layout.ts | 共用图表/成交额显示与参数、Daily 坐标策略/等比缩放/全貌预览及裁切 primitive、交易日联动、等宽图表组与List宽度 |
+| ui/src/chart.ts / chart-settings.ts / daily-chart-view.ts / layout.ts | 共用图表与成交额显示、Daily 固定百分比比例与 F 预览及裁切 primitive、交易日联动、等宽图表组与 List 宽度 |
 | simulator/market.py / server.py | 隔离历史/Quote/时钟，复用正式流程，单一网站入口 |
 | scripts/live_check.py | 明确执行的有界 live 验收；临时bars库、正式访问台账及所属账号context |
 | data_service/additional_info/ / scripts/pull_additional_info.py | 独立Nasdaq公司资料/财报获取、Python清理、业务SQLite/内存缓存和后台调度；先读模块AGENTS.md |
@@ -53,15 +53,15 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 
 依赖方向为 UI → Data API → Workbench → Scan、Review 或 MarketService。MarketService调用longbridge包并组合ChartCache与盘中状态；Scan/Massive只使用共用storage、指标和特征，不从Longbridge包获取共用工具。正式data不import simulator，Scan算子不依赖SDK。pandas/numpy用于共用指标与特征；candle preview仍使用缓存标量，不逐次重建DataFrame。不增加 services 层、指标数据库或事件日志协议。
 
-Schwab 账户字段、FIFO 历史与持仓 UI 只在 [schwab.md](schwab.md) 维护。`schwab-holdings.ts` 使用原生账户行，提供列配置、展开明细和 Total。表头、主行、明细和 Total 通过 CSS subgrid 共享列轨道。可见列和内容长度变化时，读取真实 Grid 的内在宽度并更新 List 最小宽度。账户成功时间独立于行情时间，前端格式化后端结果。
+Schwab 账户字段、FIFO 历史与持仓 UI 只在 [schwab.md](schwab.md) 维护。`schwab-holdings.ts` 使用原生账户行，提供列配置、展开明细和 Total。表头、主行、明细和 Total 通过 CSS subgrid 共享列轨道。测宽时读取真实 Grid 的内在宽度，并在同一次测量中以另一时段的字段最小宽度补足预留。布局在本次 Monitor 使用期间保留已测得的最大宽度。账户成功时间独立于行情时间，前端格式化后端结果。
 
-图表显示与交互的唯一规范见 [chart-ui.md](chart-ui.md)。chart-settings.ts集中维护默认bar spacing、volume区比例与Daily锚点/百分比比例常量；修改后npm构建并刷新，不增加设置界面。daily-chart-view.ts只负责前端Daily坐标策略：公开autoscaleInfoProvider读取当前pane高度与bar spacing，返回统一线性价格范围，均线不参与扩大范围；保留原生autoScale以关闭纵向平移。通过公开逻辑范围事件和ResizeObserver联动缩放/分区，使用公开series primitive画裁切提示。F 用一个状态切换原生价格 autoscale 和常规 Daily 比例，沿用当前横轴。背景及完整交互只维护于[Daily setup scale](chart-ui.md#daily-setup-scale)。
+图表显示与交互的唯一规范见 [chart-ui.md](chart-ui.md)。`chart-settings.ts` 集中维护默认 bar spacing、volume 区比例与 Daily 锚点和百分比比例常量。`daily-chart-view.ts` 的公开 `autoscaleInfoProvider` 按主价格区高度、收盘锚点和固定百分比比例计算线性价格范围。保留原生 autoScale 以关闭纵向平移。`ResizeObserver` 在分区高度变化时更新价格范围，公开 series primitive 绘制裁切提示。F 用一个状态切换原生价格 autoscale 和常规 Daily 比例，沿用当前横轴。背景及完整交互见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
 
 chart.ts保留用户缩放与历史视口，用十字线对应bar更新OHLC和Vol，刷新不覆盖悬停值；双图联动的价格/成交量值来自鼠标所在 pane 的公开 coordinateToPrice，不取 candle close/volume。有对应时间时用 setCrosshairPosition；没有对应时间时，在相应 candles/volume series 上复用一条公开 createPriceLine 来显示水平线，恢复对应时间、离开、清空或 reset 时移除。量能计算仍只在后端。
 
 成交额五日比较的唯一需求见 [Turnover comparison](chart-ui.md#turnover-comparison)。`calendar.previous_days` 按 candle 日期返回前五个交易日；`indicators.turnover_context / turnover_comparison` 为同周期建立金额时间槽索引及均值缓存。Monitor 在历史 revision 变化时重建，open 更新仅读取均值并计算比例；Scan Daily 复用同一函数及已有图表缓存。显示行附带 `turnover` 与 `turnover_comparison: {average: number | null, samples: number, percent: number | null}`，不改SQLite结构。chart.ts按同一时间戳选择OHLC/金额/比较结果，使用原生custom formatter显示美元刻度，tooltip保留volume。Intraday State仍直接读取原始volume，既有报警和量能排序契约不变。
 
-layout.ts以可见chart数量、各组件最小宽度和单个List比例分配宽度；chart之间是静态间距，只剩图表组/List分隔条。main.ts的无修饰R调用所有可见Panel.resetLatest，按钮复用同一方法重置本图；Reset不调用onSelect，不触发peer.reveal，F恢复状态先清除。Trade的Intraday按钮层级高于票据空白区域。十字指针仅由实际鼠标crosshair事件设置host class，原生/primitive的局部cursor优先；不读内部DOM、不覆盖拖动指针。普通Intraday缩放策略不改。
+`layout.ts` 汇总工具栏和本模式表格的最小内容宽度作为 List 默认宽度。分隔条拖动时记录手动比例，图表组按可见数量等宽分配。main.ts的无修饰R调用所有可见Panel.resetLatest，按钮复用同一方法重置本图；Reset不调用onSelect，不触发peer.reveal，F恢复状态先清除。Trade的Intraday按钮层级高于票据空白区域。十字指针仅由实际鼠标crosshair事件设置host class，原生/primitive的局部cursor优先；不读内部DOM、不覆盖拖动指针。普通Intraday缩放策略不改。
 
 chart.ts 的 syncSeries 用公开 data/update API 比较已显示数据：相同时间序列的尾部替换/追加只更新变化项，较早官方修订用 update(row, true)。只有新窗口、时间序列变化或删除点时使用 setData；正常 closed 更新不调用滚动重定位，未知 active volume 只更新 histogram 的 whitespace，不重建 candles/MA。保持 vendor 原样。
 
@@ -204,7 +204,7 @@ Watchlist.handleKey 维护观察名单键盘入口，ScanControls 管理 Tag/Fil
 
 Watchlist 和 Review 在 `list-controls.ts` 共用方向键、Page 导航及预读目标。Holdings 共用相邻 Symbol 查找、行聚焦和滚动定位。各名单提供自己的有序主行与图表选择来源。共同的键盘切股入口隐藏名单指针和悬停层，`main.ts` 在鼠标位置变化或鼠标按下后恢复。
 
-Scan、Monitor、Review 和 Holdings 共用标题及明细折角的轨道和 Symbol 文字起点。Grid 命名列界定价格胶囊，末格对齐铃铛。`symbol-row.ts` 从可见表头或持仓 Grid 读取最小内容宽度，`layout.ts` 用各名单宽度约束分隔条。Scan 的分界线按 Massive 准备状态切换动画，状态文字与 Scan 导航同排。
+Scan、Monitor、Review 和 Holdings 共用标题及明细折角的轨道和 Symbol 文字起点。Grid 命名列界定价格胶囊，末格对齐铃铛。`symbol-row.ts` 共用最小内容测宽以及 Ext 和盘中状态列的最小宽度。Monitor Focus 测量两套列定义，测宽的缓存键取决于盘中功能是否启用。Scan 用当前表头测宽，Review 用当前名单测宽。Scan 的分界线按 Massive 准备状态切换动画，状态文字与 Scan 导航同排。
 
 前端只有一套 Search 状态（目标 Section、候选、提示与在途 lookup）。/ 和 + 共用入口；Scan全局Search目标为Discover置顶，显式Focus section的+保留目标。Scan查询本地只读SQLite并截断到所选日，Monitor使用static_info。输入后 1 秒延迟只用于 lookup，写文件仍同步立即执行。输入变化/退出会取消等待及 fetch，并以 Search 对象身份忽略迟到结果；Enter 复用正在执行的 lookup。最终 add 仍由后端验证，不能信任前端传来的证券名称。Shift 换序复用 move，目标 index 为移除主动 ticker 后的位置，不新增 swap 接口。
 

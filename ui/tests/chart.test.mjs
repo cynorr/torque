@@ -15,14 +15,15 @@ function node(id) {
 globalThis.document = { getElementById: node, addEventListener() {} };
 globalThis.ResizeObserver = class { observe() {} };
 
-function chart() {
+function chart(_host, chartOptions) {
     const series = [], panes = [0, 1].map(() => ({
         setStretchFactor() {}, getHeight: () => 240, getHTMLElement: () => null, attachPrimitive() {},
     }));
+    const timeOptions = { ...chartOptions.timeScale };
     const scale = {
         getVisibleRange: () => null, scrollPosition: () => 0, scrollToPosition() {},
         scrollToRealTime() {}, getVisibleLogicalRange: () => null,
-        options: () => ({ barSpacing: 5 }), subscribeVisibleLogicalRangeChange() {},
+        options: () => timeOptions, applyOptions: options => Object.assign(timeOptions, options), subscribeVisibleLogicalRangeChange() {},
     };
     return {
         addSeries(kind, options) {
@@ -77,6 +78,31 @@ const row = (time, volume) => ({ time, open: 10, high: 12, low: 9, close: 11, vo
 const snapshot = (bars, active = null) => ({ revision: 1, bars, active, indicators: {}, indicator_preview: {} });
 const readout = panel => [node(panel.id + '-turnover').textContent, node(panel.id + '-volume-comparison').textContent];
 
+test('Daily uses one fixed percentage scale across symbols and horizontal zoom', () => {
+    const panel = new Panel('fixed-scale', true);
+    const closed = row(first, 100);
+    panel.render(snapshot([closed], { ...row(latest, 100), close: 17 }));
+    const range = () => panel.candles.options().autoscaleInfoProvider(() => null).priceRange;
+    const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≈ ${expected}`);
+    const verifyScale = anchor => {
+        const { minValue, maxValue } = range();
+        const span = maxValue - minValue;
+        closeTo((anchor - minValue) / span, .72);
+        closeTo((panel.chart.panes()[0].getHeight() - 1) * .01 * anchor / span, 7);
+    };
+    verifyScale(closed.close);
+
+    const initial = range();
+    panel.chart.timeScale().applyOptions({ barSpacing: .5 });
+    assert.deepEqual(range(), initial);
+
+    const higher = { ...closed, open: 200, high: 240, low: 180, close: 220 };
+    panel.chart.panes()[0].getHeight = () => 1200;
+    panel.render(snapshot([higher]));
+    verifyScale(higher.close);
+    assert.ok(range().minValue < 0);
+});
+
 test('Scan price axis follows the latest quote source without changing candles', () => {
     const panel = new Panel('sessions', true);
     panel.render(snapshot([row(first, 100)]));
@@ -119,6 +145,7 @@ test('Scan price axis follows the latest quote source without changing candles',
 test('Monitor Daily and Intraday use the latest extended quote without replacing candles or volume', () => {
     for (const daily of [true, false]) {
         const panel = new Panel(daily ? 'monitor-daily-session' : 'monitor-intraday-session', daily);
+        assert.equal(panel.chart.timeScale().options().barSpacing, 5);
         panel.render(snapshot([row(first, 100)]));
         const candles = panel.candles.data(), volume = panel.volume.data();
         const quote = { latest: { last_price: 16.5, trade_session: 'Pre' } };

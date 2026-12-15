@@ -35,7 +35,7 @@ button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px
 [hidden] { display: none !important; }
 
 /* Shared panel layout and aligned header boundary. */
-.workspace { height: 100dvh; min-height: 480px; min-width: 1364px; display: grid; grid-template-columns: minmax(320px,1fr) 12px minmax(320px,1fr) 12px 680px; padding: 10px; }
+.workspace { height: 100dvh; min-height: 480px; display: grid; grid-template-columns: minmax(320px,1fr) 12px minmax(320px,1fr) 12px minmax(0,max-content); padding: 10px; }
 .chart-panel, .watchlist { min-width: 0; position: relative; display: flex; flex-direction: column; }
 .chart-panel, :is([data-mode="scan"], [data-mode="review"]) .watchlist, [data-mode="monitor"] .list-card {
     background: var(--color-white, white); border-radius: 22px; box-shadow: var(--panel-shadow); overflow: hidden;

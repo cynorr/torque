@@ -85,7 +85,7 @@
 - 上下拖动时跟随鼠标预览两位小数价格，松手才提交一次。成功提交恢复 Active 并重新计算期限；明确拖动后提交相同的归一价格也可以重新激活灰线，普通点击不重设。
 - 拖动取消或提交失败恢复服务端已保存状态，并显示简短错误；不把未保存的预览当成 Active。
 - 创建、选中和拖动 Alert 的手势不同时触发交易日联动或图表平移；其余图表手势继续使用原生行为。
-- 每张图显示当前 symbol 后即可显示和操作其 Alert。Scan 使用 Daily，Monitor 两张图独立就绪。横线按本图可见价格范围显示，超出时保留原缩放。任一就绪图的拖动预览与提交价格同步到同 symbol 的另一张就绪图。Daily 等比缩放、Intraday 原生价格轴缩放、pane resize 和周期切换后仍对准对应价格。Daily 的 F 价格预览只读，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale)。重叠 Alert 必须可以逐条选中和删除。
+- 每张图显示当前 symbol 后即可显示和操作其 Alert。Scan 使用 Daily，Monitor 两张图独立就绪。横线按本图可见价格范围显示，超出时保留原缩放。任一就绪图的拖动预览与提交价格同步到同 symbol 的另一张就绪图。Daily 横向缩放、Intraday 原生价格轴缩放、pane resize 和周期切换后仍对准对应价格。Daily 的 F 价格预览只读，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale)。重叠 Alert 必须可以逐条选中和删除。
 - 使用 Lightweight Charts 的内置参数和公开 primitive/坐标/命中检测 API；保持 vendor 文件原样，不使用私有接口或内部 DOM。
 
 ## 统一未读提醒

@@ -2,7 +2,7 @@ import type { AutoscaleInfo, ISeriesPrimitive, IPrimitivePaneRenderer, IPrimitiv
 import type { Panel } from './chart.js';
 import { $, type Row } from './types.js';
 import { palette } from './palette.js';
-import { DAILY_ANCHOR_BARS, DAILY_ANCHOR_POSITION, DAILY_PERCENT_BAR_SPACING, DAILY_PRICE_SCALE_MIN_WIDTH } from './chart-settings.js';
+import { DAILY_ANCHOR_BARS, DAILY_ANCHOR_POSITION, DAILY_PERCENT_PX, DAILY_PRICE_SCALE_MIN_WIDTH } from './chart-settings.js';
 
 // Daily's coordinate policy and clipping marks use public chart APIs only.
 export class DailyChartView implements ISeriesPrimitive {
@@ -26,7 +26,6 @@ export class DailyChartView implements ISeriesPrimitive {
         for (const line of Object.values(panel.lines))
             line.applyOptions({ autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => this.previewing ? original() : null });
         panel.candles.attachPrimitive(this);
-        panel.chart.timeScale().subscribeVisibleLogicalRangeChange(() => this.sync());
         const host = $(panel.id + '-chart');
         host.addEventListener('pointerdown', () => { if (!this.previewing) this.pointerHeld = true; }, true);
         window.addEventListener('pointerup', () => { this.pointerHeld = false; }, true);
@@ -62,10 +61,9 @@ export class DailyChartView implements ISeriesPrimitive {
         if (this.anchor === undefined) return null;
         const height = this.panel.chart.panes()[0].getHeight() - 1;
         if (height <= 0) return null;
-        const spacing = this.panel.chart.timeScale().options().barSpacing;
-        const span = this.anchor * .01 * height / (spacing * DAILY_PERCENT_BAR_SPACING);
-        const from = this.anchor - span * DAILY_ANCHOR_POSITION, to = from + span;
-        return { minValue: from, maxValue: to };
+        const span = this.anchor * .01 * height / DAILY_PERCENT_PX;
+        const from = this.anchor - span * DAILY_ANCHOR_POSITION;
+        return { minValue: from, maxValue: from + span };
     }
     sync() {
         // Keep native autoScale on to disable vertical panning, but supply only our fixed range.

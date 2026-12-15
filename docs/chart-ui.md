@@ -11,21 +11,23 @@ Updated 2026-12-15. This is the current specification for general chart appearan
 ## Layout and shared defaults
 
 - Monitor has Daily and Intraday charts; Scan has Daily only. Use local Lightweight Charts 5.2.0, with a main candlestick pane above a smaller turnover pane. The native pane divider remains draggable.
-- Daily owns the enlarged symbol; Intraday owns the equally styled headline price and ET clock. Both charts show OHLC. Chart cards follow the shared layout in [ui.md](ui.md#layout).
-- All three modes share one default candle spacing for Daily and Intraday. Visible history depends on spacing and panel width.
+- Daily shows the enlarged symbol and Intraday shows the headline price or Schwab quotes. Both charts show OHLC and use the shared card layout. The ET clock is in the [List toolbar](ui.md#宽度与视觉).
+- Scan, Monitor and Review use the same Daily panel. Daily and Intraday share native candlestick rendering. Visible history depends on spacing and panel width.
 - Keep spacing across ticker changes and panel resizing. Short histories stay aligned right with blank space on the left. Daily uses the fixed percentage scale below. Intraday retains its independent native zoom.
 - Manual defaults are centralized in [ui/src/chart-settings.ts](../ui/src/chart-settings.ts). Change them there, run `npm run build --prefix ui`, then refresh the page. Do not add a settings screen or saved per-symbol defaults.
 
 | Parameter | Current manual value | Effect |
 | --- | --- | --- |
-| `BAR_SPACING` | 5 CSS px | Shared center-to-center distance for Daily and Intraday. The renderer draws a 4 CSS px body and 1 CSS px gap on a 2× display, or a 3 CSS px body and 2 CSS px gap on a 1× display. |
+| `DEFAULT_BAR_SPACING` | 5 CSS px | Shared center-to-center distance for Daily and Intraday. At this spacing, the native renderer draws a 4 CSS px body with a 1 CSS px gap on a 2× display, or a 3 CSS px body with a 2 CSS px gap on a 1× display. The wick is 1 CSS px on both. |
+| `LATEST_BAR_OFFSET` | 1 bar | Right-side space at initialization, when returning to the current window, and on Reset |
+| `NATIVE_PRICE_MARGINS` | 7% top, 5% bottom | Shared price margins for Intraday and the Daily F preview |
 | `DAILY_ANCHOR_BARS` | 5 | Completed Daily closes used for the median anchor |
 | `DAILY_ANCHOR_POSITION` | 0.72 | Anchor position measured upward from the bottom of the main price pane |
 | `DAILY_PERCENT_PX` | 7 CSS px | Fixed vertical distance per percentage point relative to the Daily anchor. |
 | `DAILY_PRICE_SCALE_MIN_WIDTH` | 96px | Shared space for Daily price labels in the normal view and the F preview |
-| `VOLUME_PANE_RATIO` | 0.28 | Volume occupies 28% of the chart area by default (main 0.72 / volume 0.28); increasing it makes the volume pane taller and moves the divider upward |
+| `VOLUME_PANE_RATIO` | 0.28 | Share of the chart area for the volume pane in both chart types. The price pane gets the remainder. |
 
-The default volume divider is moderately higher than before; it remains adjustable with the native pane drag handle.
+The volume pane divider is adjustable with the native drag handle.
 
 ## Daily setup scale
 
@@ -35,9 +37,8 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 
 ### Anchor and linear scale
 
-- Scan, Monitor and Review use the same fixed Daily percentage scale and default candle spacing.
-- The anchor `A` is the median of the latest five **completed** Daily closes, using the available completed records for shorter histories. Even sample counts use the mean of the two middle closes. The active SDK candle and quotes never contribute. No completed records means there is no fixed anchor yet.
-- Place `A` at 72% of the main price pane's height measured upward from its bottom, excluding the volume pane and axes. The anchor price updates on new completed bars and official corrections.
+- The anchor `A` is the median of the latest `DAILY_ANCHOR_BARS` **completed** Daily closes, using the available completed records for shorter histories. Even sample counts use the mean of the two middle closes. The active SDK candle and quotes never contribute. No completed records means there is no fixed anchor yet.
+- Place `A` at `DAILY_ANCHOR_POSITION` of the price pane's height measured upward from its bottom, excluding the volume pane and axes. The anchor price updates on new completed bars and official corrections.
 - Use one **linear** price scale. Vertical displacement from `A` is `DAILY_PERCENT_PX × 100 × (price / A − 1)`. Axis labels show actual prices. Pane height determines how much price range is visible. A tall pane can extend the scale below zero.
 - Only this coordinate policy determines the normal Daily price range. Old highs/lows, wicks, moving averages, quotes, Alert and Trade lines do not enlarge it. Price and overlay coordinates stay shared; volume continues to autoscale independently. There are no per-symbol scale gears or automatic scale changes.
 - Historical Scan uses completed data through its selected date. Viewing or moving the viewport does not download history, change the selected date or modify the dataset.
@@ -45,12 +46,12 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 ### Horizontal zoom and Reset
 
 - Retain native horizontal zoom and horizontal panning at the fixed Daily price scale. Disable Daily price-axis stretching, vertical panning and native axis double-click resets.
-- Opening or switching modes sets Daily spacing to `BAR_SPACING`. Manual zoom lasts within the mode. Restoring a position or revealing a trading day on the linked chart moves the time axis without rescaling it.
-- Daily `↦` is **Reset view & go to latest**: end any F preview, restore default spacing and the matching vertical ratio, restore the anchor position, and immediately return to the newest available bar with one-bar right offset. Historical Scan stays on the selected date. This action does not fetch or refresh data. Intraday `↦` restores default spacing and native price autoscale, then returns to latest; ordinary Intraday zoom, price-axis scaling, panning and margins remain unchanged.
+- Opening or switching modes sets Daily spacing to `DEFAULT_BAR_SPACING`. Manual zoom lasts within the mode. Restoring a position or revealing a trading day on the linked chart moves the time axis without rescaling it.
+- Both `↦` buttons return to the newest available bar at the shared default spacing and `LATEST_BAR_OFFSET`. Daily ends the F preview and restores its fixed anchor and scale. Historical Scan stays on the selected date. Intraday restores native price autoscale. Reset uses the available chart data.
 
 ### Hold F to fit visible prices
 
-- Hold unmodified **F** outside text editing/IME to fit the current visible candles vertically using native price autoscale with 7% top and 5% bottom margins. Keep the current candle spacing and horizontal scroll position. Release F to resume the normal Daily anchor and scale.
+- Hold unmodified **F** outside text editing/IME to fit the current visible candles vertically using native price autoscale with `NATIVE_PRICE_MARGINS`. Keep the current candle spacing and horizontal scroll position. Release F to resume the normal Daily anchor and scale.
 - The preview is read-only. Hover and OHLC inspection remain available. Reset, symbol/mode/date changes, window blur or page hiding end the preview. An active pointer drag and repeated keydown events are ignored.
 
 ### Edge clipping cues
@@ -62,8 +63,8 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 
 - No horizontal or vertical grid. Teal up candles/volume **#26a69a**, red down candles/volume **#ef5350**.
 - EMA10 blue **#2962ff**, EMA20 yellow **#e4b400**, Daily SMA50 / Intraday SMA65 red **#e53935**. Indicator calculations remain in Python.
-- Black chart boundaries and a gray main/volume divider. Hide price-scale vertical borders. Intraday and the Daily F preview use 7% top / 5% bottom margins; normal Daily uses the exact anchor and scale above without extra scale margins.
-- `rightOffset=1` and `rightBarStaysOnScroll=true`: keep about one blank bar between the latest candle and the right price axis.
+- Black chart boundaries and a gray main/volume divider. Hide price-scale vertical borders. Normal Daily uses the fixed anchor and scale with zero extra margins.
+- `rightBarStaysOnScroll=true` keeps the hovered bar in place when scrolling.
 - Hide the persistent last-price horizontal line on candles, moving averages and volume. The reference lines are the freely moving dashed horizontal/vertical crosshair and its native axis labels; do not add a fixed price reference line.
 - All dashed chart lines use the same thin segment pattern: **1px width, 6px segment / 6px gap**, with flat ends. Use built-in `LineStyle.LargeDashed` for horizontal/vertical crosshairs and the matching pattern for Alert primitives. Apply this to Scan, Monitor, all periods, main and volume panes; do not use dots or short dotted-looking dashes.
 - User-created Alert lines are defined separately in [alert.md](alert.md); saved thresholds do not enable the last-price reference line above.
@@ -150,7 +151,7 @@ Alert 在 Scan/Monitor 的创建、选择、改价、删除与跨图同步只在
 
 ## Trade ticket
 
-The Monitor ticket fits within the shared 120px chart header. Monitor keeps a 540px chart minimum. See [UI / Trade 图形](ui.md#trade-图形) for line appearance and [Schwab 账户与交易](schwab.md) for strategy and Send semantics.
+The Monitor ticket fits within the shared [chart header](#headers-and-information) at the [Monitor minimum panel width](ui.md#宽度与视觉). See [UI / Trade 图形](ui.md#trade-图形) for line appearance and [Schwab 账户与交易](schwab.md) for strategy and Send semantics.
 
 The top-left Price slot shows the Schwab spread percentage, Ask/Bid and absolute spread when both prices are available for the selected symbol. Price fills the slot while either side is missing. The rail lines up with the center of the chart Reset button and uses the available width up to **350px**. Below the ticks and presets, quantity, Risk and total share a top-aligned row. Quantity aligns with the rail's left edge, Risk sits in the middle and total aligns with its right edge. The **30px** strategy and Send buttons sit **6.5px** above the header rule. Order feedback shares the OHLC row.
 

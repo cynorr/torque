@@ -1,6 +1,6 @@
 import type { LogicalRange } from 'lightweight-charts';
 import type { Panel, ChartPosition } from './chart.js';
-import { CHART_WINDOW_BARS } from './chart-settings.js';
+import { CHART_WINDOW_BARS, LATEST_BAR_OFFSET } from './chart-settings.js';
 import type { ChartHistory, ChartTarget } from './chart-history.js';
 import { $, dayKey, type ChartData, type Point, type Row } from './types.js';
 
@@ -240,7 +240,7 @@ export class ChartViewport {
         const oldBase = oldOffset + this.panel.rows.length + Number(!!this.panel.active);
         const count = (data.bars?.length ?? 0) + Number(!!data.active);
         const newBase = (data.window?.offset ?? 0) + count;
-        let right = preserve ? scale.scrollPosition() + oldBase - newBase : 1;
+        let right = preserve ? scale.scrollPosition() + oldBase - newBase : LATEST_BAR_OFFSET;
         if (position) {
             const index = data.bars?.findIndex(row => row.time >= position.lastTime) ?? -1;
             right = position.offset + (index >= 0 ? index - count + 1 : 0);

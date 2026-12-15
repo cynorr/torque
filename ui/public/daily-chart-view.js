@@ -1,6 +1,11 @@
 import { $ } from './types.js';
 import { palette } from './palette.js';
-import { DAILY_ANCHOR_BARS, DAILY_ANCHOR_POSITION, DAILY_PERCENT_PX, DAILY_PRICE_SCALE_MIN_WIDTH } from './chart-settings.js';
+import { DAILY_ANCHOR_BARS, DAILY_ANCHOR_POSITION, DAILY_PERCENT_PX, DAILY_PRICE_SCALE_MIN_WIDTH, NATIVE_PRICE_MARGINS } from './chart-settings.js';
+const FIXED_DAILY_VIEW = {
+    rightPriceScale: { autoScale: true, mode: 0, minimumWidth: DAILY_PRICE_SCALE_MIN_WIDTH, scaleMargins: { top: 0, bottom: 0 } },
+    handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { price: false, time: true }, axisDoubleClickReset: { price: false, time: false } },
+    handleScroll: true,
+};
 // Daily's coordinate policy and clipping marks use public chart APIs only.
 export class DailyChartView {
     panel;
@@ -11,10 +16,7 @@ export class DailyChartView {
     requestUpdate = () => { };
     constructor(panel) {
         this.panel = panel;
-        panel.chart.applyOptions({
-            rightPriceScale: { autoScale: true, mode: 0, minimumWidth: DAILY_PRICE_SCALE_MIN_WIDTH, scaleMargins: { top: 0, bottom: 0 } },
-            handleScale: { axisPressedMouseMove: { price: false, time: true }, axisDoubleClickReset: { price: false, time: false } },
-        });
+        panel.chart.applyOptions(FIXED_DAILY_VIEW);
         const autoscale = panel.candles.options().autoscaleInfoProvider;
         panel.candles.applyOptions({ autoscaleInfoProvider: (original) => {
                 const range = this.previewing ? null : this.fixedRange();
@@ -92,18 +94,14 @@ export class DailyChartView {
             return;
         this.previewing = true;
         this.panel.chart.applyOptions({ handleScale: false, handleScroll: false });
-        this.panel.chart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: { top: .07, bottom: .05 } });
+        this.panel.chart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: NATIVE_PRICE_MARGINS });
         this.requestUpdate();
     }
     restore() {
         if (!this.previewing)
             return;
         this.previewing = false;
-        this.panel.chart.applyOptions({
-            handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { price: false, time: true }, axisDoubleClickReset: { price: false, time: false } },
-            handleScroll: true,
-            rightPriceScale: { autoScale: true, scaleMargins: { top: 0, bottom: 0 } },
-        });
+        this.panel.chart.applyOptions(FIXED_DAILY_VIEW);
         this.sync();
         this.requestUpdate();
     }

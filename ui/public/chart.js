@@ -1,6 +1,6 @@
 import { palette } from './palette.js';
 import { $, money, compact, dollarVolText, dayKey } from './types.js';
-import { BAR_SPACING, VOLUME_PANE_RATIO } from './chart-settings.js';
+import { DEFAULT_BAR_SPACING, LATEST_BAR_OFFSET, NATIVE_PRICE_MARGINS, VOLUME_PANE_RATIO } from './chart-settings.js';
 import { DailyChartView } from './daily-chart-view.js';
 const L = window.LightweightCharts;
 const dateFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
@@ -80,8 +80,8 @@ export class Panel {
             autoSize: true,
             layout: { background: { type: L.ColorType.Solid, color: '#ffffff' }, textColor: '#727b88', fontSize: 12, attributionLogo: false, panes: { separatorColor: palette.paneDivider, separatorHoverColor: '#a8afb8' } },
             grid: { vertLines: { visible: false }, horzLines: { visible: false } },
-            rightPriceScale: { borderVisible: false, minimumWidth: 55, scaleMargins: { top: 0.07, bottom: 0.05 } },
-            timeScale: { borderColor: '#171b20', timeVisible: !daily, secondsVisible: false, rightOffset: 1, rightBarStaysOnScroll: true, barSpacing: BAR_SPACING, fixLeftEdge: false, lockVisibleTimeRangeOnResize: false, tickMarkFormatter: (t, type) => (daily || type < 3 ? dateFormat : timeFormat).format(dateOf(t)) },
+            rightPriceScale: { borderVisible: false, minimumWidth: 55, scaleMargins: NATIVE_PRICE_MARGINS },
+            timeScale: { borderColor: '#171b20', timeVisible: !daily, secondsVisible: false, rightOffset: LATEST_BAR_OFFSET, rightBarStaysOnScroll: true, barSpacing: DEFAULT_BAR_SPACING, fixLeftEdge: false, lockVisibleTimeRangeOnResize: false, tickMarkFormatter: (t, type) => (daily || type < 3 ? dateFormat : timeFormat).format(dateOf(t)) },
             localization: { locale: 'en-US', timeFormatter: (t) => daily ? dayKey(Number(t)) : `${dayKey(Number(t))} ${timeFormat.format(dateOf(t))}` },
             crosshair: { mode: L.CrosshairMode.Normal, vertLine: { width: 1, style: L.LineStyle.LargeDashed, color: '#737d8c', labelBackgroundColor: '#4c5667' }, horzLine: { width: 1, style: L.LineStyle.LargeDashed, color: '#737d8c', labelBackgroundColor: '#4c5667' } },
         });
@@ -204,8 +204,8 @@ export class Panel {
         else
             this.chart.priceScale('right').applyOptions({ autoScale: true });
         const scale = this.chart.timeScale();
-        scale.applyOptions({ barSpacing: BAR_SPACING });
-        scale.scrollToPosition(1, false);
+        scale.applyOptions({ barSpacing: DEFAULT_BAR_SPACING });
+        scale.scrollToPosition(LATEST_BAR_OFFSET, false);
         this.dailyView?.sync();
     }
     position() {
@@ -346,7 +346,7 @@ export class Panel {
             else if (replaced && position)
                 this.restorePosition(position);
             else if (replaced && this.fitted)
-                scale.scrollToPosition(1, false);
+                scale.scrollToPosition(LATEST_BAR_OFFSET, false);
         }
         else if (next) {
             const items = this.days.get(dayKey(next.time));
@@ -361,7 +361,7 @@ export class Panel {
             }
         }
         if (!this.fitted && latest) {
-            scale.scrollToPosition(1, false);
+            scale.scrollToPosition(LATEST_BAR_OFFSET, false);
             this.fitted = true;
         }
         this.dailyView?.update(this.rows, this.active, this.dailyAnchor);

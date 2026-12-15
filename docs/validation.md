@@ -1,5 +1,10 @@
 # 验证记录
 
+## 2026-12-16 · 共用图表设置与面板尺寸
+
+- macOS 隔离 Chrome 2× 使用正式服务的真实数据。通过公开图表 API 核对 Scan、Monitor、Review 的 Daily 均为 72% 收盘锚点、7 CSS px / 1% 固定比例和 5 CSS px 默认中心距。双图的默认中心距、成交额分区与最新端留白一致。Monitor 核对了横向缩放、F 预览的共用原生边距以及 Reset 恢复。
+- 1280×860 核对三种模式的 List 和图表分界在 120px、Search 间距为 2:1、Scan 计数贴近模式按钮。隔离页面临时提高同一个表头高度变量，Daily、Intraday、List 和 Holdings 分界一起移动。核对 Monitor 540px 的面板下限、Holdings 折叠、滑轨与按钮位置，以及 1000px 窗口下 Review 的 320px 下限、键盘调宽与恢复。TypeScript 构建通过。浏览器仅放行读取和模式切换，结束时恢复原模式。本轮实测限于 Chrome 2×。
+
 ## 2026-12-16 · Chart、交易区与 List 对齐
 
 - 本机 macOS、隔离 Chrome 1280×860、2×，使用正式服务的真实行情和持仓核对 Scan、Monitor 与 Review。Scan 计数距模式按钮 8px。三种模式的 Search 左右间距均为 2:1，Review 实测底线 129px、左右分别留 32px 和 16px。三种模式均通过 `/` 聚焦并输入，输入时保留灰色底线。Scan 和 Review 保留导航上方留白。Monitor 的 Holdings 标题下移 5px，展开时分界在表头顶部下方 120px，与图表齐平，折叠时隐藏。

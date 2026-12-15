@@ -5,10 +5,12 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import pytest
 from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestClient, TestServer
 
 from data_service import schwab_backend as broker
 from data_service.http_api import create_app
@@ -17,6 +19,7 @@ from data_service.storage import Bar
 from data_service.workbench import Workbench
 from data_service.workspace import Workspace
 from test_scan_integration import app_data, mock_data, FakeBroker
+from test_schwab_backend import MemoryStore as AuthStore
 
 
 class TradeTestBroker(FakeBroker):
@@ -123,6 +126,71 @@ async def test_integrated_routes_validate_before_write_and_preserve_unknown_with
             assert response.status == 409 and len(calls) == 2
     finally:
         await runner.cleanup()
+        await value.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('token_status', [200, 302])
+async def test_schwab_reauthorization_requires_loopback_origin_and_consumes_callback(monkeypatch, token_status):
+    launches, requests = [], []
+    clock = 1000
+    monkeypatch.setattr(broker, 'CLIENT_ID', 'test-client')
+    monkeypatch.setattr(broker, 'time', SimpleNamespace(time=time.time, monotonic=lambda: clock))
+
+    def open_chrome(command, **kwargs):
+        assert command[:3] == ['/usr/bin/open', '-b', 'com.google.Chrome']
+        launches.append(parse_qs(urlsplit(command[3]).query)['state'][0])
+
+    def exchange(request):
+        requests.append(request)
+        return httpx.Response(token_status, headers={'Location': 'https://example.test'},
+                              json={'access_token': 'test-access', 'refresh_token': 'test-refresh', 'expires_in': 1800})
+
+    monkeypatch.setattr(broker.subprocess, 'run', open_chrome)
+    store = AuthStore()
+    value = broker.Runtime(store=store, http=httpx.AsyncClient(transport=httpx.MockTransport(exchange), follow_redirects=True))
+    service = SimpleNamespace(mode='monitor', schwab=SchwabService(value))
+    path = '/v1/schwab/auth'
+    start = {'action': 'start'}
+    foreign_origin = 'http://example.test'
+    try:
+        async with TestClient(TestServer(create_app(service, foreign_origin))) as client:
+            origin = str(client.make_url(path).origin())
+            same_origin = {'Origin': origin}
+            for headers in ({}, {'Origin': foreign_origin}, {'Origin': origin.replace('http:', 'https:')},
+                            {'Host': '127.0.0.1:1', 'Origin': 'http://127.0.0.1:1'}):
+                response = await client.post(path, json=start, headers=headers)
+                assert response.status == 403 and 'Access-Control-Allow-Origin' not in response.headers
+            assert (await client.post(path, data='start', headers=same_origin)).status == 415
+            assert not launches and not requests
+
+            def complete(state):
+                query = urlencode({'state': state, 'code': 'test+code'})
+                return {'action': 'complete', 'callback': f'{broker.CALLBACK_URL}?{query}'}
+
+            response = await client.post(path, json=start, headers=same_origin)
+            assert response.status == 200 and await response.json() == {'ok': True}
+            assert response.headers['Cache-Control'] == 'no-store' and launches
+            assert (await client.post(path, json=complete('wrong'), headers=same_origin)).status == 400
+            clock += 600
+            assert (await client.post(path, json=complete(launches[-1]), headers=same_origin)).status == 409
+            assert not requests
+
+            localhost = {'Host': f'localhost:{client.port}', 'Origin': f'http://localhost:{client.port}'}
+            assert (await client.post(path, json=start, headers=localhost)).status == 200
+            callback = complete(launches[-1])
+            responses = await asyncio.gather(*(client.post(path, json=callback, headers=localhost) for _ in range(2)))
+            assert {item.status for item in responses} == {409, 200 if token_status == 200 else 503}
+            for item in responses:
+                body = await item.text()
+                assert all(secret not in body for secret in (launches[-1], 'test+code', 'test-access', 'test-refresh'))
+        assert len(requests) == 1 and str(requests[0].url) == broker.TOKEN_URL
+        assert parse_qs(requests[0].content.decode()) == {
+            'grant_type': ['authorization_code'], 'code': ['test+code'], 'redirect_uri': [broker.CALLBACK_URL],
+        }
+        assert store.saved == int(token_status == 200)
+        assert value.refresh_requested.is_set() == (token_status == 200)
+    finally:
         await value.close()
 
 

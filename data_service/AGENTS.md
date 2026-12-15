@@ -13,6 +13,7 @@ Additional Info 的唯一需求见 [docs/additional-info.md](../docs/additional-
 
 - 显式 Refresh 与跨日首次分类共用人工状态清理，不重复准备 Ready 数据；清理后 Focus 接受自动淘汰。普通重分类与用户 Refresh 分开，详细边界见 List 设计。
 - Workbench 基于 Schwab 账户投影分配盘中监控角色，规则见 [Intraday State](../docs/intraday-state.md)。
+- 网页重新授权由 `http_api.py` 接入，`TokenManager` 管理会话和凭证，沿用后台恢复任务。见 [Schwab 后端认证](../docs/schwab-backend.md#44-手动重新授权)。
 - `workspace.py` 管三名单归属、顺序、迁移与同步保存；`list_rules.py` 依据保存的条件计算逐股 Tag 和分类，不请求行情；财报日期由Workbench在当前名单的list_snapshot统一补入，纯日期算子位于features/events.py，不写回行情截面。
 - Scan/Monitor 的 Focus Release 共用现有名单移动及重新分类。自动报警暂停与撤回由 AlertEngine 负责，交易网关保持独立。
 - 显式加入 Focus 复用 [统一入选规则](../docs/list-design.md#统一移入-focus)。Alert 创建独立保存，触发资格以 [Alert](../docs/alert.md#创建与有效范围) 为准。

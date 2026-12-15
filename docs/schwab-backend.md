@@ -1,11 +1,11 @@
 # Schwab Local Trading Backend
 ## 后端设计与 API 规范
 
-**Torque 的后端网关设计与协议参考。当前产品和集成入口见 [Schwab账户与交易](schwab.md)。认证、内存状态、恢复、订单规范、风控和零写重试规则继续维护于本文；保留的 FastAPI/SSE 协议用于网关兼容及离线协议测试，正式服务使用现有 8765 HTTP/WebSocket，不启动 5678 独立服务。**
+**Torque 的后端网关设计与协议参考。当前产品和集成入口见 [Schwab账户与交易](schwab.md)。本文维护认证、内存状态、恢复、订单规范、风控和零写重试规则。FastAPI/SSE 协议用于网关兼容及离线协议测试。正式服务使用 Torque 同源 HTTP/WebSocket。**
 **语言：Python 3.12+**  
 **运行环境：macOS / Mac mini**  
 **主程序：`data_service/schwab_backend.py`；网关测试：`tests/test_schwab_backend.py`**  
-**正式服务：`127.0.0.1:8765`；启动和授权命令见 [Schwab账户与交易](schwab.md)**
+**正式服务地址见 [Torque 启动](../README.md#启动)，账户授权命令见 [Schwab账户与交易](schwab.md)**
 
 ---
 
@@ -252,31 +252,11 @@ OAuth 正常刷新由 Token Manager 统一处理，避免 REST 和 WebSocket 同
 
 ### 4.4 手动重新授权
 
-CLI：
+网页入口和 CLI 共用回调校验、授权码兑换和 macOS Keychain。回调地址沿用 Schwab Developer Portal 注册的 `https://127.0.0.1`，由用户从地址栏复制到 Torque 或 CLI。操作步骤见 [重新授权](schwab.md#重新授权)。
 
-```bash
-.venv/bin/python -m data_service.schwab_backend auth
-```
+网页入口仅接受 Monitor 的本机同源 JSON POST。Origin 必须与访问的回环主机及服务端口一致。后台固定用 Google Chrome 打开 Schwab 授权页，在内存保留最近一次生成的随机 `state`，有效期为 10 分钟。回调地址与 `state` 均通过校验后，先消耗会话，再发起一次兑换。兑换失败时重新发起授权。[OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2) · [OAuth 2.0 Security BCP](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1)
 
-流程：
-
-1. 生成 Schwab Authorization URL。
-2. 用户通过浏览器完成授权。
-3. 复制完整 Callback URL。
-4. 粘贴到 CLI。
-5. CLI 校验 OAuth `state` 并提取 Authorization Code。
-6. 请求新 Token。
-7. 保存至 Keychain。
-
-Callback URL 使用 Schwab Developer Portal 中注册的 HTTPS 地址。
-
-例如：
-
-```text
-https://127.0.0.1
-```
-
-不要求本机实际启动 HTTPS 服务监听该地址。
+网页提交即清空输入框，回调 URL 仅放在请求正文。响应、日志和浏览器存储均省略回调和凭证。网页只收到操作结果，Token 由后端保存到原 Keychain。
 
 ### 4.5 重新授权后自动恢复
 
@@ -285,6 +265,7 @@ https://127.0.0.1
 - 暂停需要 Schwab 认证的操作。
 - 保持本地 REST Server 运行。
 - 使用现有后台定时任务，每 5 秒检查一次 Keychain。
+- 网页兑换成功写入 Keychain 后立即唤醒同一个后台任务。
 - 检测到有效的新 Token 后，恢复初始化流程。
 - 重新连接 Schwab Streaming。
 

@@ -26,4 +26,6 @@
 
 - Schwab账户与交易规范见 [docs/schwab.md](../../docs/schwab.md)。`schwab-data.ts` 维护原生响应、后端 FIFO/Days/Sold 字段、单一主行标记和 Entry/Stop 明细投影，不在前端重算历史归属。`schwab-holdings.ts` 提供动态列、排序、展开树和 Total，使用同一个 Grid 的列轨道和自然宽度。`trade.ts` 管独立策略胶囊、买卖共用的整股档位与比例预设、EMA 周期、原生 Stop 编辑和共用 Send，行情公式只消费服务端图表参考。`trade-lines.ts` 用公开图表 API 绘制双图交易线，`price-lines.ts` 与 Alert 共用坐标、命中和绘制。交易区只在 Monitor 提供。金融写请求保留专用错误语义与单次发送。
 
+- Holdings 的 [Re-authorize](../../docs/schwab.md#重新授权) 由 `schwab-holdings.ts` 管理，回调 URL 仅用于本机同源提交，提交即清空输入。
+
 - 全局Scan基础门槛只维护于`config/scan.json`，MDV20共用turnover中位数算子；Tag不含Market基础条件。后端凭证统一使用本机`config/credentials.json`，不进入Git或UI。小型展示阈值就近维护为前端常量；规则和职责见对应唯一文档。

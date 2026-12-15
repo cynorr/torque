@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import secrets
+import subprocess
 import sys
 import time
 import webbrowser
@@ -200,6 +201,7 @@ class TokenManager:
         self.token_refresh_lock = asyncio.Lock()
         self.credentials: Credentials | None = None
         self.status = "auth_required"
+        self._reauthorization: tuple[str, float] | None = None
 
     def valid(self) -> bool:
         return (
@@ -258,6 +260,55 @@ class TokenManager:
                 self.status = "auth_required"
                 raise auth_required() from None
 
+    async def _reauthorization_secret(self) -> str:
+        try:
+            secret = await asyncio.to_thread(self.store.secret)
+        except Exception:
+            raise BackendError(503, "KEYCHAIN_UNAVAILABLE", "Could not read the macOS Keychain") from None
+        if not CLIENT_ID or not secret:
+            raise BackendError(409, "AUTH_SETUP_REQUIRED", "Run Schwab CLI auth for initial setup")
+        return secret
+
+    async def start_reauthorization(self) -> None:
+        async with self.token_refresh_lock:
+            if self.status != "auth_required":
+                raise BackendError(409, "ALREADY_AUTHORIZED", "Schwab authorization is active")
+            self._reauthorization = None
+            await self._reauthorization_secret()
+            state = secrets.token_urlsafe(32)
+            expires = time.monotonic() + 10 * 60
+            try:
+                await asyncio.to_thread(
+                    subprocess.run, ["/usr/bin/open", "-b", "com.google.Chrome", authorization_url(state)],
+                    check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            except (OSError, subprocess.SubprocessError):
+                raise BackendError(503, "CHROME_UNAVAILABLE", "Could not open Google Chrome") from None
+            self._reauthorization = state, expires
+
+    async def complete_reauthorization(self, callback: str) -> None:
+        async with self.token_refresh_lock:
+            session = self._reauthorization
+            if self.status != "auth_required" or not session or time.monotonic() >= session[1]:
+                self._reauthorization = None
+                raise BackendError(409, "AUTH_SESSION_INACTIVE", "Click Re-authorize to start a new session")
+            try:
+                code = callback_code(callback, session[0])
+            except ValueError:
+                raise BackendError(400, "INVALID_CALLBACK", "Paste the callback URL from this Chrome session") from None
+            self._reauthorization = None
+            secret = await self._reauthorization_secret()
+            try:
+                credentials = await exchange_authorization_code(self.http, code, secret)
+            except Exception:
+                raise BackendError(503, "AUTH_EXCHANGE_FAILED", "Authorization failed. Click Re-authorize to try again.") from None
+            try:
+                await asyncio.to_thread(self.store.save, credentials)
+            except Exception:
+                raise BackendError(503, "KEYCHAIN_UNAVAILABLE", "Could not save to the macOS Keychain") from None
+            self.credentials = credentials
+            self.status = "valid"
+
     @staticmethod
     def parse_tokens(response: httpx.Response, previous_refresh: str = "") -> Credentials:
         data = decode_response(response)
@@ -297,22 +348,40 @@ def authorization_url(state: str) -> str:
 def callback_code(callback: str, expected_state: str) -> str:
     parsed, expected = urlsplit(callback.strip()), urlsplit(CALLBACK_URL)
     # Browsers serialize an empty HTTPS path as '/'; both identify the root.
-    if (parsed.scheme, parsed.netloc, parsed.path or "/") != (
+    if parsed.fragment or (parsed.scheme, parsed.netloc, parsed.path or "/") != (
         expected.scheme,
         expected.netloc,
         expected.path or "/",
     ):
         raise ValueError("Callback URL 与配置不匹配")
-    query = parse_qs(parsed.query)
+    query = parse_qs(parsed.query, keep_blank_values=True)
     states, codes = query.get("state", []), query.get("code", [])
     if (
         len(states) != 1
+        or not states[0].isascii()
         or not secrets.compare_digest(states[0], expected_state)
         or len(codes) != 1
+        or not codes[0]
         or "error" in query
     ):
         raise ValueError("OAuth state 或 Authorization Code 无效")
     return codes[0]
+
+
+async def exchange_authorization_code(http: httpx.AsyncClient, code: str, secret: str) -> Credentials:
+    response = await http.post(
+        TOKEN_URL,
+        auth=(CLIENT_ID, secret),
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": CALLBACK_URL,
+        },
+        follow_redirects=False,
+    )
+    if response.status_code != 200:
+        raise ValueError("授权失败，请重新运行 auth；不自动重用 Authorization Code")
+    return TokenManager.parse_tokens(response)
 
 
 # 04 Schwab REST Client -------------------------------------------------------
@@ -1412,18 +1481,7 @@ async def authorize() -> None:
     callback = input("请粘贴完整 Callback URL: ")
     code = callback_code(callback, state)
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as http:
-        response = await http.post(
-            TOKEN_URL,
-            auth=(CLIENT_ID, secret),
-            data={
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": CALLBACK_URL,
-            },
-        )
-        if response.status_code != 200:
-            raise ValueError("授权失败，请重新运行 auth；不自动重用 Authorization Code")
-        await asyncio.to_thread(store.save, TokenManager.parse_tokens(response))
+        await asyncio.to_thread(store.save, await exchange_authorization_code(http, code, secret))
     print("授权已保存至 Keychain；运行中的 Backend 将自动恢复。")
 
 

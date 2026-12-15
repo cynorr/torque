@@ -30,7 +30,7 @@ def parser():
     result.add_argument('--mock-scan', action='store_true', help='Label the explicitly supplied daily data as synthetic')
     result.add_argument('--symbols', nargs='+', help='Optional SUBSET of current Focus tickers')
     result.add_argument('--region', choices=('cn', 'global'), default='cn')
-    result.add_argument('--port', type=int, default=8765)
+    result.add_argument('--port', type=int, default=8888)
     result.add_argument('--cors-origin', help='Optional exact origin of local frontend')
     result.add_argument('--duration', type=float, help='Stop serve after this many seconds (smoke tests)')
     return result

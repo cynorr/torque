@@ -12,6 +12,7 @@ from aiohttp import web, WSMsgType
 from .chart_window import window_view
 
 UI_ROOT = Path(__file__).resolve().parents[1] / 'ui' / 'public'
+SCHWAB_AUTH_PATH = '/v1/schwab/auth'
 log = logging.getLogger(__name__)
 
 
@@ -28,7 +29,7 @@ def create_app(service, cors_origin=None):
             log.warning('Request failed: %s', exc)
             response = web.json_response({'error': 'Request failed; please try again'}, status=503)
         response.headers['Cache-Control'] = 'no-store'
-        if cors_origin and request.headers.get('Origin') == cors_origin:
+        if request.path != SCHWAB_AUTH_PATH and cors_origin and request.headers.get('Origin') == cors_origin:
             response.headers['Access-Control-Allow-Origin'] = cors_origin
         return response
 
@@ -237,6 +238,38 @@ def create_app(service, cors_origin=None):
     async def index(request):
         return web.FileResponse(UI_ROOT / 'index.html')
 
+    async def schwab_auth(request):
+        from .schwab_backend import BackendError
+
+        address = request.transport.get_extra_info('sockname') if request.transport else None
+        if (not address or request.host not in (f'127.0.0.1:{address[1]}', f'localhost:{address[1]}')
+                or request.headers.get('Origin') != f'http://{request.host}'):
+            return web.json_response({'error': 'Open Torque on this Mac to re-authorize'}, status=403)
+        if request.content_type != 'application/json':
+            return web.json_response({'error': 'Expected a JSON authorization request'}, status=415)
+        try:
+            payload = json.loads(await request.read())
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            raise ValueError('Invalid authorization request')
+
+        schwab = getattr(service, 'schwab', None)
+        if not schwab or service.mode != 'monitor':
+            return web.json_response({'error': 'Choose Monitor mode'}, status=409)
+        runtime = schwab.runtime
+        try:
+            if payload.get('action') == 'start':
+                await runtime.tokens.start_reauthorization()
+            elif payload.get('action') == 'complete' and isinstance(payload.get('callback'), str):
+                await runtime.tokens.complete_reauthorization(payload['callback'])
+                runtime.refresh_requested.set()
+            else:
+                raise ValueError('Invalid authorization request')
+        except BackendError as error:
+            return web.json_response({'error': error.message}, status=error.status)
+        return web.json_response({'ok': True})
+
     async def trade_request(request):
         # Keep trading's strict access / validation / unknown-result contract.
         from .schwab_backend import BackendError, symbol_value
@@ -272,6 +305,7 @@ def create_app(service, cors_origin=None):
             details = [{'location': list(item['loc']), 'message': item['msg']} for item in error.errors()]
             return web.json_response({'result': 'error', 'error': {'code': 'VALIDATION_FAILED', 'message': 'Invalid order parameters', 'details': details}}, status=422)
 
+    app.router.add_post(SCHWAB_AUTH_PATH, schwab_auth)
     app.router.add_get('/v1/trade/quote', trade_request)
     app.router.add_get('/v1/trade/orders', trade_request)
     app.router.add_post('/v1/trade/orders/{operation:market-buy|market-sell|breakout-buy|atr-stop|ema-stop}', trade_request)

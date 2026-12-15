@@ -5,6 +5,7 @@ import { compareRank } from './intraday-state.js';
 import { numeric, openPercent, entryAmount, holdingTag, holdingDetails } from './schwab-data.js';
 import { warningCapsule } from './warnings.js';
 import { beginKeyboardNavigation } from './list-controls.js';
+import { post } from './api.js';
 export function orderedAccountRows(rows, sort, intraday) {
     const kind = { entry: 0, holding: 1, order: 2, sold: 3 };
     const value = (r) => sort === 'symbol' ? r.ticker : sort === 'percent' ? openPercent(r.position) : sort === 'holding_days' ? r.days_over_year ? Infinity : r.holding_days : numeric(sort in r ? r[sort] : r.position?.[sort]);
@@ -70,6 +71,11 @@ export class SchwabHoldings {
     grid = $('schwab-grid');
     body = $('schwab-rows');
     total = listCells($('schwab-total'), columns, true);
+    authButton = $('schwab-reauthorize');
+    authForm = $('schwab-auth');
+    authCallback = $('schwab-auth-callback');
+    authSubmit = $('schwab-auth-submit');
+    authError = $('schwab-auth-error');
     get stateVisible() { return this.regular && this.states.enabled; }
     ordered() { return orderedAccountRows(this.data?.rows ?? [], this.sort, this.regular && this.states.enabled ? this.states : { enabled: false, symbols: {} }); }
     constructor(select, active, cancel, width, toggleAutoPause) {
@@ -86,6 +92,14 @@ export class SchwabHoldings {
             localStorage.setItem('schwab-holdings-collapsed', String(this.collapsed));
         }
         catch { } this.render(); };
+        this.authButton.onclick = () => { void this.reauthorize(); };
+        this.authForm.onsubmit = event => {
+            event.preventDefault();
+            const callback = this.authCallback.value.trim();
+            this.authCallback.value = '';
+            if (callback)
+                void this.reauthorize(callback);
+        };
         this.total.symbol.textContent = 'Total';
         this.total.day_profit_loss.title = 'Schwab current-position day P/L; excludes realized sales';
         document.addEventListener('keydown', event => {
@@ -131,15 +145,50 @@ export class SchwabHoldings {
     }
     tick() {
         const accountTime = this.data?.account_updated_at, ordersTime = this.data?.orders_updated_at;
-        const health = this.data?.health;
-        const warning = health?.auth_status === 'auth_required' ? 'Schwab authorization required' :
-            this.data?.account_refresh_failed ? 'Schwab account or orders unavailable' : '';
-        const time = warning && ordersTime && (!accountTime || ordersTime < accountTime) ? ordersTime : accountTime;
+        const authRequired = this.data?.health.auth_status === 'auth_required';
+        const warning = !authRequired && this.data?.account_refresh_failed ? 'Schwab account or orders unavailable' : '';
+        const hasWarning = authRequired || !!warning;
+        const time = hasWarning && ordersTime && (!accountTime || ordersTime < accountTime) ? ordersTime : accountTime;
         const node = $('schwab-updated');
+        this.authButton.hidden = !authRequired;
+        if (!authRequired)
+            this.clearAuthForm();
         warningCapsule($('schwab-warning'), warning);
-        node.hidden = !warning && !!time && Date.now() - Date.parse(time) < 60_000;
+        node.hidden = !hasWarning && !!time && Date.now() - Date.parse(time) < 60_000;
         node.textContent = time ? new Date(time).toLocaleTimeString('en-GB', { hour12: false }) : 'Loading…';
         node.title = `Schwab account ${accountTime ?? 'not initialized'} · orders ${ordersTime ?? 'not initialized'}`;
+    }
+    clearAuthForm() {
+        this.authForm.hidden = true;
+        this.authCallback.value = '';
+        this.authError.textContent = '';
+    }
+    async reauthorize(callback) {
+        if (this.authButton.hidden || this.authButton.disabled)
+            return;
+        const starting = callback === undefined;
+        if (starting)
+            this.clearAuthForm();
+        else
+            this.authError.textContent = '';
+        this.authButton.disabled = this.authSubmit.disabled = this.authCallback.readOnly = true;
+        try {
+            await post('schwab/auth', starting ? { action: 'start' } : { action: 'complete', callback });
+            if (starting && !this.authButton.hidden) {
+                this.authForm.hidden = false;
+                this.authCallback.focus();
+            }
+            else
+                this.clearAuthForm();
+        }
+        catch (error) {
+            if (!this.authButton.hidden) {
+                this.authError.textContent = error instanceof Error ? error.message : 'Authorization request failed';
+            }
+        }
+        finally {
+            this.authButton.disabled = this.authSubmit.disabled = this.authCallback.readOnly = false;
+        }
     }
     selectRow(symbol, scroll = false) {
         this.select(symbol, symbol);
@@ -263,6 +312,7 @@ export class SchwabHoldings {
     }
     render() {
         $('schwab-holdings').hidden = !this.data;
+        this.tick();
         if (!this.data) {
             this.minimumWidth = 0;
             this.widthSignature = '';
@@ -277,7 +327,6 @@ export class SchwabHoldings {
         $('schwab-account').textContent = integer(numeric(account?.liquidation_value));
         $('schwab-account').title = ['Schwab liquidationValue', buyingPower != null && 'Stock BP ' + money(buyingPower),
             funds != null && 'Available ' + money(funds)].filter(Boolean).join(' · ');
-        this.tick();
         if (this.regular && this.sort === 'extended_percent')
             this.sort = '';
         $('schwab-head').querySelectorAll('[data-field]').forEach(cell => {

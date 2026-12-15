@@ -15,6 +15,7 @@
 - 三个模式共用 Daily 比例、默认间距和 F，以及按模式维护的短窗预读、入口缓存与历史视口。实时尾窗继续更新，历史视口按时间换版。图表需求见 [Chart UI](docs/chart-ui.md#chart-preloading-and-historical-windows)，名单见 [List UI](docs/ui.md#list-ui) 和 [List 交互](docs/list-interactions.md)。
 - 验证优先使用真实数据，可直接使用现有服务，必要时可停止并重启，无需重复确认。真实接口验证明确范围与结束条件；只做本次必要验证。模拟器仍只写临时库、不读凭证、不自动回退真实 API。
 - 不输出凭证。Scan 画线与名单变更独立，按 [Alert](docs/alert.md#创建与有效范围) 处理触发资格与共用期限。不新增 Atomic feature 自动设置、下单、故障注入或回放框架。
+- Schwab 网页重新授权仅接受本机同源请求，复用 CLI 的 OAuth 和 Keychain。入口见 [重新授权](docs/schwab.md#重新授权)，认证规则只在 [后端网关设计](docs/schwab-backend.md#44-手动重新授权) 维护。
 - 变更行为同步 behavior；变更职责/契约同步 development；UI 同步 ui 总入口及对应的唯一详细规范，不复制完整规则。验证记录写日期、环境、覆盖和未覆盖范围。
 - Android 原生 App 是后续确定目标，iOS 可能接入。维护跨平台的产品语义、图形含义与数据契约，平台绘制和交互细节另行适配；Logo/Icon 只维护一份当前规范，不在 AGENTS.md 复制数值，不提前引入移动端原生框架。Alert 后台声音按其独立需求实现，不依赖原生通知应用。
 - Schwab的原生账户、只读历史生命周期与显式卖出流程由 `schwab.py` 维护，`schwab_history.py` 独立归一成交并计算 FIFO 展示字段；行情参考复用 Longbridge 图表缓存，网关固定函数保留单次写入与未知结果契约。唯一语义见 Schwab 账户与交易；交易验证不向真实券商提交、修改或撤销订单。

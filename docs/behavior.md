@@ -98,4 +98,6 @@ Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见
 
 ## Schwab 账户与交易
 
+Schwab 授权失效时，Monitor 的 Holdings 提供 [Re-authorize](schwab.md#重新授权)，重新授权后自动恢复账户和 Streaming。
+
 Monitor整合Longbridge看盘与Schwab账户、订单、成交历史和显式交易。Scan与Monitor使用同一份Schwab持仓风险身份，切换不改变账户口径或停止任务。字段、FIFO Days/整轮Sold/NEW、买卖数量档位与比例预设、共用Send及金融写入契约只在 [Schwab账户与交易](schwab.md) 维护。

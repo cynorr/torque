@@ -12,13 +12,17 @@
 .venv/bin/python -m data_service serve --mode monitor
 ```
 
-凭证继续使用原 macOS Keychain service，首次授权或失效后运行：
+配置和唯一网关实现维护在 `data_service/schwab_backend.py`。正式服务使用原 macOS Keychain service 和一份集成 Runtime。
+
+## 重新授权
+
+授权失效时，Monitor 的 Holdings 显示 **Re-authorize** 胶囊。点击后在 Google Chrome 完成 Schwab 授权，从地址栏复制完整回调 URL，回到 Torque 粘贴并点击 **Finish**。Chrome 显示本机回调页无法打开时，仍可复制地址栏。成功后账户和 Streaming 自动恢复。
+
+首次设置 Keychain 应用密钥和命令行重新授权均使用原命令。
 
 ```sh
 .venv/bin/python -m data_service.schwab_backend auth
 ```
-
-配置和唯一网关实现维护在 data_service/schwab_backend.py。Keychain service 名沿用既有值，不随源码目录清理而修改。正式服务只运行一份集成 Runtime，不另起 5678 服务刷新同一份 OAuth 凭证。认证失效不影响网页和 Longbridge，重新授权后沿用原后台恢复机制。
 
 ## 账户字段与持仓表
 
@@ -159,6 +163,7 @@ Accepted 独立显示约两秒后消失，不等待 Holdings/订单刷新，也�
 | 本机接口 | 参数 |
 | --- | --- |
 | GET /v1/schwab | 只读账户与订单状态 |
+| POST /v1/schwab/auth | `action: start` 打开 Chrome，`action: complete` 接收 `callback` |
 | GET /v1/trade/quote?symbol=… | 当前 Schwab Bid/Ask |
 | GET /v1/trade/orders | 刷新活动及近期订单 |
 | POST /v1/trade/orders/market-buy、market-sell | symbol、qty |

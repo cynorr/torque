@@ -228,6 +228,8 @@ ui/src/intraday-state.ts 集中处理 ADR 方向、格式、Badge、缺失与低
 
 ## Schwab 账户与交易接入
 
+网页重新授权由 `schwab-holdings.ts` 调用 `http_api.py` 的同源授权入口。`TokenManager` 管理短时会话并复用 CLI 的校验、兑换与 Keychain，成功后唤醒现有账户恢复任务。认证规则见 [后端网关设计](schwab-backend.md#44-手动重新授权)。
+
 原生账户、历史、交易交互和接口唯一入口为 [schwab.md](schwab.md)，网关设计见 [schwab-backend.md](schwab-backend.md)。schwab.py / SchwabService负责Positions/Orders投影、历史生命周期、订阅及显式卖出流程；schwab_history.py负责股票/ETF成交归一、轮次和FIFO。MarketService提供共用行情，Workbench组合两模式；chart_cache.py按revision提供ATR20与EMA，HTTP/UI不直接调用券商。Schwab网关的认证、风控、单次写入及未知结果契约保持独立。
 
 trade-ticket 的 CSS grid 仅排列数量、预估与按钮，align-content:end 固定按钮底边，row-gap 只向上展开前两行；顶部报价与反馈使用独立绝对定位，不参与这三行的间距。trade.ts 的 `quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，刻度和 input 共用映射，数量预览和 Send 使用实际股数。ResizeObserver 在轨道尺寸变化时重算标签，报价更新复用未变化的节点。原生 :active 在拖动中冻结档位映射。Accepted 的短暂反馈由独立前端计时器管理，不订阅账户或订单状态作为关闭条件；写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义只维护在 Schwab 账户与交易 与 Chart UI。

@@ -26,7 +26,7 @@ Scan/Monitor 价格线及图表就绪、统一未读提醒与后台声音的唯�
 
 ## Warning
 
-- 直接影响看盘或交易的故障直接显示英文原因胶囊，例如 `Longbridge disconnected`、`Daily download failed`、`Order result unknown`。胶囊用白底、统一圆角和红色外阴影，内容只写原因。全局连接与独立的 Alert 故障在 [Daily 表头](chart-ui.md#chart-status) 显示，同一断线不逐股重复。Scan、Holdings 和 Trade 在各自控件旁显示，使用对应区域的现有布局。普通操作失败继续使用操作附近的文字反馈。
+- 直接影响看盘或交易的故障显示英文原因胶囊，例如 `Longbridge disconnected`、`Daily download failed`、`Order result unknown`。胶囊用白底、统一圆角和红色外阴影。Holdings 授权失效使用 [Re-authorize](schwab.md#重新授权) 操作胶囊。全局连接与独立的 Alert 故障在 [Daily 表头](chart-ui.md#chart-status) 显示，同一断线不逐股重复。Scan、Holdings 和 Trade 在各自控件旁显示，使用对应区域的现有布局。普通操作失败继续使用操作附近的文字反馈。
 - 可局部容忍的问题使用暖黄色轮廓圆形 `!`，如单股报价不可用、选中周期的历史回补或实时 K 线故障、已过刷新周期的附加资料。名单与 Holdings 的报价图标在 Symbol 旁独立点击。正常准备、休市、无新成交、孤立历史拒收行和 OHLC 对比日志无需图标。
 - Web 悬浮满 400ms、单击、轻触或键盘聚焦可在图标旁展开原因，后三种方式立即显示。鼠标离开图标和胶囊 100ms 后收起，键盘失焦、Esc 或触屏点外侧收起。状态恢复时立即移除当前提示，点击图标不切换选股。
 

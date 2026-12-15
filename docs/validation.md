@@ -1,5 +1,10 @@
 # 验证记录
 
+## 2026-12-15 · Schwab 网页重新授权
+
+- 本机 14 项 Python 定向测试、TypeScript 构建和 Holdings 前端用例通过。授权协议测试使用临时凭证和本机 HTTP，覆盖同源校验、回调校验、会话过期、并发提交只兑换一次、拒绝兑换重定向和 CLI 授权。
+- 正式 Torque 已在 8888 重启并恢复 Monitor 与 Longbridge 连接。确认服务返回新表单和脚本，拒绝缺少 Origin 及跨站的授权请求。实际 Chrome 登录、Safari 粘贴和 Keychain 写入待下次真实授权验证。
+
 ## 2026-12-13 · 名单标题悬停
 
 - 本机 Safari 确认 Monitor Focus 分组标题和 Holdings 标题的悬停底色贴齐面板左缘，右端使用共用 12px 内距和半圆。两个标题均可折叠并重新展开。Scan 和 Review 复用同一标题样式，本轮浏览器核对限于 Monitor。

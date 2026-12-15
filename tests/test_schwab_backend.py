@@ -746,6 +746,9 @@ def test_oauth_callback_validates_state_url_and_decodes_once():
         "https://127.0.0.1:5678/?code=x&state=ok",
         "https://127.0.0.1/callback?code=x&state=ok",
         "https://127.0.0.1?code=x&state=ok&state=ok",
+        "https://127.0.0.1?code=x&state=%E9%8C%AF",
+        "https://127.0.0.1?code=x&code=&state=ok",
+        "https://127.0.0.1?code=x&state=ok#fragment",
         "https://127.0.0.1?state=ok",
     ):
         with pytest.raises(ValueError):

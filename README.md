@@ -27,7 +27,7 @@ python3 -m venv .venv
 | Scan Mock | `.venv/bin/python -m data_service serve --mode scan --runtime runtime/scan-mock --mock-scan` | 独立合成日 K 和测试名单，MOCK 标记 |
 | Monitor 模拟器 | `./simulator/start.command --speed 30` | 临时库/名单，SIM 标记 |
 
-正式服务与 Scan Mock 在 http://127.0.0.1:8765/ 打开；模拟器在 http://127.0.0.1:18765/ 。命令同时启动后端和网页，不需另起前端。停止使用 Ctrl+C，关闭网页不停止后端。同一 runtime 只允许一个实例。Safari 网页 App 的名称与图标见 [Logo / Icon](docs/ui.md#品牌与平台实现)。
+正式服务与 Scan Mock 默认使用 [127.0.0.1:8888](http://127.0.0.1:8888/)。模拟器使用 [127.0.0.1:18765](http://127.0.0.1:18765/)。命令同时启动后端和网页，`--port` 可覆盖默认端口。前台运行用 Ctrl+C 停止，关闭网页后后台继续运行。同一 runtime 只允许一个实例。Safari 网页 App 的名称与图标见 [Logo / Icon](docs/ui.md#品牌与平台实现)。
 
 需要临时合成 Scan 数据时，先生成 Mock：
 
@@ -59,6 +59,46 @@ Scan 正常时仅显示日期下拉，不重复显示 Ready 日期和完成时�
 默认跟随 `runtime/days/YYYY-MM-DD/workspace.json` 最新日期。新环境可复制既有workspace/preferences，或先生成首份Scan。`--workspace` 固定文件，`--runtime` 修改整个运行目录；原生文件事件自动重读名单与跟随新日期。
 
 Longbridge读取`config/credentials.json`的longbridge分组，不输出凭证。默认官方.cn，`--region global`切换接入点。完整行情只请求/订阅当前Focus及Holdings；Scan/Monitor均覆盖完整三名单Quote，其余成员只订阅Quote，切模式复用主账号报价连接；K线查询和SDK candle按账号归属复用独立context。SDK开启Overnight，价格标签统一显示最后收到的最新报价并按来源着色；无新报价保留最后值，不写行情库。历史库不决定订阅范围。
+
+### macOS 登录自启动方案
+
+用当前用户的 LaunchAgent 托管现有 Python 进程。计划在 `~/Library/LaunchAgents` 放置 `local.torque.plist`，以仓库根目录为 `WorkingDirectory`，用绝对路径执行仓库的 `.venv/bin/python -m data_service serve`，日志写入用户的 `Library/Logs`。凭证沿用现有本机配置和钥匙串。
+
+首次启用时先停止手动启动的 Torque，再粘贴以下命令。路径对应本机的 `/Users/cyno/torque`。
+
+```sh
+mkdir -p ~/Library/LaunchAgents ~/Library/Logs
+cat > ~/Library/LaunchAgents/local.torque.plist <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>local.torque</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/cyno/torque/.venv/bin/python</string>
+        <string>-m</string>
+        <string>data_service</string>
+        <string>serve</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/cyno/torque</string>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/cyno/Library/Logs/Torque.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/cyno/Library/Logs/Torque.log</string>
+</dict>
+</plist>
+PLIST
+plutil -lint ~/Library/LaunchAgents/local.torque.plist &&
+    launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.torque.plist
+```
+
+- `KeepAlive=true` 在登录加载时启动服务，进程退出后以新 PID 拉起。直接执行 `kill -9` 也会拉起，采用 macOS 默认的重启节流。
+- 改完代码后用 `launchctl kill SIGINT "gui/$(id -u)/local.torque"`，让后台正常退出并由 launchd 重启。需要在终端前台调试时，先用 `launchctl bootout "gui/$(id -u)/local.torque"` 卸载当前任务，再运行常规启动命令。停止前台进程后用 `launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.torque.plist` 恢复。
 
 ## 配置与凭证
 
@@ -177,4 +217,4 @@ UI构建产物和Lightweight Charts已随仓库提供，正常启动无需npm/CD
 
 Monitor整合Schwab原生持仓、订单、历史与交易区。双图可拖动订单参考价和真实止损，由Send明确提交；后台账户和行情不随Scan切换停止。字段、策略、认证和交易写入边界只在 [Schwab账户与交易](docs/schwab.md) 维护。
 
-凭证沿用原 macOS Keychain，重新授权运行 `.venv/bin/python -m data_service.schwab_backend auth`。[后端网关设计](docs/schwab-backend.md) 维护认证、内存、恢复、协议和风控；网关定向测试为 `tests/test_schwab_backend.py`，集成测试为 `tests/test_schwab.py`。Mock、模拟器和 --symbols 不开放真实交易。
+凭证沿用原 macOS Keychain。失效时从 Monitor 的 Holdings 点击 **Re-authorize**，首次设置参见 [Schwab 重新授权](docs/schwab.md#重新授权)。[后端网关设计](docs/schwab-backend.md) 维护认证、内存、恢复、协议和风控。网关与集成定向测试分别在 `tests/test_schwab_backend.py` 和 `tests/test_schwab.py`。Mock、模拟器和 --symbols 不开放真实交易。

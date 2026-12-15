@@ -93,9 +93,18 @@
     <div id="list-notice" class="list-message" role="status"></div>
     <section id="schwab-holdings" class="holdings-list" aria-label="Schwab holdings and orders" hidden>
       <div class="group list-content holdings-heading">
-        <div class="holdings-title"><button id="schwab-toggle" class="section-toggle" type="button" aria-expanded="true"><span class="list-chevron" aria-hidden="true"></span>Holdings <span id="schwab-count" class="count-badge"></span></button><span id="schwab-warning" class="warning-capsule warning-critical" role="status" hidden></span></div>
+        <div class="holdings-title">
+          <button id="schwab-toggle" class="section-toggle" type="button" aria-expanded="true"><span class="list-chevron" aria-hidden="true"></span>Holdings <span id="schwab-count" class="count-badge"></span></button>
+          <button id="schwab-reauthorize" class="warning-capsule warning-critical" type="button" aria-controls="schwab-auth" hidden>Re-authorize</button>
+          <span id="schwab-warning" class="warning-capsule warning-critical" role="status" hidden></span>
+        </div>
         <div class="holdings-meta"><time id="schwab-updated"></time><b id="schwab-account" aria-label="Schwab account value"></b></div>
       </div>
+      <form id="schwab-auth" class="list-content schwab-auth" method="post" hidden>
+        <input id="schwab-auth-callback" aria-label="Paste callback URL" placeholder="Paste callback URL" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+        <button id="schwab-auth-submit" class="pill" type="submit">Finish</button>
+      </form>
+      <div id="schwab-auth-error" class="list-message" role="status"></div>
       <div id="schwab-content">
         <div class="holdings-content">
           <div id="schwab-grid" class="holdings-grid list-content" role="table" aria-label="Schwab holdings and orders">

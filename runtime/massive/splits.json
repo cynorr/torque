@@ -1,8 +1,8 @@
 {
   "status": "OK",
   "start_date": "2024-07-12",
-  "end_date": "2026-12-11",
-  "resultsCount": 3837,
+  "end_date": "2026-12-14",
+  "resultsCount": 3849,
   "results": [
     {
       "id": "E69d6ca86b3758d1626b2a0fd5b12cefe0ac75be322fe36b805b5597178356118",
@@ -7664,6 +7664,15 @@
       "historical_adjustment_factor": 140.0
     },
     {
+      "id": "P20c8b9a31b7c0dc63892ec3bce19f92ea2381b9b69548c3b3df8bbd4ce121456",
+      "execution_date": "2025-02-24",
+      "split_from": 1000.0,
+      "split_to": 1323.0,
+      "ticker": "WDC",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.755858
+    },
+    {
       "id": "Ee415e29ccb5177b89742b1affae3a8fc7efc6e2d2b97ec683580c062b43eb5d8",
       "execution_date": "2025-02-25",
       "split_from": 10.0,
@@ -14555,7 +14564,7 @@
       "split_to": 8.0,
       "ticker": "DGNX",
       "adjustment_type": "forward_split",
-      "historical_adjustment_factor": 1.0
+      "historical_adjustment_factor": 10.0
     },
     {
       "id": "E7a80000926e14bee9728e79ed92746ca501af5a5e453f26b570f089ce3c8633c",
@@ -16238,7 +16247,7 @@
       "split_to": 3.0,
       "ticker": "QBTX",
       "adjustment_type": "forward_split",
-      "historical_adjustment_factor": 1.333333
+      "historical_adjustment_factor": 5.333333
     },
     {
       "id": "Eb6c660df8d3f7a4d9b82fc9b81b5a5b0b99f1ed014c468cdd3de47d282a2f813",
@@ -17660,7 +17669,7 @@
       "split_to": 1.0,
       "ticker": "ARCX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 5.0
+      "historical_adjustment_factor": 20.0
     },
     {
       "id": "E4f128ecf0b519000b34666801f8e0ca4f2c0fc55c3cd100a9829f13250e9d496",
@@ -17804,7 +17813,7 @@
       "split_to": 1.0,
       "ticker": "UPSX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 5.0
+      "historical_adjustment_factor": 20.0
     },
     {
       "id": "Ede4010292255959f8eb989eeeb6afe67efefe626bcc06297e8fc200f27ad7114",
@@ -18569,7 +18578,7 @@
       "split_to": 1.0,
       "ticker": "PCSA",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 25.0
+      "historical_adjustment_factor": 225.0
     },
     {
       "id": "Ec9b2f49ff04e0d1e76c516b25ef52d3c6efd724d1a31b5a87c3709ac9ddd724c",
@@ -19121,7 +19130,7 @@
       "historical_adjustment_factor": 6.0
     },
     {
-      "id": "Ed26e8dac7dc7cf22ea7996fd78592034173187e7452c0b49109838f6408815a1",
+      "id": "Ed2efadc793f49a38bff002616b5acf9e8117c8b35c270ab7c545269c6aa26928",
       "execution_date": "2026-01-02",
       "split_from": 30.0,
       "split_to": 1.0,
@@ -21062,7 +21071,7 @@
       "split_to": 1.0,
       "ticker": "ZCMD",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 1488.0
+      "historical_adjustment_factor": 123504.0
     },
     {
       "id": "E394426624d98168a625ce021d0b286d0768fa316c105f5ff3652707ce07d170d",
@@ -23150,7 +23159,7 @@
       "split_to": 1.0,
       "ticker": "CENN",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 60.0
+      "historical_adjustment_factor": 1500.0
     },
     {
       "id": "Ec318e2553cf986a6785d31c6143f8e17e7edbde5c1b60c7c04db6618f73e4cf3",
@@ -23717,7 +23726,7 @@
       "split_to": 1.0,
       "ticker": "DGNX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 8.0
+      "historical_adjustment_factor": 80.0
     },
     {
       "id": "Ed798667c0b187d339b452374322aa1e3ed6616cab2315c9e4384c7140ec0ffb0",
@@ -23828,7 +23837,7 @@
       "historical_adjustment_factor": 25.0
     },
     {
-      "id": "Ef42e81b29689efc7e0db8f11354194b26fa825d40d3a87fcd00ee0b24384a7cf",
+      "id": "E4727fb74a1d41d26ca96d167dcf5dd266792fe2b24a38cd60dd8147f1931e312",
       "execution_date": "2026-04-30",
       "split_from": 10.0,
       "split_to": 1.0,
@@ -25454,7 +25463,7 @@
       "split_to": 3.0,
       "ticker": "NEBX",
       "adjustment_type": "forward_split",
-      "historical_adjustment_factor": 0.333333
+      "historical_adjustment_factor": 1.333333
     },
     {
       "id": "E34fab442bffe8cf6a4f11c1c13dcaef72ac1650dfa6d225b3d8413527734ca5d",
@@ -25508,7 +25517,7 @@
       "split_to": 3.0,
       "ticker": "WDCX",
       "adjustment_type": "forward_split",
-      "historical_adjustment_factor": 0.333333
+      "historical_adjustment_factor": 1.333333
     },
     {
       "id": "E315191ef0091ebce84806373ff288d2f66ba19d9e06306c635bbdf0d9b347c57",
@@ -25688,7 +25697,7 @@
       "split_to": 1.0,
       "ticker": "ZCMD",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 186.0
+      "historical_adjustment_factor": 15438.0
     },
     {
       "id": "E24e04e76438311ab5c4b58a2e896df9b89a0b4dc7352e9049c6ddadb3f66502c",
@@ -26435,7 +26444,7 @@
       "split_to": 1.0,
       "ticker": "VRAX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 25.0
+      "historical_adjustment_factor": 100.0
     },
     {
       "id": "E64417279a430d4105866d256dc9fcab814f08bf50d8c03737ee507283a415abc",
@@ -26651,7 +26660,7 @@
       "split_to": 1.0,
       "ticker": "ZCMD",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 6.0
+      "historical_adjustment_factor": 498.0
     },
     {
       "id": "Edfd15718d8a69beea75311fdf7259a2d4426c07faf071e626d99ff22f50884b1",
@@ -30026,7 +30035,7 @@
       "split_to": 1.0,
       "ticker": "OPTT",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 30.0
+      "historical_adjustment_factor": 198.0
     },
     {
       "id": "Ec5aabe28e0be5b62fede3ba2d2cd14ba3c9c9e176c90bc2e1c4526de19695d5a",
@@ -30260,7 +30269,7 @@
       "split_to": 1.0,
       "ticker": "ONDU",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 4.0
+      "historical_adjustment_factor": 16.0
     },
     {
       "id": "E5b85e745e111ba3d553d3cc1a9b20cbb69bd6b9a3e77754ed7f9ebc5a07e9c78",
@@ -30269,7 +30278,7 @@
       "split_to": 1.0,
       "ticker": "QBTX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 4.0
+      "historical_adjustment_factor": 16.0
     },
     {
       "id": "Ea458e2a11f91af3998d8fcc0070f28c5cd64402c13ae9b3cbed4b8be7288eb24",
@@ -31016,7 +31025,7 @@
       "split_to": 1.0,
       "ticker": "ZCMD",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 2.0
+      "historical_adjustment_factor": 166.0
     },
     {
       "id": "E73b8e2e735fe37955afff234852586e1ed3b1472eae0ecbf5f3b42c228a79b81",
@@ -34536,6 +34545,105 @@
       "ticker": "PWMXF",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 6.0
+    },
+    {
+      "id": "E08f38991d98d84b876cf72b2f7873adcf45bd26c6173b63d993a6a7f21131e15",
+      "execution_date": "2026-12-14",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "BRKCF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "Ec2233592d7af2cdb4e4529484f68e39f81a89da6b7e36926d9aba03267293ead",
+      "execution_date": "2026-12-14",
+      "split_from": 25.0,
+      "split_to": 1.0,
+      "ticker": "CENN",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 25.0
+    },
+    {
+      "id": "E16069d7e14f378a7208d91b93f843cae4ae3504fbb58c4db0937928c684b2e86",
+      "execution_date": "2026-12-14",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "DGNX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "Efa2e8e398567d13022026b6a9b438e52c1f9d36de9b73b42ae7a11c6e7b41092",
+      "execution_date": "2026-12-14",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "GMHS",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E9da78e2ce836e225bad58f13f2084d40d3862a0366abf9a79b2ed860b434d853",
+      "execution_date": "2026-12-14",
+      "split_from": 1.0,
+      "split_to": 5.0,
+      "ticker": "HESAY",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.2
+    },
+    {
+      "id": "E8eabb9cffe37cfd2e7e21caba653e1e40e8f6e824d52ecc55fe7aca2c30ef7bf",
+      "execution_date": "2026-12-14",
+      "split_from": 6.6,
+      "split_to": 1.0,
+      "ticker": "OPTT",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 6.6
+    },
+    {
+      "id": "E08a55aa6332b52b5109d1f6e6a69491dd6371ebdc208c9a3ca7c0447150da496",
+      "execution_date": "2026-12-14",
+      "split_from": 9.0,
+      "split_to": 1.0,
+      "ticker": "PCSA",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 9.0
+    },
+    {
+      "id": "E5863d0db64b85e762eea2e9a501a714e244d63e1398e814ae206333edd9c04df",
+      "execution_date": "2026-12-14",
+      "split_from": 30.0,
+      "split_to": 1.0,
+      "ticker": "RYET",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 30.0
+    },
+    {
+      "id": "E818cf33e1713687fe6ddd51b9924bc7e05cc72b08b2c99191dc93fe82abedba9",
+      "execution_date": "2026-12-14",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "SPARF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E008ce9ef8f807131a2e3b2c4b55076f9851b2ce363b5933bd8dc51117387a116",
+      "execution_date": "2026-12-14",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "VRAX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E784ef8655eeb485b72c76b7d96d7e33a6dd74547e786e66a47bbb533e5ad3c86",
+      "execution_date": "2026-12-14",
+      "split_from": 83.0,
+      "split_to": 1.0,
+      "ticker": "ZCMD",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 83.0
     }
   ]
 }

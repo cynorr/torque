@@ -234,4 +234,6 @@ ui/src/intraday-state.ts 集中处理 ADR 方向、格式、Badge、缺失与低
 
 Intraday 左侧信息和 Daily 共享 CSS 表头位置，Monitor 用 Grid 让数量轴与数值行在同一列，操作按钮行沿表头分界定位。`trade.ts` 用当前股票的双边报价控制 Price 槽位显隐，`quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，刻度和 input 共用映射，数量预览和 Send 使用实际股数。ResizeObserver 在轨道尺寸变化时重算标签，原生 `:active` 在拖动中冻结档位映射。Buy Stop 的 Ask 替补仅供预估金额使用。Accepted 的短暂反馈由独立前端计时器管理，不订阅账户或订单状态作为关闭条件。写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义见 [Schwab 账户与交易](schwab.md#交易区与图上操作) 与 [Chart UI](chart-ui.md#trade-ticket)。
 
+`trade.ts` 用母单 ID 保持同组选择，用各腿订单 ID 记录拖动草稿。双图从现有活动订单快照和本地草稿确定价格及线型，渲染器直接使用草稿标记。`http_api.py` 使用同一交易门禁。Send 时由 `SchwabService` 校验当前原单，保护 Stop 改用原生 PUT，母单改价共用撤单确认和完整触发单提交。见 [交易区与图上操作](schwab.md#交易区与图上操作)。
+
 schwab-data.ts 从同一账户行生成单一标记与明细。保护 Stop 按原生子单归属与订单身份去重，和独立 Stop 共用预估函数。schwab-holdings.ts 让表头、主行、明细、Total 共用字段对齐，CSS 按时段隐藏字段。撤单控件随时段放入对应单元格，日期固定用 P/L Day。CSS 按明细类型和相邻行绘制树线，普通报价复用节点。铃铛沿用共用 attention 操作。字段口径只在 [Schwab 账户与交易](schwab.md) 维护，成交归属由 schwab_history.py 计算。前后端支持 PENDING_ACTIVATION 及 AWAITING_RELEASE_TIME 止损的改价和改数量，新 ID 以该状态返回可结束旧改单预览。List 时钟由 main.ts 的既有 view.server_time 更新。

@@ -1,8 +1,8 @@
 {
   "status": "OK",
   "start_date": "2024-07-12",
-  "end_date": "2026-12-14",
-  "resultsCount": 3849,
+  "end_date": "2026-12-15",
+  "resultsCount": 3867,
   "results": [
     {
       "id": "E69d6ca86b3758d1626b2a0fd5b12cefe0ac75be322fe36b805b5597178356118",
@@ -12692,7 +12692,7 @@
       "split_to": 1.0,
       "ticker": "NXTC",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 6.0
+      "historical_adjustment_factor": 12.0
     },
     {
       "id": "E50a4c87e3d8be82ca3114ffbeea85046f670fd62a387fc3d29fa0032d4b86f5a",
@@ -18824,7 +18824,7 @@
       "historical_adjustment_factor": 160.0
     },
     {
-      "id": "E4287f60ce435eb25d8c0452cdbc448c5485d65a0b11b13aeb255b46173178eaa",
+      "id": "E1961d40baa5fe68e38dbb1b476fc877e6d24466738448f10316c260a4898b1ed",
       "execution_date": "2025-12-23",
       "split_from": 1.0,
       "split_to": 3.0,
@@ -23837,7 +23837,7 @@
       "historical_adjustment_factor": 25.0
     },
     {
-      "id": "E4727fb74a1d41d26ca96d167dcf5dd266792fe2b24a38cd60dd8147f1931e312",
+      "id": "Ef42e81b29689efc7e0db8f11354194b26fa825d40d3a87fcd00ee0b24384a7cf",
       "execution_date": "2026-04-30",
       "split_from": 10.0,
       "split_to": 1.0,
@@ -24260,7 +24260,7 @@
       "historical_adjustment_factor": 15.0
     },
     {
-      "id": "E89ff98c46b815933b75a011c2ff1b494412cae95a1141669534da4fb9cf2a909",
+      "id": "E0070baa8b8586e6dfa7ec3aa4cce3d07f506b65da2113d5e3600b1d12fcefbc1",
       "execution_date": "2026-05-08",
       "split_from": 1.0,
       "split_to": 1.047337278106509,
@@ -26444,7 +26444,7 @@
       "split_to": 1.0,
       "ticker": "VRAX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 100.0
+      "historical_adjustment_factor": 25.0
     },
     {
       "id": "E64417279a430d4105866d256dc9fcab814f08bf50d8c03737ee507283a415abc",
@@ -33512,6 +33512,15 @@
       "historical_adjustment_factor": 20.0
     },
     {
+      "id": "E1fff48ef443598e5ca0506efd38aa768d6cd88b29ae64b18094b82ef77b11f43",
+      "execution_date": "2026-11-30",
+      "split_from": 30.0,
+      "split_to": 1.0,
+      "ticker": "DADTF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 30.0
+    },
+    {
       "id": "E74f489c132c60b2ce5e482dbc0553847cc5a17891c1239515dc99a7a9bd02584",
       "execution_date": "2026-11-30",
       "split_from": 7.99,
@@ -33554,7 +33563,7 @@
       "split_to": 1.0,
       "ticker": "LAB",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 17.5
+      "historical_adjustment_factor": 35.0
     },
     {
       "id": "E77e4339f763877237d9d54cc2e57eb97ed4519638f36365aaa99c3e4c828edf6",
@@ -34106,15 +34115,6 @@
       "historical_adjustment_factor": 10.0
     },
     {
-      "id": "Ec40971465323dd648f3c9764ffca4714bddd88598e48ae007c126b17a0c78494",
-      "execution_date": "2026-12-07",
-      "split_from": 1.0,
-      "split_to": 2.0,
-      "ticker": "LAB",
-      "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.5
-    },
-    {
       "id": "Ed5d3b90e689a7513552d65845ed021529b6059b9bd8a51d77a08241ee14d9606",
       "execution_date": "2026-12-07",
       "split_from": 17.5,
@@ -34284,15 +34284,6 @@
       "ticker": "LEUX",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 10.0
-    },
-    {
-      "id": "E96cb7d72582c49cb8e7f15ef2a563ad8c70bee7daf08363690da81ad62837d7b",
-      "execution_date": "2026-12-08",
-      "split_from": 1.0,
-      "split_to": 2.0,
-      "ticker": "NXTC",
-      "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.5
     },
     {
       "id": "Ec94b4c326d5adf8c5f5c477b378e0299aeaa7538cc85e809cf51caf92ae0ad7b",
@@ -34628,15 +34619,6 @@
       "historical_adjustment_factor": 10.0
     },
     {
-      "id": "E008ce9ef8f807131a2e3b2c4b55076f9851b2ce363b5933bd8dc51117387a116",
-      "execution_date": "2026-12-14",
-      "split_from": 4.0,
-      "split_to": 1.0,
-      "ticker": "VRAX",
-      "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 4.0
-    },
-    {
       "id": "E784ef8655eeb485b72c76b7d96d7e33a6dd74547e786e66a47bbb533e5ad3c86",
       "execution_date": "2026-12-14",
       "split_from": 83.0,
@@ -34644,6 +34626,186 @@
       "ticker": "ZCMD",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 83.0
+    },
+    {
+      "id": "E9140ab125fc3c5919ba147105cd1d93cf51806bb5b624e671086c6eff5a7fce5",
+      "execution_date": "2026-12-15",
+      "split_from": 30.0,
+      "split_to": 1.0,
+      "ticker": "ACCH",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 30.0
+    },
+    {
+      "id": "Ea9942a8a018f29ddd5968b82a4951ddcce2fc668ff42852a9382f399199cd8cc",
+      "execution_date": "2026-12-15",
+      "split_from": 30.0,
+      "split_to": 1.0,
+      "ticker": "ACH",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 30.0
+    },
+    {
+      "id": "Eab4c41c98578bc16944a7e6efad683cd3311339fb0544056db7dd1bc9517dc23",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "ARCX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E7f9d3bdd1c5f68f94eff71622b66f3d9cde6ad352e4628dd8c7577182c628a31",
+      "execution_date": "2026-12-15",
+      "split_from": 20.0,
+      "split_to": 1.0,
+      "ticker": "BGL",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 20.0
+    },
+    {
+      "id": "E33ab0f65ed560846aa992a69e339375d021c75466d6d76ee95963dea436e4cc8",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "COHX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "Ee5e780f4bbf6686fb326cfc0b131b155bf7bb3df91054c38cdf093551673d4fb",
+      "execution_date": "2026-12-15",
+      "split_from": 30.0,
+      "split_to": 1.0,
+      "ticker": "FULC",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 30.0
+    },
+    {
+      "id": "E2b9e29d42f0792081cbc735867f85e3d13ea9e17de1461fbaf0f3fe73d69ba45",
+      "execution_date": "2026-12-15",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "IGC",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E12914aa4fd8d6ba69d0b3e8b5588576cf211433b284d49a10034f0361c2322bc",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "LWLX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E94eb7825b360d164ceb4897895cbe191b8ea7cc5d49b3dc7011e21f19d1d56cb",
+      "execution_date": "2026-12-15",
+      "split_from": 6.0,
+      "split_to": 1.0,
+      "ticker": "MUSLF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 6.0
+    },
+    {
+      "id": "E79960dbe54d5e38cee11279fd7f84597af1736f2b75b88b6ed6f54e9649d2d40",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "NEBX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E244148cc337b6643f41e9949e86d34742c52dd532e59f0e957785ca92f3279d9",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "NVTX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E9422e12e479d36f03e8d4c6472c68cfd95c36fdb0b1e4489c5dded2d82f40a73",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "ONDU",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "Ef72d0b083ec35364240f3f3f9ca0c2a8ab70f748da3ba9375b5b869dff57f98d",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "PATX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E65f592d9802ea98eb82eafbf51a8852260cf8fb1ff495bc2a8d7ff4d0ac1b3f7",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "QBTX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E475e8bb7c7def36b5f08166841f51479367291d2e4a1f031e5e580d55dc409ba",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "RMBX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "Ed62c17f903456dbd1884f43c4e052bf9342462206d4870ba5257de4c7c3948d3",
+      "execution_date": "2026-12-15",
+      "split_from": 20.0,
+      "split_to": 1.0,
+      "ticker": "UNRG",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 20.0
+    },
+    {
+      "id": "E6cef4dc2fbdeaf7655530daebfc8a3d3e2e0ee4e8e1d792de82082de783301c4",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "UPSX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E9394ea7723b83a35765e7e329695b6edd7e43e365cd0ab4ce4393ae182675d9e",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "WDCX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "Ed3e04f2b8d969c814bcdda322bca8d0922658b5b605c96d42f69cf5ef18ea4bb",
+      "execution_date": "2026-12-15",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "WULX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E902fc2da34949b9258a694613fbcc2f2c505f64f9fffd8493c2f818dbc475ff5",
+      "execution_date": "2026-12-15",
+      "split_from": 6.0,
+      "split_to": 1.0,
+      "ticker": "XTKGF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 6.0
     }
   ]
 }

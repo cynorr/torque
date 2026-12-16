@@ -115,10 +115,11 @@ Monitor 使用 Daily/Intraday 图表。当前股票的 Schwab Ask 和 Bid 均可
 - 可编辑的买卖数量标尺共用整股档位，左端为 1 股，右端为精确上限。买入上限由名义金额限制和参考价决定，市价卖出及真实 Stop 数量编辑的上限取当前整股余仓。仅能选 1 股时显示固定单档。没有可选股数时禁用数量标尺与新单 Send。
 - 买入初始约 $20,000，股数受标尺上限约束，数量步长约 $500 名义金额。市价卖出默认 30%，提供 25/30/40/50% 快捷选择。按比例向下取整，有整股余仓时最少选 1 股，显示实际股数及占余仓百分比。卖出与真实 Stop 编辑步长为一股。ATR/EMA 固定全仓，数量标尺只读。
 - 数量轴保持浏览器原生 range 与普通鼠标指针，不接管拖动；拖动期间冻结刻度。Auto 已开启时灰色禁用；拖动草稿线后解除自动跟随，Auto 可恢复所选策略公式，不改变手选数量。
-- Buy Stop 及市价参考线：Buy = max(Longbridge 当天 Regular High, Schwab Ask + 0.01)，Stop = 当天 Regular Low；市价订单不提交参考价格、不附加止损。缺当天 Regular 数据不使用前一天或扩展时段替代。Buy Stop 的父子结构不变。
+- Buy Market 的参考价是 Schwab Ask，Sell Market 的参考价是 Schwab Bid。参考线和预估总额共用该报价。市价单的下单参数只包含股票和数量。
+- Buy Stop 的买入触发价取当天 Longbridge Regular High 与 Schwab Ask + 0.01 的较大值，保护止损价取当天 Regular Low。缺当天 Regular 数据时对应草稿价留空。两条草稿线可分别拖动，提交时组成买入母单和保护止损子单。
 - ATR/EMA 只画一条红色目标 Stop；Daily/Intraday 显示和拖动同一份草稿。自动模式在 Send 时取最新参考并冻结为两位小数，手动模式提交可见目标价，不偷偷恢复公式。
-- 已有活动 Stop 常驻，多单分开显示。点击可编辑线即载入该单数量。可只改数量、只拖价格或同时修改，统一点 Send 提交一张 PUT。无可选余仓时可使用原单数量只改价格。选另一张 Stop/新策略放弃未提交编辑，Esc 清除编辑。PENDING_ACTIVATION、AWAITING_RELEASE_TIME 均可申请修改，包括 editable=false；AWAITING_PARENT_ORDER 不可编辑。延迟 Stop 的手动修改保留原 DAY/releaseTime。
-- Stop 目标价必须为正且低于当前 Bid，否则 Send 禁用。后端在撤任何旧单之前使用新 Schwab Bid 再校验；失败不撤旧单、不切为市价。新单与真实改单发送期间冻结操作；成功回浏览，真实替换等待新 ID 出现在快照前禁用重复提交。
+- 活动挂单线常驻，多单分开显示。未成交的标准 Buy Stop 母单及其 `AWAITING_PARENT_ORDER` 保护 Stop 可分别拖动，股数固定，两张图同步同组草稿。只改保护价时，Send 对当前子单 ID 做一次原生替换。改买入价时，Schwab 的 PUT 拒绝带保护子单的订单。Send 先撤销原组，确认母单零成交且保护子单已取消，再挂一组完整的原生 Buy Stop。该组同时使用所有已改的价格，并保留原股数、保护关系和原有效期。无法确认撤销时停止。重挂失败时显示已请求撤销及后续结果。挂单和手动拖动的价格草稿线型见 [Trade 图形](ui.md#trade-图形)。
+- 母单成交后，已激活的标准 Sell Stop 子单可单独改价、改数量或两者一起改。选中或拖动时使用当前快照，保护子单允许直接编辑，无需查询 `editable`。Send 对子单 ID 提交一次原生 PUT，检查当前订单、可用余仓及新 Schwab Bid，目标价须为正且低于 Bid。普通手动替换沿用有效期和 releaseTime。切换编辑组或策略、按 Esc 清除未提交的草稿。等待替换订单更新期间锁定旧单的重复提交。
 
 报价突出 (Ask − Bid) / Bid × 100%。百分比严格大于 `ui/src/trade.ts` 的 `SPREAD_WARNING_PERCENT` 时使用红色粗体，默认 0.5，单位为百分比数值。预估金额随数量更新，由对应价格乘以股数。Buy Stop 优先用 Buy 价预估总额，Buy 价缺失时仅在总额预览中使用当前 Schwab Ask。Risk 使用实际 Buy 与 Stop 草稿的价差，显示两位百分比和整数金额。各项缺少计算所需的价格时留空。
 
@@ -148,14 +149,14 @@ releaseTime 的券商实际支持、激活时已低于 Stop 的触发方式、DA
 
 买入名义金额上限 $45,000、Buy Stop 估算价差风险 $2,000、止损比例 15%；前端读取实际配置。普通订单使用 NORMAL，市价及 Buy Stop 母单 DAY、保护子单 GTC；时段决定执行规则，不将本机当前时段设为止损改单门禁。EMA 使用上面的固定 DAY/releaseTime 契约，不暴露通用订单参数。
 
-网关保留 Decimal、严格正整股数量、十进制字符串价格、拒绝未知字段的请求模型以及本机 Host/同源 Origin/JSON 校验。每个底层交易函数最多一次券商写请求；schwab.py 只组合上述已明确选择的卖出流程，同一时间接受一个工作流。取消最多等待五秒确认；未确认不发送后续订单。没有交易写重试、通用编排框架或交易账本。
+网关保留 Decimal、严格正整股数量、十进制字符串价格、拒绝未知字段的请求模型以及本机 Host/同源 Origin/JSON 校验。每个底层交易函数最多一次券商写请求，schwab.py 组合已明确选择的订单流程，同一时间接受一个工作流。需要后续写入时，最多等待五秒确认上一步的券商订单状态。交易写入由用户明确发起，每腿只尝试一次。
 
 Accepted 独立显示约两秒后消失，不等待 Holdings/订单刷新，也不代表成交。已知离线不发请求，显示 Not sent · offline；写入超时或连接丢失显示 Order result unknown，禁止自动重发。失败原因在交易区用 [Warning](ui.md#warning) 胶囊显示。订单状态未知时，胶囊旁提供只读 Refresh orders 及人工核对后的清除操作。中途撤单后的失败或未知单独显示已请求撤销的订单 ID。
 
 ## 实现入口与接口
 
-- data_service/schwab_backend.py：认证、Keychain、REST、单条 Streaming、Runtime、固定网关函数。买入核心不变；Stop 支持可选数量、保留/显式更新有效期及 releaseTime，新增固定 place_stop。旧兼容 API 不另起服务。
-- data_service/schwab.py / SchwabService：原生账户投影、低频历史生命周期、Sold Today、订阅及显式卖出流程；schwab_history.py 只做正股/ETF 成交归一、轮次截取、FIFO 和展示派生，不落盘。
+- data_service/schwab_backend.py：认证、Keychain、REST、单条 Streaming、Runtime、固定网关函数。Stop 替换共用标准订单校验与原生 PUT，交易网关见 [Schwab 后端](schwab-backend.md#12-replace-stop)。
+- data_service/schwab.py / SchwabService：原生账户投影、低频历史生命周期、Sold Today、订阅及显式交易流程。schwab_history.py 负责正股/ETF 成交归一、轮次截取、FIFO 和展示派生。
 - workbench.py / chart_cache.py：从现有 Longbridge Daily/Quote/交易日历提供 trade_reference；读取不下载历史。http_api.py 使用原交易专用访问、校验及 unknown 契约。
 - ui/src/schwab-data.ts / schwab-holdings.ts：SchwabState、AccountRow、原生订单/成交字段、展示和节点更新；复用通用表面与测宽。
 - ui/src/trade.ts / trade-lines.ts：所选策略、数量/比例、统一 Send 和双图线；price-lines.ts 与 Alert 共用绘制/命中。main.ts 保持既有选择身份检查。
@@ -171,6 +172,7 @@ Accepted 独立显示约两秒后消失，不等待 Holdings/订单刷新，也�
 | POST /v1/trade/orders/atr-stop | symbol；手动目标可传 price |
 | POST /v1/trade/orders/ema-stop | symbol、ema（10/20）；手动目标可传 price |
 | PUT /v1/trade/orders/{id}/stop | new_stop；可选 qty，省略则保留原数量 |
+| PUT /v1/trade/orders/{id}/breakout | id 为未成交母单 ID。buy_stop、sell_stop 至少提供一个。传 sell_stop 时同时传 child_id |
 | DELETE /v1/trade/orders/{id} | 只取消指定订单 |
 
 ATR/EMA 不接受客户端数量，后端刷新后取全仓，当前全仓 Stop 要求持仓为整股。price 为正十进制字符串，省略表示在 Send 时计算固定公式；EMA 周期不接受 Max。view 的 trade_reference 含 atr20、ema10/ema20、当天 high/low、server_time、session_close、release_at。订单 release_time 原样映射 Schwab releaseTime。

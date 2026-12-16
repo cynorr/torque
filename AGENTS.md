@@ -18,7 +18,7 @@
 - Schwab 网页重新授权仅接受本机同源请求，复用 CLI 的 OAuth 和 Keychain。入口见 [重新授权](docs/schwab.md#重新授权)，认证规则只在 [后端网关设计](docs/schwab-backend.md#44-手动重新授权) 维护。
 - 变更行为同步 behavior；变更职责/契约同步 development；UI 同步 ui 总入口及对应的唯一详细规范，不复制完整规则。验证记录写日期、环境、覆盖和未覆盖范围。
 - Android 原生 App 是后续确定目标，iOS 可能接入。维护跨平台的产品语义、图形含义与数据契约，平台绘制和交互细节另行适配；Logo/Icon 只维护一份当前规范，不在 AGENTS.md 复制数值，不提前引入移动端原生框架。Alert 后台声音按其独立需求实现，不依赖原生通知应用。
-- Schwab的原生账户、只读历史生命周期与显式卖出流程由 `schwab.py` 维护，`schwab_history.py` 独立归一成交并计算 FIFO 展示字段；行情参考复用 Longbridge 图表缓存，网关固定函数保留单次写入与未知结果契约。唯一语义见 Schwab 账户与交易；交易验证不向真实券商提交、修改或撤销订单。
+- Schwab 的原生账户、只读历史生命周期与显式交易流程由 `schwab.py` 维护，`schwab_history.py` 独立归一成交并计算 FIFO 展示字段。行情参考复用 Longbridge 图表缓存。固定网关函数单次写入，母子单按当前券商订单关系处理。唯一语义见 [Schwab 账户与交易](docs/schwab.md)。交易验证不向真实券商提交、修改或撤销订单，用户本轮明确授权的范围除外。
 - 买卖数量共用前端整股档位，数量语义见 [Schwab 交易区](docs/schwab.md#交易区与图上操作)，交易区布局见 [Chart UI](docs/chart-ui.md#trade-ticket)。三种模式共用 List 顶栏与 Chart、List 分界高度，见 [List UI](docs/ui.md#宽度与视觉)。
 - TypeScript 改动后 npm run build --prefix ui；数据/调度改动只做相关的必要真实数据验证与定向用例。历史记录不能当成本轮 live 证据。
 - Python 3.12+ 从仓库源码运行，正式服务和模拟器使用根目录 requirements.txt 与 .venv；pyproject.toml 只维护 pytest 设置。

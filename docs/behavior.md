@@ -6,7 +6,7 @@
 
 Scan 画线与名单操作各自保存。价格线的触发范围、持久化、图表操作与后台声音见 [Alert](alert.md)。移入 Focus 的分类与顺序见 [List 设计](list-design.md#统一移入-focus)。
 
-Alert 悬停价格胶囊、双图改价及其删除操作见 [Alert 图表交互](alert.md#图表交互)；图表统一线段虚线、横纵独立的自由十字线和 Vol 显示只在 [Chart UI](chart-ui.md) 维护。
+Alert 悬停价格胶囊、双图改价及其删除操作见 [Alert 图表交互](alert.md#图表交互)。Alert 与十字线线型、横纵独立的自由十字线和 Vol 显示见 [Chart UI](chart-ui.md)。
 
 当天自动报警可以盘前暂停或恢复，界面按后端保存的状态显示图标。行为见 [暂停自动报警](alert.md#暂停自动报警)。
 
@@ -27,6 +27,8 @@ Quote 统一接收和校验，regular 与 extended 按时段保存最新值，qu
 ## Holdings
 
 Monitor 只显示 Schwab 原生账户，一个 symbol 一行。持仓、活动 Entry/Stop 和 Sold Today 与 Focus 共享底层行情，归属和选择独立。名单前端屏蔽当前账户展示的 symbol，workspace 保留原归属。主行以单一标记表示活动买单或当日买入。展开明细按券商订单区分 Entry 和保护 Stop。账户字段、标记、历史链、布局及账户刷新只在 [Schwab 账户与交易](schwab.md) 维护。
+
+Monitor 双图可分别改未成交 Buy Stop 的买入价和保护价，也可单独修改已激活的保护 Stop。双图按提交确认状态区分挂单和草稿，线型见 [Trade 图形](ui.md#trade-图形)，提交规则见 [Schwab 交易区](schwab.md#交易区与图上操作)。
 
 ## Scan 与后台数据任务
 

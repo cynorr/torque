@@ -4,14 +4,16 @@ import type { Order } from './schwab-data.js';
 import { $ } from './types.js';
 import { horizontalLines, nearPriceLine, panePoint, priceAtPointer } from './price-lines.js';
 
-export type TradeLine = { key: string; price: number; color: string; editable: boolean; order?: Order };
+export type TradeLine = { key: string; price: number; color: string; editable: boolean; order?: Order; draft?: boolean };
 export class TradeLines implements ISeriesPrimitive {
     private lines = new Map<string, { axis: IPriceLine; value: TradeLine }>();
     private drag: { key: string; pointer: number; original: number; start: number; moved: boolean } | null = null;
     private suppressed = false;
     private selected = '';
     private requestUpdate = () => {};
-    private renderer = horizontalLines(() => [...this.lines.values()].map(({ value }) => ({ y: this.coordinate(value), color: value.color })));
+    private renderer = horizontalLines(() => [...this.lines.values()].map(({ value }) => ({
+        y: this.coordinate(value), color: value.color, dash: value.draft ? 'trade' : undefined,
+    })));
     private view = { zOrder: () => 'bottom' as const, renderer: () => this.renderer };
     constructor(private panel: Panel, private change: (line: TradeLine, price: string) => void,
                 private select: (line: TradeLine) => void = () => {}) {
@@ -33,7 +35,7 @@ export class TradeLines implements ISeriesPrimitive {
             this.stop(event);
             const price = priceAtPointer(panel, event), item = this.lines.get(this.drag.key);
             this.drag.moved ||= Math.abs(event.clientY - this.drag.start) >= 3;
-            if (this.drag.moved && price != null && Number.isFinite(price) && price > 0 && item) this.change(item.value, price.toFixed(2));
+            if (this.drag.moved && price != null && Number.isFinite(price) && price > 0 && item?.value.editable) this.change(item.value, price.toFixed(2));
         }, true);
         host.addEventListener('pointerup', event => {
             if (this.drag?.pointer !== event.pointerId) return;

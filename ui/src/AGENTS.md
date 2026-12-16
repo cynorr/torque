@@ -24,8 +24,9 @@
 
 - `symbol-row.ts` 维护共用 Grid 表头、Symbol 主行、盘中字段、自然测宽和基础选股导航。行壳统一悬停、选中、价格左端和末位按钮几何，命名列界控制价格区右端。最新提醒复用 `attention.ts`，规则见 [Symbol 模板](../../docs/ui.md#symbol-row-template)。共享色值由 `palette.ts` 提供。实时状态决定价格底色与文字，未读决定边缘波浪。Focus 与 Holdings 复用静音铃铛和 M 操作。
 
-- Schwab账户与交易规范见 [docs/schwab.md](../../docs/schwab.md)。`schwab-data.ts` 维护原生响应、后端 FIFO/Days/Sold 字段、单一主行标记和 Entry/Stop 明细投影，不在前端重算历史归属。`schwab-holdings.ts` 提供动态列、排序、展开树和 Total，使用同一个 Grid 的列轨道和自然宽度。`trade.ts` 管独立策略胶囊、买卖共用的整股档位与比例预设、EMA 周期、原生 Stop 编辑和共用 Send，行情公式只消费服务端图表参考。`trade-lines.ts` 用公开图表 API 绘制双图交易线，`price-lines.ts` 与 Alert 共用坐标、命中和绘制。交易区只在 Monitor 提供。金融写请求保留专用错误语义与单次发送。
+- Schwab账户与交易规范见 [docs/schwab.md](../../docs/schwab.md)。`schwab-data.ts` 维护原生响应、后端 FIFO/Days/Sold 字段、单一主行标记和 Entry/Stop 明细投影，不在前端重算历史归属。`schwab-holdings.ts` 提供动态列、排序、展开树和 Total，使用同一个 Grid 的列轨道和自然宽度。`trade.ts` 管独立策略胶囊、买卖共用的整股档位与比例预设、EMA 周期、原生 Stop 编辑和共用 Send。Market 参考线复用预估总额的报价，真实挂单线独立保留。`trade-lines.ts` 用公开图表 API 绘制双图交易线，`price-lines.ts` 与 Alert 共用坐标、命中和绘制。交易区只在 Monitor 提供。金融写请求保留专用错误语义与单次发送。
 
 - Holdings 的 [Re-authorize](../../docs/schwab.md#重新授权) 由 `schwab-holdings.ts` 管理，回调 URL 仅用于本机同源提交，提交即清空输入。
+- `trade.ts` 用当前活动订单和本地草稿驱动双图。母子单共用选择并独立保存变动，Send 只传改变的价格。虚实线仅表示草稿或已确认挂单，见 [Trade 图形](../../docs/ui.md#trade-图形)。提交规则见 [交易区与图上操作](../../docs/schwab.md#交易区与图上操作)。
 
 - 全局Scan基础门槛只维护于`config/scan.json`，MDV20共用turnover中位数算子；Tag不含Market基础条件。后端凭证统一使用本机`config/credentials.json`，不进入Git或UI。小型展示阈值就近维护为前端常量；规则和职责见对应唯一文档。

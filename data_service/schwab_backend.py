@@ -24,7 +24,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictInt, field_validator
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 from websockets.asyncio.client import connect
@@ -123,26 +123,23 @@ class MarketRequest(StrictRequest):
         return symbol_value(value)
 
 
-class BreakoutRequest(MarketRequest):
-    buy_stop: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
-    sell_stop: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+def decimal_price_input(value: Any) -> Any:
+    if not isinstance(value, (str, Decimal)):
+        raise ValueError("价格必须是十进制字符串")
+    return value
 
-    @field_validator("buy_stop", "sell_stop", mode="before")
-    @classmethod
-    def decimal_input(cls, value: Any) -> Any:
-        if not isinstance(value, (str, Decimal)):
-            raise ValueError("价格必须是十进制字符串")
-        return value
+
+StopPrice = Annotated[Decimal, Field(gt=0, allow_inf_nan=False), BeforeValidator(decimal_price_input)]
+
+
+class BreakoutRequest(MarketRequest):
+    buy_stop: StopPrice
+    sell_stop: StopPrice
 
 
 class ReplaceRequest(StrictRequest):
-    new_stop: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+    new_stop: StopPrice
     qty: Annotated[StrictInt, Field(gt=0)] | None = None
-
-    @field_validator("new_stop", mode="before")
-    @classmethod
-    def decimal_input(cls, value: Any) -> Any:
-        return BreakoutRequest.decimal_input(value)
 
 
 def order_id_value(value: str | int) -> str:
@@ -1060,6 +1057,46 @@ def location_order_id(response: httpx.Response) -> str:
     return match[1]
 
 
+def breakout_payload(buy: dict, sell: dict) -> dict:
+    return {**buy, "orderStrategyType": "TRIGGER", "childOrderStrategies": [sell]}
+
+
+STOP_REPLACE_STATUSES = {"WORKING", "AWAITING_STOP_CONDITION", "QUEUED", "ACCEPTED", "PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"}
+STOP_EDITABLE_EXCEPTIONS = {"PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"}
+
+
+def stop_replacement_payload(raw: dict, instruction: str, price: Decimal | None = None, qty: int | None = None, *,
+                             duration: str | None = None, release_time: str | None = None) -> dict:
+    legs = raw.get("orderLegCollection", [])
+    if (raw.get("orderType") != "STOP" or raw.get("session") != "NORMAL" or len(legs) != 1
+            or legs[0].get("instruction") != instruction or legs[0].get("instrument", {}).get("assetType") != "EQUITY"):
+        raise conflict("只能修改受支持状态的普通股票 Stop")
+    leg = legs[0]
+    original_qty = positive(leg.get("quantity") if leg.get("quantity") is not None else raw.get("quantity"))
+    if original_qty is None or original_qty != original_qty.to_integral_value() or leg.get("quantityType") not in (None, "", "SHARES"):
+        raise conflict("原订单数量必须是有限正整数股数，不能截断或推测改单数量")
+    if not raw.get("duration"):
+        raise conflict("原订单缺少有效期，无法保持原单设置")
+    if duration is None:
+        duration, release_time = raw["duration"], raw.get("releaseTime")
+    if (raw.get("stopType") not in (None, "", "STANDARD")
+            or raw.get("stopPriceLinkBasis") not in (None, "", "MANUAL")
+            or raw.get("stopPriceLinkType") not in (None, "", "VALUE")
+            or any(decimal_value(raw[key]) != 0 for key in ("stopPriceOffset", "activationPrice") if raw.get(key) not in (None, ""))):
+        raise conflict("仅支持固定价格、标准触发的股票 Stop，不能自动更改原触发设置")
+    price = positive(raw.get("stopPrice")) if price is None else price
+    if price is None:
+        raise conflict("原订单缺少有效的 Stop 价格")
+    payload = order_payload(leg["instrument"]["symbol"], int(original_qty) if qty is None else qty,
+                            instruction, "STOP", duration=duration, stop=price)
+    if release_time is not None:
+        payload["releaseTime"] = release_time
+    for key in ("taxLotMethod", "specialInstruction"):
+        if raw.get(key) not in (None, ""):
+            payload[key] = raw[key]
+    return payload
+
+
 class TradingGateway:
     """Internal gateway: request types are validated once by the HTTP routes."""
 
@@ -1094,6 +1131,19 @@ class TradingGateway:
         if price is None:
             raise BackendError(422, "VALIDATION_FAILED", "Schwab 未返回有效的 Bid/Ask")
         return price
+
+    def validate_breakout_risk(self, qty: int, buy_stop: Decimal, sell_stop: Decimal) -> None:
+        if sell_stop >= buy_stop:
+            raise BackendError(422, "RISK_LIMIT_EXCEEDED", "必须满足 0 < sell_stop < buy_stop")
+        if buy_stop - sell_stop > MAX_STOP_LOSS_RATIO * buy_stop:
+            raise BackendError(422, "RISK_LIMIT_EXCEEDED", "止损比例超过限制")
+        self.amount(qty, buy_stop)
+        if qty * (buy_stop - sell_stop) > MAX_LOSS_PER_TRADE_USD:
+            raise BackendError(422, "RISK_LIMIT_EXCEEDED", "估算价差风险超过限制")
+
+    def validate_breakout_quote(self, quote: dict, buy_stop: Decimal, sell_stop: Decimal) -> None:
+        if buy_stop <= self.require_price(quote, "askPrice") or sell_stop >= self.require_price(quote, "bidPrice"):
+            raise BackendError(422, "RISK_LIMIT_EXCEEDED", "Buy Stop 必须高于 Ask，Sell Stop 必须低于 Bid")
 
     async def submit(self, payload: dict) -> dict:
         response = await self.runtime.rest.request(
@@ -1130,27 +1180,13 @@ class TradingGateway:
         self, symbol: str, qty: int, buy_stop: Decimal, sell_stop: Decimal
     ) -> dict:
         async with self.operation(("buy_breakout", symbol, qty, buy_stop, sell_stop)):
-            if sell_stop >= buy_stop:
-                raise BackendError(422, "RISK_LIMIT_EXCEEDED", "必须满足 0 < sell_stop < buy_stop")
-            # Multiplication avoids a rounded division at the risk boundary.
-            if buy_stop - sell_stop > MAX_STOP_LOSS_RATIO * buy_stop:
-                raise BackendError(422, "RISK_LIMIT_EXCEEDED", "止损比例超过限制")
-            self.amount(qty, buy_stop)
-            if qty * (buy_stop - sell_stop) > MAX_LOSS_PER_TRADE_USD:
-                raise BackendError(422, "RISK_LIMIT_EXCEEDED", "估算价差风险超过限制")
+            self.validate_breakout_risk(qty, buy_stop, sell_stop)
             quote = await self.trade_quote(symbol)
-            if buy_stop <= self.require_price(quote, "askPrice") or sell_stop >= self.require_price(
-                quote, "bidPrice"
-            ):
-                raise BackendError(
-                    422, "RISK_LIMIT_EXCEEDED", "Buy Stop 必须高于 Ask，Sell Stop 必须低于 Bid"
-                )
-            parent = order_payload(symbol, qty, "BUY", "STOP", stop=buy_stop)
-            parent["orderStrategyType"] = "TRIGGER"
-            parent["childOrderStrategies"] = [
-                order_payload(symbol, qty, "SELL", "STOP", "GOOD_TILL_CANCEL", sell_stop)
-            ]
-            return await self.submit(parent)
+            self.validate_breakout_quote(quote, buy_stop, sell_stop)
+            return await self.submit(breakout_payload(
+                order_payload(symbol, qty, "BUY", "STOP", stop=buy_stop),
+                order_payload(symbol, qty, "SELL", "STOP", "GOOD_TILL_CANCEL", sell_stop),
+            ))
 
     async def place_stop(self, symbol: str, qty: int, stop: Decimal, *,
                          duration: str = "GOOD_TILL_CANCEL", release_time: str | None = None) -> dict:
@@ -1160,64 +1196,22 @@ class TradingGateway:
                 payload["releaseTime"] = release_time
             return await self.submit(payload)
 
-    async def replace_stop(self, order_id: str | int, new_stop: Decimal, new_qty: int | None = None, *,
-                           duration: str | None = None, release_time: str | None = None) -> dict:
+    async def replace_equity_stop(self, order_id: str | int, new_stop: Decimal, new_qty: int | None = None, *,
+                                  duration: str | None = None, release_time: str | None = None,
+                                  released_child: bool = False, pending_order: dict | None = None) -> dict:
+        """Replace one Stop using the pending leg already read and validated by SchwabService, when supplied."""
         order_id = order_id_value(order_id)
         async with self.operation(("order", order_id)):
-            raw = await self.runtime.rest.order(order_id)
-            legs = raw.get("orderLegCollection", [])
-            if (
-                raw.get("orderType") != "STOP"
-                or raw.get("orderStrategyType") != "SINGLE"
-                or raw.get("session") != "NORMAL"
-                or (raw.get("editable") is not True and raw.get("status") not in {"PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"})
-                or raw.get("status")
-                not in {"WORKING", "AWAITING_STOP_CONDITION", "QUEUED", "ACCEPTED", "PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"}
-                or raw.get("childOrderStrategies")
-                or len(legs) != 1
-                or legs[0].get("instruction") != "SELL"
-                or legs[0].get("instrument", {}).get("assetType") != "EQUITY"
-            ):
+            raw = pending_order if pending_order is not None else await self.runtime.rest.order(order_id)
+            strategy, status = raw.get("orderStrategyType"), raw.get("status")
+            pending_child = pending_order is not None and status == "AWAITING_PARENT_ORDER"
+            editable = released_child or raw.get("editable") is True or status in STOP_EDITABLE_EXCEPTIONS
+            if (strategy != "SINGLE" or raw.get("childOrderStrategies")
+                    or (not pending_child and (status not in STOP_REPLACE_STATUSES or not editable))):
                 raise conflict("只能修改受支持状态的普通股票 Sell Stop")
-            leg = legs[0]
-            quantity = positive(
-                leg.get("quantity") if leg.get("quantity") is not None else raw.get("quantity")
-            )
-            if (
-                quantity is None
-                or quantity != quantity.to_integral_value()
-                or leg.get("quantityType") not in (None, "", "SHARES")
-            ):
-                raise conflict("原订单数量必须是有限正整数股数，不能截断或推测改单数量")
-            if not raw.get("duration"):
-                raise conflict("原订单缺少有效期，无法保持原单设置")
-            if duration is None:
-                duration, release_time = raw["duration"], raw.get("releaseTime")
-            if (
-                raw.get("stopType") not in (None, "", "STANDARD")
-                or raw.get("stopPriceLinkBasis") not in (None, "", "MANUAL")
-                or raw.get("stopPriceLinkType") not in (None, "", "VALUE")
-                or any(
-                    decimal_value(raw[key]) != 0
-                    for key in ("stopPriceOffset", "activationPrice")
-                    if raw.get(key) not in (None, "")
-                )
-            ):
-                raise conflict("仅支持固定价格、标准触发的股票 Sell Stop，不能自动更改原触发设置")
-            payload = order_payload(
-                leg["instrument"]["symbol"],
-                int(quantity) if new_qty is None else new_qty,
-                "SELL",
-                "STOP",
-                duration=duration,
-                stop=new_stop,
-            )
-            if release_time is not None:
-                payload["releaseTime"] = release_time
-            # Preserve explicit tax/execution instructions, including FIFO, without GET metadata.
-            for key in ("taxLotMethod", "specialInstruction"):
-                if raw.get(key) not in (None, ""):
-                    payload[key] = raw[key]
+            if pending_order is not None and str(raw.get("orderId")) != order_id:
+                raise conflict("The protective child changed")
+            payload = stop_replacement_payload(raw, "SELL", new_stop, new_qty, duration=duration, release_time=release_time)
             response = await self.runtime.rest.request(
                 "PUT", self.runtime.rest.account_path(f"/orders/{order_id}"), payload=payload
             )
@@ -1225,12 +1219,7 @@ class TradingGateway:
                 raise unknown()
             new_id = location_order_id(response)
             self.runtime.refresh_requested.set()
-            return {
-                "result": "accepted",
-                "old_order_id": order_id,
-                "new_order_id": new_id,
-                "verified": False,
-            }
+            return {"result": "accepted", "old_order_id": order_id, "new_order_id": new_id, "verified": False}
 
     async def cancel_order(self, order_id: str | int) -> dict:
         order_id = order_id_value(order_id)
@@ -1442,7 +1431,7 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
 
     @app.put("/api/v1/orders/{order_id}/stop")
     async def replace_stop(order_id: str, request: ReplaceRequest):
-        return await runtime.trading.replace_stop(order_id, request.new_stop, request.qty)
+        return await runtime.trading.replace_equity_stop(order_id, request.new_stop, request.qty)
 
     @app.delete("/api/v1/orders/{order_id}", status_code=202)
     async def cancel_order(order_id: str):

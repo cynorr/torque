@@ -669,7 +669,7 @@ Backend 始终使用客户端最终提交的价格。
 buy_market(symbol, qty)
 sell_market(symbol, qty)
 buy_breakout(symbol, qty, buy_stop, sell_stop)
-replace_stop(order_id, new_stop, new_qty=None, *, duration=None, release_time=None)
+replace_equity_stop(order_id, new_stop, new_qty=None, *, duration=None, release_time=None, released_child=False, pending_order=None)
 place_stop(symbol, qty, stop, *, duration="GOOD_TILL_CANCEL", release_time=None)
 cancel_order(order_id)
 ```
@@ -698,6 +698,7 @@ SESSION = "NORMAL"
 | Breakout Parent | BUY STOP | DAY |
 | Breakout Child | SELL STOP | GOOD_TILL_CANCEL |
 | Replace Stop | SELL STOP | 默认保留原值；ATR/EMA 固定流程可更新 |
+| Replace Breakout Leg | BUY STOP 或 SELL STOP | 保留原值 |
 | Position Stop | SELL STOP | ATR 为 GOOD_TILL_CANCEL；EMA 为 DAY + releaseTime |
 
 所有订单均为 `NORMAL` Session。
@@ -820,7 +821,7 @@ sell_market 底层仍只检查持仓并发送一次 MARKET SELL。工作台的 S
 
 ### 10.6 显式复合流程
 
-仅工作台已明确选择的 Market/ATR/EMA 卖出策略可以组合固定底层函数。普通 replace_stop 不执行 Cancel + Place；EMA 接入层仅在明确不能替换时才使用撤旧新建。结果未知时停止，不自动重试或回滚。调用方不能传入任意交易步骤。
+工作台以固定函数组合已明确选择的交易操作。EMA 在明确不能替换时撤旧新建，未成交 Buy Stop 的买入价按 [母子单改单](#121-未成交-buy-stop-母子单) 处理。结果未知时停止，不自动重试或回滚。调用方不能传入任意交易步骤。
 
 ---
 
@@ -853,7 +854,7 @@ Child
 
 ## 12. Replace Stop
 
-允许普通 NORMAL、SINGLE、单腿 EQUITY SELL STOP，无子策略，状态为 WORKING、AWAITING_STOP_CONDITION、QUEUED、ACCEPTED、PENDING_ACTIVATION 或 AWAITING_RELEASE_TIME。后两者允许 editable=false 的原生替换申请；其余仍要求 editable=true。AWAITING_PARENT_ORDER、已成交/取消/替换完成或非标准触发条件拒绝。
+允许普通 NORMAL、SINGLE、单腿 EQUITY SELL STOP，无子策略，状态为 WORKING、AWAITING_STOP_CONDITION、QUEUED、ACCEPTED、PENDING_ACTIVATION 或 AWAITING_RELEASE_TIME。已成交买入母单的当前持仓保护子单，以及 PENDING_ACTIVATION 和 AWAITING_RELEASE_TIME，允许直接申请原生替换。其他普通 Stop 按原单的 editable 处理。
 
 1. GET 原订单并校验类型、状态、标准触发和原有效期。
 2. Stop 价格使用指定 Decimal；可选新数量为正整股，未指定则保留原数量。原数量优先读腿部、缺失读顶层，有限正整数才接受，不截断。
@@ -862,6 +863,13 @@ Child
 5. PUT 一次，201 + Location 提取新 ID，触发后台刷新并返回 verified:false。底层函数不自动撤单或重建。
 
 接入层额外刷新持仓/订单，检查新数量不超出可用持仓、目标低于新 Bid；普通修改不增加交易时段门禁。完整接入契约见 [Schwab账户与交易](schwab.md)。
+
+### 12.1 未成交 Buy Stop 母子单
+
+条件为零成交的活动 NORMAL EQUITY BUY STOP `TRIGGER` 母单及其唯一处于 `AWAITING_PARENT_ORDER` 的标准 `SINGLE` SELL STOP 子单。已替换、已撤销等不活跃的历史子单不参与改单。Send 时读取母单，校验原股票、股数、当前价格和风险。
+
+- 只改保护价时，`replace_equity_stop` 按活动子单 ID 原生 PUT。收到 201 后获取新子单 ID 并正常刷新订单。
+- 改买入价时，Schwab PUT 对包含子策略的替换请求返回 HTTP 400。接入层沿用现有撤单、确认和提交函数。DELETE 指向零成交母单，回读确认母单和当前保护子单均已撤销且无买入成交，再以最新 Bid/Ask 核对目标价，POST 一组完整的 `TRIGGER`。只改买入价时保留当前保护价，两腿都改时一次提交两个目标价。正常刷新使用新母单 ID。旧组撤销请求或重挂结果未知时禁止自动重发。业务操作见 [Schwab 交易区](schwab.md#交易区与图上操作)。
 
 ---
 
@@ -1219,6 +1227,7 @@ GET /api/v1/orders/{id}
 ```
 
 返回对象与 Orders 数组中的单项结构一致。
+
 
 ### 17.5 Quotes
 

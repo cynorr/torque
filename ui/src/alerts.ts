@@ -21,7 +21,7 @@ class AlertPrimitive implements ISeriesPrimitive {
     attached(parameter: SeriesAttachedParameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => {}; }
     updateAllViews() { this.layer.updateControls(); }
-    private renderer = horizontalLines(() => this.layer.rows().map(alert => ({ y: this.layer.coordinate(alert), color: alert.state === 'active' ? palette.ink : palette.muted })), true);
+    private renderer = horizontalLines(() => this.layer.rows().map(alert => ({ y: this.layer.coordinate(alert), color: alert.state === 'active' ? palette.ink : palette.muted, dash: 'alert' })));
     private arrowRenderer: IPrimitivePaneRenderer = { draw: target => target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
         for (const alert of this.layer.rows()) {
             const y = this.layer.coordinate(alert);

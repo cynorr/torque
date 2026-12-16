@@ -14,6 +14,7 @@ Additional Info 的唯一需求见 [docs/additional-info.md](../docs/additional-
 - 显式 Refresh 与跨日首次分类共用人工状态清理，不重复准备 Ready 数据；清理后 Focus 接受自动淘汰。普通重分类与用户 Refresh 分开，详细边界见 List 设计。
 - Workbench 基于 Schwab 账户投影分配盘中监控角色，规则见 [Intraday State](../docs/intraday-state.md)。
 - 网页重新授权由 `http_api.py` 接入，`TokenManager` 管理会话和凭证，沿用后台恢复任务。见 [Schwab 后端认证](../docs/schwab-backend.md#44-手动重新授权)。
+- Monitor 改单沿用交易的本机同源门禁。`SchwabService` 校验当前订单。保护 Stop 共用 `replace_equity_stop`，买入母单改价共用撤单确认与完整触发单提交。规则见 [Schwab 交易接口](../docs/schwab.md#实现入口与接口)。
 - `workspace.py` 管三名单归属、顺序、迁移与同步保存；`list_rules.py` 依据保存的条件计算逐股 Tag 和分类，不请求行情；财报日期由Workbench在当前名单的list_snapshot统一补入，纯日期算子位于features/events.py，不写回行情截面。
 - Scan/Monitor 的 Focus Release 共用现有名单移动及重新分类。自动报警暂停与撤回由 AlertEngine 负责，交易网关保持独立。
 - 显式加入 Focus 复用 [统一入选规则](../docs/list-design.md#统一移入-focus)。Alert 创建独立保存，触发资格以 [Alert](../docs/alert.md#创建与有效范围) 为准。
@@ -23,6 +24,6 @@ Additional Info 的唯一需求见 [docs/additional-info.md](../docs/additional-
 - 候选、当日人工 Discover、Focus 和有效 Hidden 计算完整特征。只继承 Focus 和有效 Hidden；机器 Excluded 为当天候选的派生结果，不保存成员身份。Focus 仍每日自动淘汰；已非候选的淘汰成员直接退出。Hidden 七个自然日内跳过分类；到期非候选退出。新进入 section 的成员在队首。
 - 日分类改动使用 `tests/test_list_rules.py` 的现有真实截面/名单及真实 SQLite 做定向验证；不为此连接真实券商或建立 Mock。
 
-- Schwab 账户与交易 的唯一规范为 [docs/schwab.md](../docs/schwab.md)。schwab_backend.py 维护原交易内核；schwab.py 提供原生账户/订单、低频历史并组合明确的固定卖出流程；schwab_history.py 只做带订单号的正股/ETF成交、轮次和FIFO展示派生，失败不阻塞核心持仓；chart_cache.py/Workbench 只从现有图表、Quote 与交易日历提供参考，网关保留固定 Stop 数量/延迟参数和单次写入，不增加写重试。Workbench 组合三个模式、行情与 Schwab 生命周期；认证、内存、恢复及网关协议维护于 [docs/schwab-backend.md](../docs/schwab-backend.md)，定向测试位于 tests/test_schwab_backend.py、tests/test_schwab.py、tests/test_trade_strategies.py、tests/test_schwab_history.py；金融写入只做离线协议验证，实际券商新能力由本人测试。
+- Schwab 账户与交易 的唯一规范为 [docs/schwab.md](../docs/schwab.md)。schwab_backend.py 维护原交易内核；schwab.py 提供原生账户/订单、低频历史并组合明确的固定交易流程；schwab_history.py 只做带订单号的正股/ETF成交、轮次和FIFO展示派生，失败不阻塞核心持仓；chart_cache.py/Workbench 只从现有图表、Quote 与交易日历提供参考，网关保留固定 Stop 数量/延迟参数和单次写入，不增加写重试。Workbench 组合三个模式、行情与 Schwab 生命周期；认证、内存、恢复及网关协议维护于 [docs/schwab-backend.md](../docs/schwab-backend.md)，定向测试位于 tests/test_schwab_backend.py、tests/test_schwab.py、tests/test_trade_strategies.py、tests/test_schwab_history.py；金融写入只做离线协议验证，实际券商新能力由本人测试。
 
 - 全局Scan基础门槛只维护于`config/scan.json`，MDV20共用turnover中位数算子；Tag不含Market基础条件。后端凭证统一使用本机`config/credentials.json`，不进入Git或UI。小型展示阈值就近维护为前端常量；规则和职责见对应唯一文档。

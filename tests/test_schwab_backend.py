@@ -277,7 +277,7 @@ async def test_raise_stop_above_buy_amount_limit_is_allowed(setup):
     runtime, broker, _ = setup
     broker.order_list = [raw_order(quantity=1000)]
     broker.order_list[0]["orderLegCollection"][0]["quantity"] = 1000
-    result = await runtime.trading.replace_stop(123, Decimal("200"))
+    result = await runtime.trading.replace_equity_stop(123, Decimal("200"))
     assert result["result"] == "accepted" and result["verified"] is False
     assert json.loads(broker.writes()[0].content)["stopPrice"] == "200"
     assert len(broker.writes()) == 1
@@ -469,7 +469,7 @@ async def test_replace_refuses_inactive_or_unsupported_targets(setup, change):
     runtime, broker, _ = setup
     broker.order_list = [raw_order(**change)]
     with pytest.raises(backend.BackendError, match="ORDER_CONFLICT"):
-        await runtime.trading.replace_stop(123, Decimal("92"))
+        await runtime.trading.replace_equity_stop(123, Decimal("92"))
     assert not broker.writes()
 
 
@@ -477,7 +477,7 @@ async def test_replace_refuses_inactive_or_unsupported_targets(setup, change):
 async def test_replace_pending_activation_outside_execution_session(setup, editable):
     runtime, broker, _ = setup
     broker.order_list = [raw_order(status="PENDING_ACTIVATION", editable=editable)]
-    result = await runtime.trading.replace_stop(123, Decimal("92"))
+    result = await runtime.trading.replace_equity_stop(123, Decimal("92"))
     assert result["result"] == "accepted"
     assert len(broker.writes()) == 1
     payload = json.loads(broker.writes()[0].content)
@@ -490,7 +490,7 @@ async def test_replace_pending_activation_outside_execution_session(setup, edita
 async def test_replace_returns_without_followup_get_or_cache_mutation(setup):
     runtime, broker, _ = setup
     before = copy.deepcopy(runtime.state.orders)
-    response = await runtime.trading.replace_stop(123, Decimal("92"))
+    response = await runtime.trading.replace_equity_stop(123, Decimal("92"))
     assert response["result"] == "accepted" and response["verified"] is False
     assert [(r.method, r.url.path) for r in broker.requests if "/orders" in r.url.path] == [
         ("GET", "/trader/v1/accounts/hash/orders/123"),
@@ -517,7 +517,7 @@ async def test_write_timeout_never_retried_but_allows_new_manual_submission(setu
         if method == "buy":
             return await runtime.trading.buy_market("NVDA", 1)
         if method == "replace":
-            return await runtime.trading.replace_stop(123, Decimal("92"))
+            return await runtime.trading.replace_equity_stop(123, Decimal("92"))
         return await runtime.trading.cancel_order(123)
 
     with pytest.raises(backend.BackendError, match="ORDER_RESULT_UNKNOWN") as error:
@@ -660,7 +660,7 @@ async def test_concurrent_duplicate_trade_rejected(setup):
 async def test_replace_cancel_share_order_lock(setup):
     runtime, broker, _ = setup
     broker.block_write = asyncio.Event()
-    first = asyncio.create_task(runtime.trading.replace_stop(123, Decimal("92")))
+    first = asyncio.create_task(runtime.trading.replace_equity_stop(123, Decimal("92")))
     await broker.started_write.wait()
     with pytest.raises(backend.BackendError, match="ORDER_CONFLICT"):
         await runtime.trading.cancel_order("00123")
@@ -1046,7 +1046,7 @@ async def test_replacement_quantity_is_json_integer_with_fallback(setup, quantit
         del order["quantity"]
     elif quantity_location == "order":
         del order["orderLegCollection"][0]["quantity"]
-    await runtime.trading.replace_stop(123, Decimal("92"))
+    await runtime.trading.replace_equity_stop(123, Decimal("92"))
     payload = json.loads(broker.writes()[0].content)
     assert "quantity" not in payload
     assert payload["orderLegCollection"][0]["quantity"] == 100
@@ -1448,7 +1448,7 @@ async def test_native_open_profit_and_quote_reference_fields(api):
 async def test_replacement_omits_route_echo_and_broker_execution_venue(setup, destination):
     runtime, broker, _ = setup
     broker.order_list[0].update(requestedDestination=destination, destinationLinkName="SOHO")
-    await runtime.trading.replace_stop(123, Decimal("4.95"))
+    await runtime.trading.replace_equity_stop(123, Decimal("4.95"))
     payload = json.loads(broker.writes()[0].content)
     assert "requestedDestination" not in payload
     assert "destinationLinkName" not in payload
@@ -1470,7 +1470,7 @@ async def test_cmct_response_defaults_produce_only_core_equity_stop_fields(setup
     raw["orderLegCollection"][0].update(quantity=3000.0)
     raw["orderLegCollection"][0]["instrument"].update(symbol="CMCT", cusip="12564W219")
     original = copy.deepcopy(raw)
-    await runtime.trading.replace_stop(123, Decimal("4.95"))
+    await runtime.trading.replace_equity_stop(123, Decimal("4.95"))
     assert len(broker.writes()) == 1
     assert json.loads(broker.writes()[0].content) == {
         "session": "NORMAL",
@@ -1516,7 +1516,7 @@ async def test_replacement_does_not_interpret_dollar_quantity_as_shares(setup):
     runtime, broker, _ = setup
     broker.order_list[0]["orderLegCollection"][0]["quantityType"] = "DOLLARS"
     with pytest.raises(backend.BackendError, match="ORDER_CONFLICT"):
-        await runtime.trading.replace_stop(123, Decimal("4.95"))
+        await runtime.trading.replace_equity_stop(123, Decimal("4.95"))
     assert not broker.writes()
 
 
@@ -1524,5 +1524,5 @@ async def test_replacement_does_not_interpret_dollar_quantity_as_shares(setup):
 async def test_minimal_replacement_keeps_explicit_tax_lot_selection(setup, method):
     runtime, broker, _ = setup
     broker.order_list[0].update(taxLotMethod=method)
-    await runtime.trading.replace_stop(123, Decimal("4.95"))
+    await runtime.trading.replace_equity_stop(123, Decimal("4.95"))
     assert json.loads(broker.writes()[0].content)["taxLotMethod"] == method

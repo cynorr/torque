@@ -9,7 +9,9 @@ export class TradeLines {
     suppressed = false;
     selected = '';
     requestUpdate = () => { };
-    renderer = horizontalLines(() => [...this.lines.values()].map(({ value }) => ({ y: this.coordinate(value), color: value.color })));
+    renderer = horizontalLines(() => [...this.lines.values()].map(({ value }) => ({
+        y: this.coordinate(value), color: value.color, dash: value.draft ? 'trade' : undefined,
+    })));
     view = { zOrder: () => 'bottom', renderer: () => this.renderer };
     constructor(panel, change, select = () => { }) {
         this.panel = panel;
@@ -38,7 +40,7 @@ export class TradeLines {
             this.stop(event);
             const price = priceAtPointer(panel, event), item = this.lines.get(this.drag.key);
             this.drag.moved ||= Math.abs(event.clientY - this.drag.start) >= 3;
-            if (this.drag.moved && price != null && Number.isFinite(price) && price > 0 && item)
+            if (this.drag.moved && price != null && Number.isFinite(price) && price > 0 && item?.value.editable)
                 this.change(item.value, price.toFixed(2));
         }, true);
         host.addEventListener('pointerup', event => {

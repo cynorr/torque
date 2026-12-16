@@ -43,7 +43,7 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 | ui/src/review.ts / review-charts.ts | Review 周分组、tab 状态、事件标记与视口 |
 | ui/src/tag-appearance.ts | 内置轮廓图案、旧 Tag 外观默认值与共用 SVG 渲染 |
 | scripts/build_scan_mock.py | 明确指定目录的合成日 K/截面/测试名单 |
-| ui/src/chart.ts / chart-settings.ts / daily-chart-view.ts / layout.ts | 共用图表与成交额显示、Daily 固定百分比比例与 F 预览及裁切 primitive、交易日联动、等宽图表组与 List 宽度 |
+| ui/src/chart.ts / chart-settings.ts / chart-candles.ts / daily-chart-view.ts / layout.ts | 共用图表与蜡烛渲染、Daily 固定比例与 F 预览及越界绘制、交易日联动、等宽图表组与 List 宽度 |
 | simulator/market.py / server.py | 隔离历史/Quote/时钟，复用正式流程，单一网站入口 |
 | scripts/live_check.py | 明确执行的有界 live 验收；临时bars库、正式访问台账及所属账号context |
 | data_service/additional_info/ / scripts/pull_additional_info.py | 独立Nasdaq公司资料/财报获取、Python清理、业务SQLite/内存缓存和后台调度；先读模块AGENTS.md |
@@ -55,7 +55,7 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 
 Schwab 账户字段、FIFO 历史与持仓 UI 只在 [schwab.md](schwab.md) 维护。`schwab-holdings.ts` 使用原生账户行，提供列配置、展开明细和 Total。表头、主行、明细和 Total 通过 CSS subgrid 共享列轨道。测宽时读取真实 Grid 的内在宽度，并在同一次测量中以另一时段的字段最小宽度补足预留。布局在本次 Monitor 使用期间保留已测得的最大宽度。账户成功时间独立于行情时间，前端格式化后端结果。
 
-图表显示与交互的唯一规范见 [chart-ui.md](chart-ui.md)。三个模式共用同一个 Daily `Panel`。`chart-settings.ts` 集中维护双图默认间距、最新端留白、成交额分区比例和原生价格边距，以及 Daily 固定比例参数。`daily-chart-view.ts` 的 `autoscaleInfoProvider` 按主价格区高度、收盘锚点和固定百分比比例计算线性范围。初始化和退出 F 共用一份固定视图设置。`ResizeObserver` 在分区高度变化时更新价格范围，公开 series primitive 绘制裁切提示。F 复用 Intraday 的原生价格边距并沿用当前横轴。见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
+图表显示与交互的唯一规范见 [chart-ui.md](chart-ui.md)。三个模式共用同一个 Daily `Panel`。`chart-settings.ts` 集中维护蜡烛几何、横轴默认值和 Daily 比例。`chart-candles.ts` 用公开自定义序列绘制双图蜡烛，并为盘中交易日标记提供同一份设备像素几何。`daily-chart-view.ts` 负责固定价格范围和 F。越界部分复用蜡烛渲染器和主价格区坐标，上层绘制到表头 Canvas，下层通过成交额窗格的 bottom primitive 绘制。见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
 
 chart.ts保留用户缩放与历史视口，用十字线对应bar更新OHLC和Vol，刷新不覆盖悬停值；双图联动的价格/成交量值来自鼠标所在 pane 的公开 coordinateToPrice，不取 candle close/volume。有对应时间时用 setCrosshairPosition；没有对应时间时，在相应 candles/volume series 上复用一条公开 createPriceLine 来显示水平线，恢复对应时间、离开、清空或 reset 时移除。量能计算仍只在后端。
 

@@ -26,8 +26,10 @@ function chart(_host, chartOptions) {
         options: () => timeOptions, applyOptions: options => Object.assign(timeOptions, options), subscribeVisibleLogicalRangeChange() {},
     };
     return {
+        addCustomSeries(_view, options) { return this.addSeries('candle', options); },
         addSeries(kind, options) {
             const item = { kind, options: () => options, rows: [], priceLines: [], applyOptions(next) { Object.assign(options, next); }, coordinateToPrice: y => y / 10,
+                seriesType() { return kind === 'candle' ? 'Custom' : kind; },
                 attachPrimitive() {},
                 createPriceLine(options) {
                     const line = { options: { ...options }, applyOptions(next) { Object.assign(this.options, next); } };
@@ -49,7 +51,7 @@ function chart(_host, chartOptions) {
             series.push(item);
             return item;
         },
-        panes: () => panes, priceScale: () => ({ width: () => 55 }), timeScale: () => scale,
+        panes: () => panes, priceScale: () => ({ width: () => 55, applyOptions() {} }), timeScale: () => scale,
         applyOptions() {},
         options: () => ({ crosshair: { mode: 0, vertLine: { visible: true }, horzLine: { visible: true } } }),
         subscribeCrosshairMove(handler) { this.crosshair = handler; }, subscribeClick() {},
@@ -68,7 +70,7 @@ function chart(_host, chartOptions) {
 }
 globalThis.window = { addEventListener() {}, LightweightCharts: {
     createChart: chart, ColorType: { Solid: 0 }, CrosshairMode: { Normal: 0 }, LineStyle: { LargeDashed: 3 },
-    CandlestickSeries: 'candle', LineSeries: 'line', HistogramSeries: 'volume',
+    customSeriesDefaultOptions: {}, LineSeries: 'line', HistogramSeries: 'volume',
 } };
 const { Panel, linkTradingDay } = await import('../public/chart.js');
 
@@ -87,13 +89,13 @@ test('Daily uses one fixed percentage scale across symbols and horizontal zoom',
     const verifyScale = anchor => {
         const { minValue, maxValue } = range();
         const span = maxValue - minValue;
-        closeTo((anchor - minValue) / span, .72);
-        closeTo((panel.chart.panes()[0].getHeight() - 1) * .01 * anchor / span, 7);
+        closeTo((anchor - minValue) / span, .75);
+        closeTo((panel.chart.panes()[0].getHeight() - 1) * .01 * anchor / span, 8);
     };
     verifyScale(closed.close);
 
     const initial = range();
-    panel.chart.timeScale().applyOptions({ barSpacing: .5 });
+    panel.chart.timeScale().applyOptions({ barSpacing: 6 });
     assert.deepEqual(range(), initial);
 
     const higher = { ...closed, open: 200, high: 240, low: 180, close: 220 };
@@ -101,6 +103,21 @@ test('Daily uses one fixed percentage scale across symbols and horizontal zoom',
     panel.render(snapshot([higher]));
     verifyScale(higher.close);
     assert.ok(range().minValue < 0);
+});
+
+test('both panels restore the shared spacing on Reset and a new chart target', () => {
+    for (const daily of [true, false]) {
+        const panel = new Panel(daily ? 'daily-spacing' : 'intraday-spacing', daily);
+        const scale = panel.chart.timeScale();
+        assert.equal(scale.options().barSpacing, 4.5);
+        assert.equal(scale.options().minBarSpacing, 4.5);
+        scale.applyOptions({ barSpacing: 7 });
+        panel.resetLatest();
+        assert.equal(scale.options().barSpacing, 4.5);
+        scale.applyOptions({ barSpacing: 8 });
+        panel.reset('new-target', snapshot([row(first, 100)]));
+        assert.equal(scale.options().barSpacing, 4.5);
+    }
 });
 
 test('Scan price axis follows the latest quote source without changing candles', () => {
@@ -145,7 +162,6 @@ test('Scan price axis follows the latest quote source without changing candles',
 test('Monitor Daily and Intraday use the latest extended quote without replacing candles or volume', () => {
     for (const daily of [true, false]) {
         const panel = new Panel(daily ? 'monitor-daily-session' : 'monitor-intraday-session', daily);
-        assert.equal(panel.chart.timeScale().options().barSpacing, 5);
         panel.render(snapshot([row(first, 100)]));
         const candles = panel.candles.data(), volume = panel.volume.data();
         const quote = { latest: { last_price: 16.5, trade_session: 'Pre' } };

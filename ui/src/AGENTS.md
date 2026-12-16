@@ -8,7 +8,7 @@
 - `layout.ts` 读取 `style.css` 的工作区尺寸，负责图表等宽分配与图表组和 List 之间的唯一分隔条。`main.ts` 负责模式和图表选择来源、页面内按 symbol 记忆的 [Intraday 周期](../../docs/chart-ui.md#mouse-zoom-and-periods)、R 重置可见图、按住 D 的价格区标记和共用名单悬停开关。各名单 Section 和 Holdings 标题共用 `.section-toggle`。Search 和 List 分界线共用 `../public/index.html` 的各一个节点。Search 间距、Chart 与 List 的表头分界以及 Holdings 折叠时的线条显隐由 CSS 维护。见 [List UI](../../docs/ui.md#list-ui)。
 - `additional-info.ts`：独立信息身份校验、分类显示精简、可空格式化及纽约自然日财报文案；原始分类保留在数据契约中，数据和文案见 [Additional Info](../../docs/additional-info.md)，财报配色见 [Chart UI](../../docs/chart-ui.md#headers-and-information)，不改变bar revision或Ready。
 - 前端美元金额、MDV20 和 Dollar Vol 复用 `types.ts`。各模式保留 WebSocket 选择身份校验。`chart-history.ts` 维护预读、入口和版本缓存，`chart-viewport.ts` 按可见时间提交同版本历史页。需求见 [Chart UI](../../docs/chart-ui.md#chart-preloading-and-historical-windows)。
-- `chart.ts` 维护共用图表、十字线、成交额、交易日联动和 Intraday 首根 K 线标记。标记使用公开 pane primitive，以已加载 K 线判定最近交易日，规则见 [Linked trading day](../../docs/chart-ui.md#linked-trading-day)。两张图的横轴默认值和原生价格边距由 `chart-settings.ts` 统一定义。三个模式共用 `daily-chart-view.ts` 的固定百分比比例、F 价格预览和裁切 primitive，见 [Daily setup scale](../../docs/chart-ui.md#daily-setup-scale)。
+- `chart.ts` 维护共用图表、十字线、成交额及交易日联动。双图蜡烛配置集中在 `chart-settings.ts`，绘制与盘中交易日标记共用 `chart-candles.ts` 的像素几何。`daily-chart-view.ts` 统一常规比例、F 和上下越界层。见 [Chart UI](../../docs/chart-ui.md)。
 - 图表调整首先遵守 [Chart 首要开发准则](../../docs/chart-ui.md#implementation-principle)，优先内置参数和公开 API，保持 vendor 源码原样。
 - 名单归属、自动标签、Hidden 期限由后端计算；财报Earnings与形态负面Tag共用分类和Filters，优先级见List设计；自动 Excluded 仅当天候选可见，成员新出现只显示 NEW 标记。Filter、格式化和拖拽显示不能扩大行情订阅，也不能改变底层增长数值或计算口径。
 - Tags 使用纯 SVG 轮廓；图形与外观只维护在 Logo / Icon，行高、列宽与图标数量只维护在 List UI。新增图案保持已有 Icon ID 的含义，列表与编辑 preview 复用 `tag-appearance.ts`。使用单行图标和可访问名称，沿用共用网格与外观保存流程；前端初始化旧 Tag 缺失的外观，下次偏好保存才持久化。外观草稿不切换到纯条件预览，不改后端分类默认逻辑。

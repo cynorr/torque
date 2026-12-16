@@ -1,10 +1,10 @@
 # Chart UI
 
-Updated 2026-12-15. This is the current specification for general chart appearance and interaction. The product UI is English only. See [UI](ui.md), [List widths](ui.md#宽度与视觉), [Alerts](alert.md), [Longbridge data](longbridge-data.md) and [indicator behavior](behavior.md).
+Updated 2026-12-17. This is the current specification for general chart appearance and interaction. The product UI is English only. See [UI](ui.md), [List widths](ui.md#宽度与视觉), [Alerts](alert.md), [Longbridge data](longbridge-data.md) and [indicator behavior](behavior.md).
 
 ## Implementation principle
 
-1. **对 Chart 的调整优先使用 TradingView Lightweight Charts 的 built-in 参数和公开 API。为兼容后续图表库更新，切勿侵入式修改库源码。** 保持 vendor 文件原样，不修改库原型、不调用私有接口、不依赖内部 DOM 结构；库未提供的文字显示使用少量应用层 DOM，通过公开事件和数据更新，不改动库的渲染、坐标或交互实现。
+1. **图表优先使用 TradingView Lightweight Charts 的内置参数和公开 API。** 本地保留原版 vendor 文件。蜡烛设备像素几何使用公开自定义序列，应用层文字通过公开事件和数据更新。
 
 当前蜡烛间距使用内置 [timeScale.barSpacing](https://tradingview.github.io/lightweight-charts/docs/api/interfaces/HorzScaleOptions#barspacing)，主图/成交量比例使用公开 [pane.setStretchFactor](https://tradingview.github.io/lightweight-charts/docs/api/interfaces/IPaneApi#setstretchfactor)。无 grid、右侧空白、参考线、原生缩放和分界拖动均由库的选项/API 控制。右上角 Volume/OHLC 文字属于应用层显示，通过 [subscribeCrosshairMove](https://tradingview.github.io/lightweight-charts/docs/api/interfaces/IChartApi#subscribecrosshairmove) 的 seriesData 和公开 pane 尺寸更新、定位；双图联动使用公开 setCrosshairPosition / clearCrosshairPosition，缺少对应时间时使用公开 createPriceLine 显示独立水平线，不修改库内部实现。
 
@@ -12,22 +12,27 @@ Updated 2026-12-15. This is the current specification for general chart appearan
 
 - Monitor has Daily and Intraday charts; Scan has Daily only. Use local Lightweight Charts 5.2.0, with a main candlestick pane above a smaller turnover pane. The native pane divider remains draggable.
 - Daily shows the enlarged symbol and Intraday shows the headline price or Schwab quotes. Both charts show OHLC and use the shared card layout. The ET clock is in the [List toolbar](ui.md#宽度与视觉).
-- Scan, Monitor and Review use the same Daily panel. Daily and Intraday share native candlestick rendering. Visible history depends on spacing and panel width.
-- Keep spacing across ticker changes and panel resizing. Short histories stay aligned right with blank space on the left. Daily uses the fixed percentage scale below. Intraday retains its independent native zoom.
+- Scan, Monitor and Review use the same Daily panel. Daily and every Intraday period share one candlestick renderer. Visible history depends on spacing and panel width. Short histories stay aligned right with blank space on the left.
+- Opening a chart, changing its mode, symbol, period or historical date, and using Reset all load the shared default spacing. Panning, resizing, realtime updates and historical window changes preserve the current spacing.
 - Manual defaults are centralized in [ui/src/chart-settings.ts](../ui/src/chart-settings.ts). Change them there, run `npm run build --prefix ui`, then refresh the page. Do not add a settings screen or saved per-symbol defaults.
 
 | Parameter | Current manual value | Effect |
 | --- | --- | --- |
-| `DEFAULT_BAR_SPACING` | 5 CSS px | Shared center-to-center distance for Daily and Intraday. At this spacing, the native renderer draws a 4 CSS px body with a 1 CSS px gap on a 2× display, or a 3 CSS px body with a 2 CSS px gap on a 1× display. The wick is 1 CSS px on both. |
+| `DEFAULT_BAR_SPACING` | 4.5 CSS px | Shared default and minimum center-to-center distance for Daily and all Intraday periods |
+| `CANDLE_GAP` | 1 CSS px | Target clear space between bodies, rounded to device pixels |
+| `CANDLE_WICK_WIDTH` | 1.5 CSS px | Target wick width, rounded to device pixels with ties rounded down |
+| `DAILY_OVERFLOW_OPACITY` | 30% | Opacity of the parts of Daily candles outside the main price pane |
 | `LATEST_BAR_OFFSET` | 1 bar | Right-side space at initialization, when returning to the current window, and on Reset |
 | `NATIVE_PRICE_MARGINS` | 7% top, 5% bottom | Shared price margins for Intraday and the Daily F preview |
 | `DAILY_ANCHOR_BARS` | 5 | Completed Daily closes used for the median anchor |
-| `DAILY_ANCHOR_POSITION` | 0.72 | Anchor position measured upward from the bottom of the main price pane |
-| `DAILY_PERCENT_PX` | 7 CSS px | Fixed vertical distance per percentage point relative to the Daily anchor. |
+| `DAILY_ANCHOR_POSITION` | 75% | Anchor position measured upward from the bottom of the main price pane |
+| `DAILY_PERCENT_PX` | 8 CSS px | Fixed vertical distance per percentage point relative to the Daily anchor |
 | `DAILY_PRICE_SCALE_MIN_WIDTH` | 96px | Shared space for Daily price labels in the normal view and the F preview |
 | `VOLUME_PANE_RATIO` | 0.28 | Share of the chart area for the volume pane in both chart types. The price pane gets the remainder. |
 
 The volume pane divider is adjustable with the native drag handle.
+
+The renderer uses one body width at each spacing and canvas pixel ratio. It reserves the gap from the shortest rounded center distance and aligns the body and wick to the same device-pixel center. At the default spacing, a 1× canvas uses a 3-pixel body, a 1-pixel wick and a 1–2-pixel gap. A 2× canvas uses a 7-pixel body, a 3-pixel wick and a 2-pixel gap. Panning preserves both widths. Explicit horizontal zoom may change the body width, while the wick width depends only on the canvas pixel ratio.
 
 ## Daily setup scale
 
@@ -45,8 +50,8 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 
 ### Horizontal zoom and Reset
 
-- Retain native horizontal zoom and horizontal panning at the fixed Daily price scale. Disable Daily price-axis stretching, vertical panning and native axis double-click resets.
-- Opening or switching modes sets Daily spacing to `DEFAULT_BAR_SPACING`. Manual zoom lasts within the mode. Restoring a position or revealing a trading day on the linked chart moves the time axis without rescaling it.
+- Daily horizontal gestures follow [Mouse, zoom and periods](#mouse-zoom-and-periods). The regular Daily view locks its vertical scale and uses the explicit Reset controls.
+- Restoring a position or revealing a trading day on the linked chart moves the time axis at its current spacing.
 - Both `↦` buttons return to the newest available bar at the shared default spacing and `LATEST_BAR_OFFSET`. Daily ends the F preview and restores its fixed anchor and scale. Historical Scan stays on the selected date. Intraday restores native price autoscale. Reset uses the available chart data.
 
 ### Hold F to fit visible prices
@@ -54,10 +59,10 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 - Hold unmodified **F** outside text editing/IME to fit the current visible candles vertically using native price autoscale with `NATIVE_PRICE_MARGINS`. Keep the current candle spacing and horizontal scroll position. Release F to resume the normal Daily anchor and scale.
 - The preview is read-only. Hover and OHLC inspection remain available. Reset, symbol/mode/date changes, window blur or page hiding end the preview. An active pointer drag and repeated keydown events are ignored.
 
-### Edge clipping cues
+### Daily candle overflow
 
-- In the normal Daily view, draw a 2 CSS-pixel neutral `palette.tagNeutral` strip on the top/bottom edge at each clipped candle's X position. Use one candle spacing for its width, so adjacent strips merge without stacking. A fully offscreen candle still keeps its time slot. Hide cues while F is held.
-- Cues indicate offscreen prices only, not validated resistance or supply. Keep official OHLC unchanged and available to hover. Draw with a public series primitive and public time/price coordinates; do not alter candle rendering or vendor internals.
+- In the normal Daily view, draw candles at full opacity inside the price pane. Continue the out-of-pane portions using the same up/down color and the overflow opacity above. Real OHLC stays available on hover, including for candles fully outside the price pane. The F preview draws the fitted price pane only.
+- Above the price pane, extend to the card's top edge across the header divider, behind the OHLC, titles, indicators and controls. Below the price pane, extend to the volume pane's lower edge, behind its histogram, labels and crosshair. Both layers align with the price plot's horizontal area.
 
 ## Colors, margins and reference lines
 
@@ -104,7 +109,7 @@ Purpose: compare the amount traded, rather than the number of shares, while pres
 
 ## Mouse, zoom and periods
 
-- Use native horizontal pan/zoom and pane resizing; Daily couples its vertical scale as specified above, while Intraday retains native price scaling. Realtime updates preserve a historical viewport.
+- Pan with a horizontal wheel gesture or by dragging the plot. Zoom horizontally by dragging the time axis or pinching, within the shared spacing limit above. Vertical wheel movement has no zoom action. The native pane divider controls pane height. Intraday retains native price-axis scaling. Realtime updates preserve a historical viewport.
 - At a closed boundary, keep the elapsed SDK candle visible and append the next SDK candle when available; official history corrects closed values when it arrives. Refresh keeps existing data until replacement is ready. Routine tail replacement/append uses public series updates without clearing candles, rebuilding all history or resetting the viewport. Daily does not wait for a 5m refresh.
 - Intraday defaults to **1h** for each symbol. A manual choice of **5m, 15m, 30m, or 1h** is remembered per symbol in the current page. It survives ticker and mode switches, trading-day changes, and removal from or return to Focus. Reloading the page returns every symbol to 1h. The 1h control uses New York clock hours within Regular, beginning with 09:30–10:00.
 - Both `↦` buttons mean **Reset view & go to latest**, and each button resets its own chart. Unmodified **R** resets every visible chart, regardless of pointer position: Daily only in Scan, both charts in Monitor and Review. Ignore repeats, text editing/IME and modified shortcuts. During F preview, R exits preview and resets; releasing F must not restore the old view. No download or date change. Period changes preserve the selected day when available.

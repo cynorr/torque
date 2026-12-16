@@ -3,6 +3,7 @@ import type { IChartApi, ISeriesApi, IPriceLine, IPanePrimitivePaneView, IPrimit
 import type * as ChartLibrary from 'lightweight-charts';
 import { $, money, compact, dollarVolText, dayKey, type Row, type Point, type ChartData, type Quote } from './types.js';
 import { DEFAULT_BAR_SPACING, LATEST_BAR_OFFSET, NATIVE_PRICE_MARGINS, VOLUME_PANE_RATIO } from './chart-settings.js';
+import { candleCenter, candleWidths, CandleView } from './chart-candles.js';
 import { DailyChartView } from './daily-chart-view.js';
 declare global {
     interface Window {
@@ -14,16 +15,6 @@ const dateFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_Yor
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 function dateOf(t: Time) { return typeof t === 'number' ? new Date(t * 1000) : typeof t === 'string' ? new Date(t) : new Date(Date.UTC(t.year, t.month - 1, t.day, 12)); }
 function candleColor(row: Row) { return row.close >= row.open ? palette.candleUp : palette.candleDown; }
-function candleBodyWidth(spacing: number, pixelRatio: number) {
-    // Lightweight Charts' documented candlestick width, converted back to CSS pixels.
-    // https://tradingview.github.io/lightweight-charts/docs/plugins/pixel-perfect-rendering/widths/candlestick
-    const wick = Math.floor(pixelRatio);
-    const fill = 1 - .4 * Math.atan(Math.max(0, spacing - 4)) / Math.PI;
-    let pixels = spacing >= 2.5 && spacing <= 4 ? Math.floor(3 * pixelRatio)
-        : Math.max(wick, Math.floor(spacing * fill * pixelRatio));
-    if (pixels > 1 && pixels % 2 !== wick % 2) pixels--;
-    return pixels / pixelRatio;
-}
 function drawDayMarker(context: CanvasRenderingContext2D, x: number, tip: number, halfWidth: number, height: number, color: string) {
     const bottom = tip + height;
     context.strokeStyle = color;
@@ -33,7 +24,7 @@ function drawDayMarker(context: CanvasRenderingContext2D, x: number, tip: number
     context.lineTo(x + halfWidth, bottom);
     context.stroke();
 }
-function syncSeries<T extends 'Candlestick' | 'Histogram' | 'Line'>(series: ISeriesApi<T>, rows: ReturnType<ISeriesApi<T>['data']>) {
+function syncSeries<T extends 'Custom' | 'Histogram' | 'Line'>(series: ISeriesApi<T>, rows: ReturnType<ISeriesApi<T>['data']>) {
     const previous = series.data();
     if (!previous.length && !rows.length) return false;
     // A new window needs setData; replacing a provisional tail uses update.
@@ -41,10 +32,12 @@ function syncSeries<T extends 'Candlestick' | 'Histogram' | 'Line'>(series: ISer
         series.setData([...rows]);
         return true;
     }
+    // The custom series data() returns OHLC without its derived color.
+    const custom = series.seriesType() === 'Custom';
     for (let i = 0; i < rows.length; i++) {
         const old = previous[i] as unknown as Record<string, unknown> | undefined;
         const row = rows[i] as unknown as Record<string, unknown>;
-        if (!old || Object.keys({ ...old, ...row }).some(key => old[key] !== row[key]))
+        if (!old || Object.keys({ ...old, ...row }).some(key => (!custom || key !== 'color') && old[key] !== row[key]))
             series.update(rows[i], i < previous.length - 1);
     }
     return false;
@@ -54,7 +47,7 @@ export type ChartPosition = { lastTime: number; offset: number };
 
 export class Panel {
     chart: IChartApi;
-    candles: ISeriesApi<'Candlestick'>;
+    candles: ISeriesApi<'Custom'>;
     volume: ISeriesApi<'Histogram'>;
     lines: Record<string, ISeriesApi<'Line'>> = {};
     rows: Row[] = [];
@@ -69,7 +62,7 @@ export class Panel {
     dailyView?: DailyChartView;
     private priceDayMarkersVisible = false;
     private redrawDayMarkers?: () => void;
-    private linkedPrice?: { series: ISeriesApi<'Candlestick'> | ISeriesApi<'Histogram'>; line: IPriceLine };
+    private linkedPrice?: { series: ISeriesApi<'Custom'> | ISeriesApi<'Histogram'>; line: IPriceLine };
     private quotePrice?: { line: IPriceLine; price: number };
     private readonly indices = new Map<number, number>();
     private snapshotRevision?: number;
@@ -85,11 +78,14 @@ export class Panel {
             layout: { background: { type: L.ColorType.Solid, color: '#ffffff' }, textColor: '#727b88', fontSize: 12, attributionLogo: false, panes: { separatorColor: palette.paneDivider, separatorHoverColor: '#a8afb8' } },
             grid: { vertLines: { visible: false }, horzLines: { visible: false } },
             rightPriceScale: { borderVisible: false, minimumWidth: 55, scaleMargins: NATIVE_PRICE_MARGINS },
-            timeScale: { borderColor: '#171b20', timeVisible: !daily, secondsVisible: false, rightOffset: LATEST_BAR_OFFSET, rightBarStaysOnScroll: true, barSpacing: DEFAULT_BAR_SPACING, fixLeftEdge: false, lockVisibleTimeRangeOnResize: false, tickMarkFormatter: (t: Time, type: number) => (daily || type < 3 ? dateFormat : timeFormat).format(dateOf(t)) },
+            timeScale: { borderColor: '#171b20', timeVisible: !daily, secondsVisible: false, rightOffset: LATEST_BAR_OFFSET, rightBarStaysOnScroll: true, barSpacing: DEFAULT_BAR_SPACING, minBarSpacing: DEFAULT_BAR_SPACING, fixLeftEdge: false, lockVisibleTimeRangeOnResize: false, tickMarkFormatter: (t: Time, type: number) => (daily || type < 3 ? dateFormat : timeFormat).format(dateOf(t)) },
+            handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: { price: !daily, time: true },
+                axisDoubleClickReset: { price: !daily, time: !daily } },
             localization: { locale: 'en-US', timeFormatter: (t: Time) => daily ? dayKey(Number(t)) : `${dayKey(Number(t))} ${timeFormat.format(dateOf(t))}` },
             crosshair: { mode: L.CrosshairMode.Normal, vertLine: { width: 1, style: L.LineStyle.LargeDashed, color: '#737d8c', labelBackgroundColor: '#4c5667' }, horzLine: { width: 1, style: L.LineStyle.LargeDashed, color: '#737d8c', labelBackgroundColor: '#4c5667' } },
         });
-        this.candles = this.chart.addSeries(L.CandlestickSeries, { upColor: palette.candleUp, downColor: palette.candleDown, borderVisible: false, wickUpColor: palette.candleUp, wickDownColor: palette.candleDown, priceLineVisible: false,
+        const candleView = new CandleView(L.customSeriesDefaultOptions);
+        this.candles = this.chart.addCustomSeries(candleView, { priceLineVisible: false,
             autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
                 const info = original();
                 if (!info?.priceRange) return info;
@@ -103,7 +99,7 @@ export class Panel {
         this.volume = this.chart.addSeries(L.HistogramSeries, { priceFormat: { type: 'custom', minMove: .01, formatter: dollarVolText }, priceLineVisible: false, lastValueVisible: false }, 1);
         this.chart.panes()[0].setStretchFactor(1 - VOLUME_PANE_RATIO);
         this.chart.panes()[1].setStretchFactor(VOLUME_PANE_RATIO);
-        if (daily) this.dailyView = new DailyChartView(this);
+        if (daily) this.dailyView = new DailyChartView(this, candleView);
         else this.attachDayMarkers();
         let observedPane: HTMLElement | null = null;
         const volumePosition = () => {
@@ -156,7 +152,9 @@ export class Panel {
                 if (!latest) return;
                 const latestDay = dayKey(latest.time);
                 const baseline = turnoverPane ? this.volume.priceToCoordinate(this.volume.options().base) : null;
-                const side = candleBodyWidth(scale.options().barSpacing, context.getTransform().a);
+                const ratio = context.getTransform().a;
+                const { body, wick } = candleWidths(scale.options().barSpacing, ratio);
+                const side = body / ratio;
                 context.lineWidth = Math.min(1, side / 3);
                 context.lineCap = 'round';
                 context.lineJoin = 'round';
@@ -171,7 +169,8 @@ export class Panel {
                     const anchor = turnoverPane ? baseline : this.candles.priceToCoordinate(Math.min(first.low, first.open, first.close));
                     if (anchor == null || anchor < 0 || anchor + gap + height + context.lineWidth > mediaSize.height) continue;
                     const color = day === latestDay ? palette.blue : candleColor(first);
-                    drawDayMarker(context, x, anchor + gap + context.lineWidth / 2, halfWidth, height, color);
+                    drawDayMarker(context, candleCenter(x * ratio, wick) / ratio,
+                        anchor + gap + context.lineWidth / 2, halfWidth, height, color);
                 }
             }) };
             const views: IPanePrimitivePaneView[] = [{ renderer: () => renderer }];
@@ -208,6 +207,7 @@ export class Panel {
         if (this.key === key)
             return;
         this.dailyView?.reset();
+        this.chart.timeScale().applyOptions({ barSpacing: DEFAULT_BAR_SPACING });
         this.key = key;
         this.rows = [];
         this.days.clear();
@@ -243,7 +243,9 @@ export class Panel {
         if (this.markers) this.markers.setMarkers(markers);
         else if (markers.length) this.markers = L.createSeriesMarkers(this.candles, markers, { autoScale: false });
     }
-    candle(row: Row): CandlestickData { return { time: row.time as UTCTimestamp, open: row.open, high: row.high, low: row.low, close: row.close }; }
+    candle(row: Row): CandlestickData {
+        return { time: row.time as UTCTimestamp, open: row.open, high: row.high, low: row.low, close: row.close, color: candleColor(row) };
+    }
     setQuotePrice(quote?: Quote, extendedOnly = false) {
         const latest = quote?.latest;
         const value = extendedOnly && latest?.trade_session === 'Intraday' ? undefined : latest;
@@ -332,7 +334,7 @@ export class Panel {
             scale.scrollToPosition(LATEST_BAR_OFFSET, false);
             this.fitted = true;
         }
-        this.dailyView?.update(this.rows, this.active, this.dailyAnchor);
+        this.dailyView?.update(this.dailyAnchor ?? this.rows);
         $(this.id + '-empty').hidden = !!latest;
         this.showCandleInfo(this.rowAt(this.hoveredTime) ?? latest);
         for (const name of Object.keys(this.lines)) {

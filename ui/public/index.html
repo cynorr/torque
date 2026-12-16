@@ -13,6 +13,7 @@
 <body>
 <main id="workspace" class="workspace" aria-label="Charts and watchlist">
   <article class="chart-panel" id="daily-panel" aria-label="Daily chart">
+    <canvas id="daily-overflow" width="0" height="0" aria-hidden="true"></canvas>
     <div class="chart-header">
       <div class="chart-toolbar"><div class="instrument-title"><strong class="symbol">—</strong><span id="daily-company-name" class="company-name" hidden></span><span id="company-name-warning" class="warning-slot"></span></div><span id="daily-earnings" class="earnings-clock" hidden><span id="daily-earnings-label"></span><span id="daily-earnings-countdown"></span></span><span id="earnings-date-warning" class="warning-slot"></span><button id="daily-latest" class="latest icon-button" aria-label="Daily: reset view and go to latest" title="Reset view &amp; go to latest · Hold F to fit visible prices">↦</button></div>
       <div class="daily-header-details">

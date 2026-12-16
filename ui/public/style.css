@@ -72,6 +72,8 @@ button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px
 .pill { display: inline-flex; align-items: center; border-radius: 999px; background: #edf0f5; padding: 3px 7px; font-size: 10px; line-height: 1; white-space: nowrap; }
 
 /* Chart information. */
+#daily-overflow { position: absolute; top: 0; left: 0; pointer-events: none; }
+#daily-panel > :is(.chart-header, .ohlc) { position: relative; }
 .chart-toolbar { display: flex; align-items: center; gap: 8px; min-height: var(--chart-toolbar-height); padding: var(--chart-toolbar-shift) var(--panel-header-inset) 0; }
 .symbol, .last-price { font-size: var(--font-title); line-height: var(--chart-title-height); font-weight: 700; letter-spacing: -.3px; color: #161b22; }
 .symbol { flex-shrink: 0; }

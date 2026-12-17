@@ -15,7 +15,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 | 范围 | 按键 | 动作 |
 | --- | --- | --- |
 | Scan / Monitor（含 Holdings） / Review | ↑ / ↓ | 按当前名单可见的 Symbol 主行选上一只／下一只，跳过折叠组和订单明细，不循环 |
-| Daily（Scan / Monitor / Review） | 按住 F / 松开 | 纵向适配可见日 K／恢复常规价格比例，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale) |
+| Daily（Scan / Monitor / Review） | 按住 F / 松开 | 纵向适配可见日 K，支持横向平移／在当前位置恢复常规价格比例，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale) |
 | Scan / Monitor / Review | R | Reset view & go to latest，同时重置全部可见图表；输入/IME及修饰键除外，不按指针位置分流 |
 | Scan / Monitor Focus / Review | Page Up / Page Down | 展开前／后一个非空 section 并定位第一只，不循环 |
 | Scan / Monitor | End / Command + G | 查看完整Focus中按当前排列最上方的未读Alert symbol |

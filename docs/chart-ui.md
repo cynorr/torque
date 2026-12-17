@@ -56,8 +56,8 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 
 ### Hold F to fit visible prices
 
-- Hold unmodified **F** outside text editing/IME to fit the current visible candles vertically using native price autoscale with `NATIVE_PRICE_MARGINS`. Keep the current candle spacing and horizontal scroll position. Release F to resume the normal Daily anchor and scale.
-- The preview is read-only. Hover and OHLC inspection remain available. Reset, symbol/mode/date changes, window blur or page hiding end the preview. An active pointer drag and repeated keydown events are ignored.
+- Hold unmodified **F** outside text editing/IME to fit the visible candles vertically using native price autoscale with `NATIVE_PRICE_MARGINS`. Pan with the usual horizontal gestures to browse history and fit each newly visible window. Candle spacing stays fixed. Release F to restore the normal Daily anchor and scale at the current horizontal position.
+- The preview is read-only. Hover and OHLC inspection remain available. Reset, symbol/mode/date changes, window blur or page hiding end the preview. F takes effect when pressed outside an active pointer drag. Repeated keydown events are ignored.
 
 ### Daily candle overflow
 

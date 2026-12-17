@@ -68,14 +68,15 @@ export class Panel {
     constructor(id, daily) {
         this.id = id;
         this.daily = daily;
+        const handleScale = { mouseWheel: false, pinch: true, axisPressedMouseMove: { price: !daily, time: true },
+            axisDoubleClickReset: { price: !daily, time: !daily } };
         this.chart = L.createChart($(id + '-chart'), {
             autoSize: true,
             layout: { background: { type: L.ColorType.Solid, color: '#ffffff' }, textColor: '#727b88', fontSize: 12, attributionLogo: false, panes: { separatorColor: palette.paneDivider, separatorHoverColor: '#a8afb8' } },
             grid: { vertLines: { visible: false }, horzLines: { visible: false } },
             rightPriceScale: { borderVisible: false, minimumWidth: 55, scaleMargins: NATIVE_PRICE_MARGINS },
             timeScale: { borderColor: '#171b20', timeVisible: !daily, secondsVisible: false, rightOffset: LATEST_BAR_OFFSET, rightBarStaysOnScroll: true, barSpacing: DEFAULT_BAR_SPACING, minBarSpacing: DEFAULT_BAR_SPACING, fixLeftEdge: false, lockVisibleTimeRangeOnResize: false, tickMarkFormatter: (t, type) => (daily || type < 3 ? dateFormat : timeFormat).format(dateOf(t)) },
-            handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: { price: !daily, time: true },
-                axisDoubleClickReset: { price: !daily, time: !daily } },
+            handleScale,
             localization: { locale: 'en-US', timeFormatter: (t) => daily ? dayKey(Number(t)) : `${dayKey(Number(t))} ${timeFormat.format(dateOf(t))}` },
             crosshair: { mode: L.CrosshairMode.Normal, vertLine: { width: 1, style: L.LineStyle.LargeDashed, color: '#737d8c', labelBackgroundColor: '#4c5667' }, horzLine: { width: 1, style: L.LineStyle.LargeDashed, color: '#737d8c', labelBackgroundColor: '#4c5667' } },
         });
@@ -97,7 +98,7 @@ export class Panel {
         this.chart.panes()[0].setStretchFactor(1 - VOLUME_PANE_RATIO);
         this.chart.panes()[1].setStretchFactor(VOLUME_PANE_RATIO);
         if (daily)
-            this.dailyView = new DailyChartView(this, candleView);
+            this.dailyView = new DailyChartView(this, candleView, handleScale);
         else
             this.attachDayMarkers();
         let observedPane = null;
@@ -134,6 +135,8 @@ export class Panel {
             }
         });
         this.chart.subscribeClick(param => {
+            if (this.dailyView?.isPreviewing)
+                return;
             const row = param.seriesData.get(this.candles);
             if (row)
                 this.onSelect({ ...row, time: Number(row.time), volume: null });

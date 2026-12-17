@@ -188,7 +188,7 @@ LongbridgeClient显式enable_overnight=True。Quote的regular/pre/post/overnight
 
 当前选择及后续更新走 `/v1/stream`。`select` 携带 symbol、timeframe、request_id、mode、source 和短窗 limit，可附 `run_id` 与已缓存周期的 revisions。服务端核对 `run_id` 后立即唤醒发送。Scan 和 Monitor 约 5 Hz 推送图表预览、约 1 Hz 推送名单。Review 按版本推送，独立读取周期完成时唤醒发送，无更新时每五秒发心跳。名单推送独立于选中 Symbol，图表更新校验模式、来源、请求和连接身份。
 
-名单与图表使用 `history_id` 标识可复用的行情上下文，切模式后的 `run_id` 可独立变化。Monitor 使用 ChartCache 的进程内递增版本，移出 symbol 时释放序列。浏览器预热当前模式名单及其他入口。`chart-viewport.ts` 以可见时间定位换版所需的页，齐备后一次提交同版本窗口。Review 在已有完整指标缓存上保留当前股票正在使用的历史序列，并合并同版本的并发读取。显示规则见 [图表预读与历史窗口](chart-ui.md#chart-preloading-and-historical-windows)。
+名单与图表使用 `history_id` 标识可复用的行情上下文，切模式后的 `run_id` 可独立变化。Monitor 使用 ChartCache 的进程内递增版本，移出 symbol 时释放序列。浏览器预热当前模式名单及其他入口。`chart-viewport.ts` 以可见时间定位换版所需的页，齐备后一次提交同版本窗口。常规视图与 F 预览共用图表的原生横向手势和历史窗口读取。Review 在已有完整指标缓存上保留当前股票正在使用的历史序列，并合并同版本的并发读取。显示规则见 [图表预读与历史窗口](chart-ui.md#chart-preloading-and-historical-windows)。
 
 list_state使用schwab字段传递原生账户快照，trading_enabled表达是否启用券商交易接入，Monitor看图不依赖该开关。GET /v1/schwab读取相同成功快照；schwab_quote推送Bid/Ask，保留symbol/request_id/mode/source身份校验。真实金融请求继续使用/v1/trade/orders/...，由原网关单次执行，未知结果不自动重发。
 

@@ -7,15 +7,17 @@ const FIXED_PRICE_SCALE = {
 export class DailyChartView {
     panel;
     candleView;
+    handleScale;
     anchor;
     previewing = false;
     pointerHeld = false;
     requestUpdate = () => { };
     card;
     header;
-    constructor(panel, candleView) {
+    constructor(panel, candleView, handleScale) {
         this.panel = panel;
         this.candleView = candleView;
+        this.handleScale = handleScale;
         this.card = $(panel.id + '-panel');
         this.header = $(panel.id + '-overflow');
         panel.chart.priceScale('right').applyOptions(FIXED_PRICE_SCALE);
@@ -32,18 +34,9 @@ export class DailyChartView {
         const volumeViews = [{ zOrder: () => 'bottom', renderer: () => this.volumeOverflow }];
         panel.chart.panes()[1].attachPrimitive({ paneViews: () => volumeViews });
         const host = $(panel.id + '-chart');
-        host.addEventListener('pointerdown', () => { if (!this.previewing)
-            this.pointerHeld = true; }, true);
+        host.addEventListener('pointerdown', () => { this.pointerHeld = true; }, true);
         window.addEventListener('pointerup', () => { this.pointerHeld = false; }, true);
         window.addEventListener('pointercancel', () => { this.pointerHeld = false; }, true);
-        for (const type of ['pointerdown', 'mousedown', 'touchstart', 'touchmove', 'wheel', 'click', 'dblclick']) {
-            host.addEventListener(type, event => {
-                if (this.previewing) {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                }
-            }, { capture: true, passive: false });
-        }
         document.addEventListener('keydown', event => {
             if (event.isComposing || event.target.closest('input,textarea,select,[contenteditable]'))
                 return;
@@ -63,6 +56,7 @@ export class DailyChartView {
         document.addEventListener('visibilitychange', () => { if (document.hidden)
             this.restore(); });
     }
+    get isPreviewing() { return this.previewing; }
     attached(parameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => { }; }
     update(closed) {
@@ -95,6 +89,7 @@ export class DailyChartView {
         if (this.previewing || (!this.panel.rows.length && !this.panel.active))
             return;
         this.previewing = true;
+        this.panel.chart.applyOptions({ handleScale: false });
         this.panel.chart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: NATIVE_PRICE_MARGINS });
         this.requestUpdate();
     }
@@ -102,6 +97,7 @@ export class DailyChartView {
         if (!this.previewing)
             return;
         this.previewing = false;
+        this.panel.chart.applyOptions({ handleScale: this.handleScale });
         this.panel.chart.priceScale('right').applyOptions(FIXED_PRICE_SCALE);
         this.requestUpdate();
     }

@@ -4,7 +4,7 @@
 
 - 盘中状态另读 [Intraday State](../../docs/intraday-state.md)，`intraday-state.ts`仅负责格式化、Badge及服务端离散rank比较；In Play复用section，不改真实归属，重排保留节点/选择/焦点/滚动。Focus、Entry 与真实余仓复用同一套盘中字段格式，清仓尾部保持灰色。
 - `list.ts`：名单行、section、选择、拖拽及只读 Tag 图标。 `scan.ts`：Scan 的临时 Tag/Filter、日期与定义编辑。 `board.ts`：分组、列定义、角标及显示格式。 `tags.ts`：Tag 定义保存与草稿比较。 `tag-appearance.ts`：外观默认值、图案与共用 SVG。
-- Review 需求见 [Review](../../docs/review.md)。`list-controls.ts` 维护共用分组导航、键盘选股、翻组、预读目标、Section 与搜索候选。`review.ts` 管名单和 tab 状态，`review-charts.ts` 管事件标记与视口。Review 列头与明细折角显隐见 [List UI](../../docs/ui.md#list-ui)，点击仍走共用明细按钮。Daily 的百分比比例与 F 统一由 `daily-chart-view.ts` 管理。
+- Review 需求见 [Review](../../docs/review.md)。`list-controls.ts` 维护共用分组导航、键盘选股、翻组、预读目标、Section 与搜索候选。`review.ts` 管名单和 tab 状态，`review-charts.ts` 管事件标记与视口。Review 列头与明细折角显隐见 [List UI](../../docs/ui.md#list-ui)，点击仍走共用明细按钮。`daily-chart-view.ts` 管理 Daily 百分比比例与 F 预览。预览横滑复用原生手势和 `chart-viewport.ts`，选日与价格线操作在各入口读取预览状态。
 - `layout.ts` 读取 `style.css` 的工作区尺寸，负责图表等宽分配与图表组和 List 之间的唯一分隔条。`main.ts` 负责模式和图表选择来源、页面内按 symbol 记忆的 [Intraday 周期](../../docs/chart-ui.md#mouse-zoom-and-periods)、R 重置可见图、按住 D 的价格区标记和共用名单悬停开关。各名单 Section 和 Holdings 标题共用 `.section-toggle`。Search 和 List 分界线共用 `../public/index.html` 的各一个节点。Search 间距、Chart 与 List 的表头分界以及 Holdings 折叠时的线条显隐由 CSS 维护。见 [List UI](../../docs/ui.md#list-ui)。
 - `additional-info.ts`：独立信息身份校验、分类显示精简、可空格式化及纽约自然日财报文案；原始分类保留在数据契约中，数据和文案见 [Additional Info](../../docs/additional-info.md)，财报配色见 [Chart UI](../../docs/chart-ui.md#headers-and-information)，不改变bar revision或Ready。
 - 前端美元金额、MDV20 和 Dollar Vol 复用 `types.ts`。各模式保留 WebSocket 选择身份校验。`chart-history.ts` 维护预读、入口和版本缓存，`chart-viewport.ts` 按可见时间提交同版本历史页。需求见 [Chart UI](../../docs/chart-ui.md#chart-preloading-and-historical-windows)。

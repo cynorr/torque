@@ -1,4 +1,4 @@
-import type { AutoscaleInfo, ISeriesPrimitive, IPrimitivePaneRenderer, IPrimitivePaneView, SeriesAttachedParameter } from 'lightweight-charts';
+import type { AutoscaleInfo, HandleScaleOptions, ISeriesPrimitive, IPrimitivePaneRenderer, IPrimitivePaneView, SeriesAttachedParameter } from 'lightweight-charts';
 import type { Panel } from './chart.js';
 import type { CandleView } from './chart-candles.js';
 import { $, type Row } from './types.js';
@@ -18,7 +18,7 @@ export class DailyChartView implements ISeriesPrimitive {
     private readonly card: HTMLElement;
     private readonly header: HTMLCanvasElement;
 
-    constructor(private panel: Panel, private candleView: CandleView) {
+    constructor(private panel: Panel, private candleView: CandleView, private handleScale: HandleScaleOptions) {
         this.card = $(panel.id + '-panel');
         this.header = $(panel.id + '-overflow') as HTMLCanvasElement;
         panel.chart.priceScale('right').applyOptions(FIXED_PRICE_SCALE);
@@ -34,14 +34,9 @@ export class DailyChartView implements ISeriesPrimitive {
         const volumeViews: IPrimitivePaneView[] = [{ zOrder: () => 'bottom', renderer: () => this.volumeOverflow }];
         panel.chart.panes()[1].attachPrimitive({ paneViews: () => volumeViews });
         const host = $(panel.id + '-chart');
-        host.addEventListener('pointerdown', () => { if (!this.previewing) this.pointerHeld = true; }, true);
+        host.addEventListener('pointerdown', () => { this.pointerHeld = true; }, true);
         window.addEventListener('pointerup', () => { this.pointerHeld = false; }, true);
         window.addEventListener('pointercancel', () => { this.pointerHeld = false; }, true);
-        for (const type of ['pointerdown', 'mousedown', 'touchstart', 'touchmove', 'wheel', 'click', 'dblclick']) {
-            host.addEventListener(type, event => {
-                if (this.previewing) { event.preventDefault(); event.stopImmediatePropagation(); }
-            }, { capture: true, passive: false });
-        }
         document.addEventListener('keydown', event => {
             if (event.isComposing || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
             if (this.previewing && ['Backspace', 'Delete'].includes(event.key)) {
@@ -55,6 +50,7 @@ export class DailyChartView implements ISeriesPrimitive {
         window.addEventListener('blur', () => { this.pointerHeld = false; this.restore(); });
         document.addEventListener('visibilitychange', () => { if (document.hidden) this.restore(); });
     }
+    get isPreviewing() { return this.previewing; }
     attached(parameter: SeriesAttachedParameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => {}; }
     update(closed: Row[]) {
@@ -83,12 +79,14 @@ export class DailyChartView implements ISeriesPrimitive {
     private preview() {
         if (this.previewing || (!this.panel.rows.length && !this.panel.active)) return;
         this.previewing = true;
+        this.panel.chart.applyOptions({ handleScale: false });
         this.panel.chart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: NATIVE_PRICE_MARGINS });
         this.requestUpdate();
     }
     restore() {
         if (!this.previewing) return;
         this.previewing = false;
+        this.panel.chart.applyOptions({ handleScale: this.handleScale });
         this.panel.chart.priceScale('right').applyOptions(FIXED_PRICE_SCALE);
         this.requestUpdate();
     }

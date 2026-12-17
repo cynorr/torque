@@ -12,7 +12,7 @@
 - Longbridge 获取、刷新、失败与状态遵循唯一数据要求文档，不新增历史研究功能。Massive 独立按交易日获取原始文件；split API 保留完整分页及两年窗口覆盖。
 - Longbridge 缺失和请求失败用同一回补任务重试，见 Longbridge 数据要求。Massive 按同一成熟日触发 Scan 与 Review，正式启动、新成熟日和手动刷新共用任务，见 [Massive 数据要求](docs/massive-data.md#成熟日与调度)。切模式复用三名单 Quote 订阅和后台服务，GET 与选图仅读取。
 - 独立复盘需求维护在 [docs/review.md](docs/review.md)。Scan 与 Review 共用 Massive Daily 读取和缓存。Review 双图独立就绪，后台下载按页持久化并让位。Review SQLite 保留原始和复权 5m。Trades 复用 Holdings 展开。Review 故障在本模式报告，实时订阅范围独立。
-- 三个模式共用蜡烛几何与横轴默认值、Daily 比例、F 和越界绘制。按模式维护短窗预读、入口缓存与历史视口，实时尾窗继续更新。图表规则见 [Chart UI](docs/chart-ui.md)，名单见 [List UI](docs/ui.md#list-ui) 和 [List 交互](docs/list-interactions.md)。
+- 三个模式共用蜡烛几何与横轴默认值、Daily 比例、[F 预览](docs/chart-ui.md#hold-f-to-fit-visible-prices)和越界绘制。按模式维护短窗预读、入口缓存与历史视口，实时尾窗继续更新。图表规则见 [Chart UI](docs/chart-ui.md)，名单见 [List UI](docs/ui.md#list-ui) 和 [List 交互](docs/list-interactions.md)。
 - 验证优先使用真实数据，可直接使用现有服务，必要时可停止并重启，无需重复确认。真实接口验证明确范围与结束条件；只做本次必要验证。模拟器仍只写临时库、不读凭证、不自动回退真实 API。
 - 不输出凭证。Scan 画线与名单变更独立，按 [Alert](docs/alert.md#创建与有效范围) 处理触发资格与共用期限。不新增 Atomic feature 自动设置、下单、故障注入或回放框架。
 - Schwab 网页重新授权仅接受本机同源请求，复用 CLI 的 OAuth 和 Keychain。入口见 [重新授权](docs/schwab.md#重新授权)，认证规则只在 [后端网关设计](docs/schwab-backend.md#44-手动重新授权) 维护。

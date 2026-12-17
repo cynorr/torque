@@ -65,8 +65,10 @@ export class AlertChart {
         this.remove.setAttribute('aria-label', 'Delete alert');
         this.remove.title = 'Delete alert';
         this.remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>';
-        this.remove.addEventListener('click', () => { if (this.hovered)
-            void this.controller.mutate({ action: 'delete', id: this.hovered }); });
+        this.remove.addEventListener('click', () => {
+            if (this.hovered && !this.panel.dailyView?.isPreviewing)
+                void this.controller.mutate({ action: 'delete', id: this.hovered });
+        });
         capsule.append(this.priceLabel, this.remove);
         this.controls.append(capsule);
         host.append(this.controls);
@@ -95,8 +97,14 @@ export class AlertChart {
     }
     cents(alert) { return this.controller.preview?.id === alert.id ? this.controller.preview.cents : alert.price_cents; }
     coordinate(alert) { return this.panel.candles.priceToCoordinate(this.cents(alert) / 100); }
-    hits(y) { return this.rows().filter(alert => nearPriceLine(this.coordinate(alert), y)); }
+    hits(y) {
+        return this.panel.dailyView?.isPreviewing ? [] : this.rows().filter(alert => nearPriceLine(this.coordinate(alert), y));
+    }
     updateControls() {
+        if (this.panel.dailyView?.isPreviewing) {
+            this.controls.hidden = true;
+            return;
+        }
         const alert = this.rows().find(alert => alert.id === (this.drag?.alert.id ?? this.hovered));
         const pane = this.panel.chart.panes()[0].getHTMLElement();
         const y = alert ? this.coordinate(alert) : null, size = this.panel.chart.paneSize(0);
@@ -120,6 +128,9 @@ export class AlertChart {
     }
     stop(event) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
     down(event) {
+        this.suppressed = false;
+        if (this.panel.dailyView?.isPreviewing)
+            return;
         const symbol = this.controller.symbol(this.panel);
         if (event.button !== 0 || !symbol)
             return;
@@ -144,7 +155,6 @@ export class AlertChart {
         const capsule = this.controls.contains(event.target);
         if (!hits.length && !capsule) {
             this.controller.choose('');
-            this.suppressed = false;
             return;
         }
         const previous = hits.findIndex(alert => alert.id === this.controller.selected);

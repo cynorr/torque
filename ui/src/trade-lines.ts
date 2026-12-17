@@ -20,9 +20,10 @@ export class TradeLines implements ISeriesPrimitive {
         panel.candles.attachPrimitive(this);
         const host = $(panel.id + '-chart');
         host.addEventListener('pointerdown', event => {
+            this.suppressed = false;
             if (event.button !== 0 || (event.metaKey && event.altKey) || (event.target as HTMLElement).closest('.alert-line-controls')) return;
             const point = panePoint(panel, event), hits = point ? this.hits(point.y) : [];
-            if (!hits.length) { this.suppressed = false; return; }
+            if (!hits.length) return;
             const index = hits.findIndex(line => line.key === this.selected), line = hits[(index + 1) % hits.length];
             this.selected = line.key;
             this.select(line);
@@ -51,7 +52,10 @@ export class TradeLines implements ISeriesPrimitive {
     detached() { this.requestUpdate = () => {}; }
     paneViews() { return [this.view]; }
     private coordinate(line: TradeLine) { return this.panel.candles.priceToCoordinate(line.price); }
-    private hits(y: number) { return [...this.lines.values()].map(item => item.value).reverse().filter(line => line.editable && nearPriceLine(this.coordinate(line), y)); }
+    private hits(y: number) {
+        if (this.panel.dailyView?.isPreviewing) return [];
+        return [...this.lines.values()].map(item => item.value).reverse().filter(line => line.editable && nearPriceLine(this.coordinate(line), y));
+    }
     hitTest(_x: number, y: number): PrimitiveHoveredItem | null {
         const line = this.hits(y)[0];
         return line ? { externalId: 'trade-' + line.key, zOrder: 'bottom', cursorStyle: 'ns-resize', distance: Math.abs(y - this.coordinate(line)!) } : null;

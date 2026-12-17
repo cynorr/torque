@@ -86,7 +86,7 @@ Longbridge 调度、重试、恢复与窗口状态统一见 [longbridge-data.md]
 
 官方 Daily、5m、15m、30m 的 closed 数据存 SQLite，SDK open candle 和指标保留在内存。Intraday 的整点 1h 从统一的 30m 序列生成。数据口径、初始化和恢复见 [Longbridge 数据说明](longbridge-data.md)。
 
-Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见 [周期控件](chart-ui.md#mouse-zoom-and-periods)。所有 chart 使用统一、可人工调整的初始 bar spacing。常规可见历史长度随间距与面板宽度变化。Daily 使用近期已完成收盘中位数锚点和跨股票统一的固定线性百分比比例，横向独立缩放。远端历史、报价和价格线不扩大常规视图。Daily 的 Reset 与 F 价格预览只改变显示，历史 Scan 不跳日期，也不触发下载。Intraday 保留原生缩放。Monitor 的 Intraday 表头以当前股票的 Schwab 双边报价优先，缺任一侧时显示图表现价。图表参数和布局见 [Chart UI](chart-ui.md)。
+Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见 [周期控件](chart-ui.md#mouse-zoom-and-periods)。所有 chart 使用统一、可人工调整的初始 bar spacing。常规可见历史长度随间距与面板宽度变化。Daily 使用近期已完成收盘中位数锚点和跨股票统一的固定线性百分比比例，横向独立缩放。远端历史、报价和价格线不扩大常规视图。Daily 的 Reset 和 F 使用已可用的图表数据，历史 Scan 保持选中日期。F 期间横向平移按常规规则读取历史窗口。Intraday 保留原生缩放。Monitor 的 Intraday 表头以当前股票的 Schwab 双边报价优先，缺任一侧时显示图表现价。图表参数和布局见 [Chart UI](chart-ui.md)。
 
 所有图表下方面板显示成交额及后端计算的五交易日成交额比较，tooltip保留原始股数；显示与缺失规则只在 [Turnover comparison](chart-ui.md#turnover-comparison) 维护。Intraday State 的量比、等级、排序和现有报警继续使用原始 volume，本轮不迁移报警。
 

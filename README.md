@@ -60,21 +60,21 @@ Scan 正常时仅显示日期下拉，不重复显示 Ready 日期和完成时�
 
 Longbridge读取`config/credentials.json`的longbridge分组，不输出凭证。默认官方.cn，`--region global`切换接入点。完整行情只请求/订阅当前Focus及Holdings；Scan/Monitor均覆盖完整三名单Quote，其余成员只订阅Quote，切模式复用主账号报价连接；K线查询和SDK candle按账号归属复用独立context。SDK开启Overnight，价格标签统一显示最后收到的最新报价并按来源着色；无新报价保留最后值，不写行情库。历史库不决定订阅范围。
 
-### macOS 登录自启动方案
+### macOS 登录自启动
 
-用当前用户的 LaunchAgent 托管现有 Python 进程。计划在 `~/Library/LaunchAgents` 放置 `local.torque.plist`，以仓库根目录为 `WorkingDirectory`，用绝对路径执行仓库的 `.venv/bin/python -m data_service serve`，日志写入用户的 `Library/Logs`。凭证沿用现有本机配置和钥匙串。
+用一份用户级 LaunchAgent 托管 `torque`。登录 macOS 后启动，使用当前用户的钥匙串、仓库内的 Python 环境和默认端口 8888。进程退出后，`KeepAlive` 让 macOS 自动拉起。 [Apple launchd 指南](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
 
-首次启用时先停止手动启动的 Torque，再粘贴以下命令。路径对应本机的 `/Users/cyno/torque`。
+首次安装前，在原来运行 Torque 的终端按 Ctrl+C，等 8888 释放，再粘贴下方命令。安装以仓库路径 `/Users/cyno/torque` 为准。
 
 ```sh
-mkdir -p ~/Library/LaunchAgents ~/Library/Logs
-cat > ~/Library/LaunchAgents/local.torque.plist <<'PLIST'
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+cat > "$HOME/Library/LaunchAgents/torque.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>local.torque</string>
+    <string>torque</string>
     <key>ProgramArguments</key>
     <array>
         <string>/Users/cyno/torque/.venv/bin/python</string>
@@ -87,18 +87,29 @@ cat > ~/Library/LaunchAgents/local.torque.plist <<'PLIST'
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/Users/cyno/Library/Logs/Torque.log</string>
+    <string>/Users/cyno/Library/Logs/torque.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/cyno/Library/Logs/Torque.log</string>
+    <string>/Users/cyno/Library/Logs/torque.log</string>
 </dict>
 </plist>
 PLIST
-plutil -lint ~/Library/LaunchAgents/local.torque.plist &&
-    launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.torque.plist
+plutil -lint "$HOME/Library/LaunchAgents/torque.plist" &&
+    launchctl enable "gui/$(id -u)/torque" &&
+    launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/torque.plist"
 ```
 
-- `KeepAlive=true` 在登录加载时启动服务，进程退出后以新 PID 拉起。直接执行 `kill -9` 也会拉起，采用 macOS 默认的重启节流。
-- 改完代码后用 `launchctl kill SIGINT "gui/$(id -u)/local.torque"`，让后台正常退出并由 launchd 重启。需要在终端前台调试时，先用 `launchctl bootout "gui/$(id -u)/local.torque"` 卸载当前任务，再运行常规启动命令。停止前台进程后用 `launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.torque.plist` 恢复。
+| 操作 | 命令 |
+| --- | --- |
+| 状态 | `launchctl print "gui/$(id -u)/torque"` |
+| 改完代码重启 | `launchctl kill SIGINT "gui/$(id -u)/torque"` |
+| 临时停止 | `launchctl bootout "gui/$(id -u)/torque"` |
+| 启动 | `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/torque.plist"` |
+| 禁用自启并停止 | `launchctl disable "gui/$(id -u)/torque"`，已加载时再执行临时停止 |
+| 恢复自启 | `launchctl enable "gui/$(id -u)/torque"`，再执行启动 |
+
+日常重启用 `SIGINT`，让 Torque 先清理连接和后台任务，再由 macOS 拉起。进程卡死时可用 `launchctl kill SIGKILL "gui/$(id -u)/torque"` 强制退出，macOS 也会拉起。需要前台调试时先临时停止，前台进程退出后再启动 LaunchAgent。 [launchctl 手册](https://man.freebsd.org/cgi/man.cgi?manpath=macOS+27.0&query=launchctl&sektion=1)
+
+用 `curl -fsS http://127.0.0.1:8888/health` 确认网页服务已就绪。启动失败时查看 `tail -n 50 "$HOME/Library/Logs/torque.log"`。
 
 ## 配置与凭证
 

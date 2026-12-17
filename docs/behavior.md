@@ -8,7 +8,7 @@ Scan 画线与名单操作各自保存。价格线的触发范围、持久化、
 
 Alert 悬停价格胶囊、双图改价及其删除操作见 [Alert 图表交互](alert.md#图表交互)。Alert 与十字线线型、横纵独立的自由十字线和 Vol 显示见 [Chart UI](chart-ui.md)。
 
-三种模式共用蜡烛绘制和横轴手势。Daily 的常规比例、F 纵向预览与越界显示见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
+三种模式共用蜡烛绘制和横轴手势，详见 [Chart UI](chart-ui.md#layout-and-shared-defaults)。Daily 的常规比例、F 纵向预览与越界显示见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
 
 当天自动报警可以盘前暂停或恢复，界面按后端保存的状态显示图标。行为见 [暂停自动报警](alert.md#暂停自动报警)。
 

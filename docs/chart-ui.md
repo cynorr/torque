@@ -14,14 +14,14 @@ Updated 2026-12-17. This is the current specification for general chart appearan
 - Daily shows the enlarged symbol and Intraday shows the headline price or Schwab quotes. Both charts show OHLC and use the shared card layout. The ET clock is in the [List toolbar](ui.md#宽度与视觉).
 - Scan, Monitor and Review use the same Daily panel. Daily and every Intraday period share one candlestick renderer. Visible history depends on spacing and panel width. Short histories stay aligned right with blank space on the left.
 - Opening a chart, changing its mode, symbol, period or historical date, and using Reset all load the shared default spacing. Panning, resizing, realtime updates and historical window changes preserve the current spacing.
-- Manual defaults are centralized in [ui/src/chart-settings.ts](../ui/src/chart-settings.ts). Change them there, run `npm run build --prefix ui`, then refresh the page. Do not add a settings screen or saved per-symbol defaults.
+- Chart geometry and scale defaults are in [ui/src/chart-settings.ts](../ui/src/chart-settings.ts). Wick edge opacity is `WICK_EDGE_OPACITY` in [ui/src/chart-candles.ts](../ui/src/chart-candles.ts). For either file, run `npm run build --prefix ui` and refresh the page after changing a value. These settings apply globally and live in source.
 
 | Parameter | Current manual value | Effect |
 | --- | --- | --- |
 | `DEFAULT_BAR_SPACING` | 4.5 CSS px | Shared default and minimum center-to-center distance for Daily and all Intraday periods |
 | `CANDLE_GAP` | 1 CSS px | Target clear space between bodies, rounded to device pixels |
 | `CANDLE_WICK_WIDTH` | 1.5 CSS px | Target wick width, rounded to device pixels with ties rounded down |
-| `DAILY_OVERFLOW_OPACITY` | 30% | Opacity of the parts of Daily candles outside the main price pane |
+| `DAILY_OVERFLOW_OPACITY` | 30% | Opacity multiplier for the parts of Daily candles outside the main price pane |
 | `LATEST_BAR_OFFSET` | 1 bar | Right-side space at initialization, when returning to the current window, and on Reset |
 | `NATIVE_PRICE_MARGINS` | 7% top, 5% bottom | Shared price margins for Intraday and the Daily F preview |
 | `DAILY_ANCHOR_BARS` | 5 | Completed Daily closes used for the median anchor |
@@ -33,6 +33,8 @@ Updated 2026-12-17. This is the current specification for general chart appearan
 The volume pane divider is adjustable with the native drag handle.
 
 The renderer uses one body width at each spacing and canvas pixel ratio. It reserves the gap from the shortest rounded center distance and aligns the body and wick to the same device-pixel center. At the default spacing, a 1× canvas uses a 3-pixel body, a 1-pixel wick and a 1–2-pixel gap. A 2× canvas uses a 7-pixel body, a 3-pixel wick and a 2-pixel gap. Panning preserves both widths. Explicit horizontal zoom may change the body width, while the wick width depends only on the canvas pixel ratio.
+
+A three-pixel wick uses 35% of the current drawing opacity on each outer column and full drawing opacity on its center column. Other wick widths use uniform opacity. In the Daily overflow area, the same profile is multiplied by the overflow opacity, giving 10.5%, 30%, and 10.5% from left to right.
 
 ## Daily setup scale
 
@@ -61,7 +63,7 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 
 ### Daily candle overflow
 
-- In the normal Daily view, draw candles at full opacity inside the price pane. Continue the out-of-pane portions using the same up/down color and the overflow opacity above. Real OHLC stays available on hover, including for candles fully outside the price pane. The F preview draws the fitted price pane only.
+- In the normal Daily view, draw candles using the shared body and wick opacity inside the price pane. Continue the out-of-pane portions using the same up/down color and multiply their opacity by the overflow opacity above. Real OHLC stays available on hover, including for candles fully outside the price pane. The F preview draws the fitted price pane only.
 - Above the price pane, extend to the card's top edge across the header divider, behind the OHLC, titles, indicators and controls. Below the price pane, extend to the volume pane's lower edge, behind its histogram, labels and crosshair. Both layers align with the price plot's horizontal area.
 
 ## Colors, margins and reference lines

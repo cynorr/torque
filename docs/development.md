@@ -55,7 +55,7 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 
 Schwab 账户字段、FIFO 历史与持仓 UI 只在 [schwab.md](schwab.md) 维护。`schwab-holdings.ts` 使用原生账户行，提供列配置、展开明细和 Total。表头、主行、明细和 Total 通过 CSS subgrid 共享列轨道。测宽时读取真实 Grid 的内在宽度，并在同一次测量中以另一时段的字段最小宽度补足预留。布局在本次 Monitor 使用期间保留已测得的最大宽度。账户成功时间独立于行情时间，前端格式化后端结果。
 
-图表显示与交互的唯一规范见 [chart-ui.md](chart-ui.md)。三个模式共用同一个 Daily `Panel`。`chart-settings.ts` 集中维护蜡烛几何、横轴默认值和 Daily 比例。`chart-candles.ts` 用公开自定义序列绘制双图蜡烛，并为盘中交易日标记提供同一份设备像素几何。`daily-chart-view.ts` 负责固定价格范围和 F。越界部分复用蜡烛渲染器和主价格区坐标，上层绘制到表头 Canvas，下层通过成交额窗格的 bottom primitive 绘制。见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
+图表显示与交互的唯一规范见 [chart-ui.md](chart-ui.md)。三个模式共用同一个 Daily `Panel`。`chart-settings.ts` 集中维护蜡烛几何、横轴默认值和 Daily 比例。`chart-candles.ts` 用公开自定义序列绘制双图蜡烛，维护影线边缘透明度，并为盘中交易日标记提供同一份设备像素几何。`daily-chart-view.ts` 负责固定价格范围和 F。越界部分复用蜡烛渲染器和主价格区坐标，上层绘制到表头 Canvas，下层通过成交额窗格的 bottom primitive 绘制。见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
 
 chart.ts保留用户缩放与历史视口，用十字线对应bar更新OHLC和Vol，刷新不覆盖悬停值；双图联动的价格/成交量值来自鼠标所在 pane 的公开 coordinateToPrice，不取 candle close/volume。有对应时间时用 setCrosshairPosition；没有对应时间时，在相应 candles/volume series 上复用一条公开 createPriceLine 来显示水平线，恢复对应时间、离开、清空或 reset 时移除。量能计算仍只在后端。
 

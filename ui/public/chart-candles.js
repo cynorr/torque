@@ -1,4 +1,5 @@
 import { CANDLE_GAP, CANDLE_WICK_WIDTH } from './chart-settings.js';
+const WICK_EDGE_OPACITY = .35;
 export function candleWidths(spacing, pixelRatio) {
     const gap = Math.max(1, Math.round(CANDLE_GAP * pixelRatio));
     // Nearest device pixel, with a half-pixel tie going to the thinner wick.
@@ -31,6 +32,21 @@ export class CandleView {
         const { bars, visibleRange, barSpacing } = data;
         const { body, wick } = candleWidths(barSpacing, horizontalRatio);
         const bitmapY = (y) => Math.round(y * verticalRatio) + originY;
+        const opacity = context.globalAlpha;
+        const drawWick = (left, top, bottom) => {
+            const height = bottom - top;
+            if (height <= 0)
+                return;
+            if (wick !== 3) {
+                context.fillRect(left, top, wick, height);
+                return;
+            }
+            context.fillRect(left + 1, top, 1, height);
+            context.globalAlpha = opacity * WICK_EDGE_OPACITY;
+            context.fillRect(left, top, 1, height);
+            context.fillRect(left + 2, top, 1, height);
+            context.globalAlpha = opacity;
+        };
         for (let i = visibleRange.from; i < visibleRange.to; i++) {
             const { x, barColor, originalData: { open, close, high, low } } = bars[i];
             const openY = coordinate(open), closeY = coordinate(close), highY = coordinate(high), lowY = coordinate(low);
@@ -45,10 +61,8 @@ export class CandleView {
             context.fillStyle = barColor;
             // Disjoint rectangles keep the wick and body from blending twice at 30% opacity.
             const upperEnd = Math.min(wickBottom, bodyTop), lowerStart = Math.max(wickTop, bodyBottom);
-            if (wickTop < upperEnd)
-                context.fillRect(wickLeft, wickTop, wick, upperEnd - wickTop);
-            if (lowerStart < wickBottom)
-                context.fillRect(wickLeft, lowerStart, wick, wickBottom - lowerStart);
+            drawWick(wickLeft, wickTop, upperEnd);
+            drawWick(wickLeft, lowerStart, wickBottom);
             context.fillRect(center - body / 2, bodyTop, body, bodyBottom - bodyTop);
         }
     }

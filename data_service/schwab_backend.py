@@ -545,7 +545,11 @@ class SchwabStream:
                     }
                 )
             )
-            await asyncio.wait_for(future, timeout=15)
+            try:
+                await asyncio.wait_for(future, timeout=15)
+            except StreamFailure as error:
+                reason = str(error) or type(error).__name__
+                raise StreamFailure(f"{service}/{command}: {reason}") from None
         finally:
             self.pending.pop(request_id, None)
 
@@ -573,10 +577,12 @@ class SchwabStream:
                 for response in message.get("response", []):
                     future = self.pending.get(str(response.get("requestid")))
                     if future is not None and not future.done():
-                        if response.get("content", {}).get("code") == 0:
+                        code = response.get("content", {}).get("code")
+                        if code == 0:
                             future.set_result(None)
                         else:
-                            future.set_exception(StreamFailure())
+                            result = f"code {code}" if isinstance(code, int) else "invalid response code"
+                            future.set_exception(StreamFailure(result))
                 for data in message.get("data", []):
                     await self.runtime.handle_stream_data(data, self.connected_at)
         finally:
@@ -640,15 +646,16 @@ class SchwabStream:
                 ):
                     try:
                         await self.session(socket)
-                    except (ConnectionClosed, StreamFailure, TimeoutError):
-                        pass
+                    except (ConnectionClosed, StreamFailure, TimeoutError) as error:
+                        reason = str(error) if isinstance(error, StreamFailure) else type(error).__name__
+                        LOG.warning("Schwab Streaming session ended: %s", reason)
                     if self.runtime.tokens.status == "auth_required":
                         break
                     await asyncio.sleep(INIT_RETRY_SECONDS)
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                # No frames, credentials or broker payloads are logged.
+            except Exception as error:
+                LOG.warning("Schwab Streaming failed to connect: %s", type(error).__name__)
                 self.runtime.set_stream_status("disconnected")
             await asyncio.sleep(INIT_RETRY_SECONDS)
 
@@ -896,8 +903,8 @@ class Runtime:
             "last_orders_update": self.state.orders_updated_at,
         }
 
-    async def get_quote(self, symbol: str, refresh: bool = False) -> dict:
-        if refresh or symbol not in self.state.quotes:
+    async def get_quote(self, symbol: str, refresh: bool = False, *, reset_stream_quote: bool = False) -> dict:
+        if refresh or reset_stream_quote or symbol not in self.state.quotes:
             raw = await self.rest.quote(symbol)
             values = raw.get("quote", {})
             self.state.quotes[symbol] = {
@@ -909,6 +916,9 @@ class Runtime:
                 "close_price": decimal_text(values.get("closePrice")),
                 "updated_at": utc_now(),
             }
+            if reset_stream_quote:
+                # The next Streaming delta uses the fresh REST quote for its unchanged side.
+                self.state.stream_quotes.pop(symbol, None)
         self.state.subscribed_symbols.add(symbol)
         if self.stream.logged_in:
             try:

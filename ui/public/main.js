@@ -49,6 +49,13 @@ const review = new ReviewList((next, position) => select(next, 'review', '', pos
 }), () => watchlist.render(), applyList, layout.setWatchlistWidth);
 const reviewCharts = new ReviewCharts(dailyWindow, intradayWindow, dayLink, review);
 const trade = new TradeController([daily, intraday], () => modePending || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode);
+const intradayReset = $('intraday-latest');
+function resetIntraday() {
+    intraday.resetLatest();
+    void trade.refreshQuote(true);
+}
+$('daily-latest').addEventListener('click', () => daily.resetLatest());
+intradayReset.addEventListener('click', resetIntraday);
 const schwab = new SchwabHoldings((next, key) => select(next, 'holdings', key), () => appMode === 'monitor' && selectionSource === 'holdings', id => { if (!modePending)
     void trade.cancel(id); }, layout.setHoldingsWidth, toggleAutoPause);
 const scan = new ScanControls(applyList, () => { watchlist.render(); const rows = scan.visible(watchlist.tickers); if (selectionSource === 'watchlist' && !rows.some(row => row.symbol === symbol))
@@ -90,6 +97,8 @@ function applyList(data, preview = false) {
         intraday.showPriceDayMarkers(false);
     $('intraday-panel').hidden = $('chart-gap').hidden = appMode === 'scan';
     $('daily-state').hidden = $('intraday-state').hidden = appMode !== 'monitor';
+    intradayReset.title = appMode === 'monitor' ? 'Reset view & refresh Bid/Ask' : 'Reset view & go to latest';
+    intradayReset.setAttribute('aria-label', 'Intraday: ' + intradayReset.title);
     layout.setMode(appMode);
     if (modeChanged)
         daily.resetLatest(false);
@@ -545,7 +554,7 @@ document.addEventListener('keydown', event => {
         if (!event.repeat) {
             daily.resetLatest();
             if (appMode !== 'scan')
-                intraday.resetLatest();
+                resetIntraday();
         }
         return;
     }

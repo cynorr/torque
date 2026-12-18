@@ -15,7 +15,7 @@
 - 图标不能改变操作语义：Scan/Monitor Focus 共用 Release，名单与图表 Backspace 由焦点分流，名单方向键聚焦整行并复用选中轮廓。名单按钮与快捷键按 List 交互维护；不恢复成员勾选或批量 Move to，不把限定自动下一只扩成全局选择机制。Add to Focus 遵循统一入选规则。后续 Android/iOS 按 Logo / Icon 复用图形与外观契约，按平台实现触摸与可访问说明；Web 的 DOM、hover、CSS 与 px 不是原生实现要求。不提前建设移动端原生工程；Alert 声音由后台播放，前端显示持久未读提醒及实际错误。
 - Monitor 的 Focus 与 Holdings 保留独立 selection source；Scan 日 K 统一使用本地 Massive Daily，最新报价仅作为一个独立价格轴标签。全局 Search 新股进入当日 Discover 置顶，复用 add/Pin，不建立临时预览系统。维持 request_id、mode、source 和 socket 身份检查。
 - Scan Daily及Monitor双图统一使用后端`quote.latest`，颜色直接读取trade_session；无新报价保留最后值。扩展报价独立于volume和candle，Monitor的Regular标签使用图表candle价格。Monitor Intraday 的 Schwab 双边报价与 Price 共用表头位置，由 `trade.ts` 控制显隐。滑轨与数值行共用列宽，布局见 [Chart UI](../../docs/chart-ui.md#trade-ticket)。
-- TS 源码是维护入口；在项目根目录用 `npm run build --prefix ui` 生成对应 public JS，不直接修改生成 JS。保留图表 vendor 文件与许可。
+- TS 源码是维护入口；在项目根目录用 `npm run build --prefix ui` 生成对应 public JS，不直接修改生成 JS。保留图表 vendor 文件与许可。Monitor 的 Intraday Reset 共用 `trade.ts` 的报价读取，入口见 [Chart UI](../../docs/chart-ui.md#mouse-zoom-and-periods)。
 - Torque 的网页标题维护在 `ui/public/index.html`，Safari 网页 App 名称与图标由静态 manifest 提供。品牌文件归到 `ui/public/brand/`，图形规格只在 [Logo / Icon](../../docs/ui.md#品牌与平台实现) 维护。
 - Warning 统一用 `warnings.ts` 与共用胶囊 CSS，个股图标由 `symbol-row.ts` 创建和更新。严重原因直显，细粒度按图标就地展开；使用现有表头空间，Chart 告警不占绘图区高度，Holdings 告警不增加标题行。位置与交互见 [Warning](../../docs/ui.md#warning)。
 - Alert 创建价格取鼠标水平线。每张图使用自己已就绪的 symbol 绘制和编辑，保存成功后原位显示。规则见 [Alert](../../docs/alert.md)。
@@ -24,7 +24,7 @@
 
 - `symbol-row.ts` 维护共用 Grid 表头、Symbol 主行、盘中字段、自然测宽和基础选股导航。行壳统一悬停、选中、价格左端和末位按钮几何，命名列界控制价格区右端。最新提醒复用 `attention.ts`，规则见 [Symbol 模板](../../docs/ui.md#symbol-row-template)。共享色值由 `palette.ts` 提供。实时状态决定价格底色与文字，未读决定边缘波浪。Focus 与 Holdings 复用静音铃铛和 M 操作。
 
-- Schwab账户与交易规范见 [docs/schwab.md](../../docs/schwab.md)。`schwab-data.ts` 维护原生响应、后端 FIFO/Days/Sold 字段、单一主行标记和 Entry/Stop 明细投影，不在前端重算历史归属。`schwab-holdings.ts` 提供动态列、排序、展开树和 Total，使用同一个 Grid 的列轨道和自然宽度。`trade.ts` 管独立策略胶囊、买卖共用的整股档位与比例预设、EMA 周期、原生 Stop 编辑和共用 Send。Market 参考线复用预估总额的报价，真实挂单线独立保留。`trade-lines.ts` 用公开图表 API 绘制双图交易线，`price-lines.ts` 与 Alert 共用坐标、命中和绘制。交易区只在 Monitor 提供。金融写请求保留专用错误语义与单次发送。
+- Schwab账户与交易规范见 [docs/schwab.md](../../docs/schwab.md)。`schwab-data.ts` 维护原生响应、后端 FIFO/Days/Sold 字段、单一主行标记和 Entry/Stop 明细投影，不在前端重算历史归属。`schwab-holdings.ts` 提供动态列、排序、展开树和 Total，使用同一个 Grid 的列轨道和自然宽度。`trade.ts` 管独立策略胶囊、买卖共用的整股档位与比例预设、EMA 周期、原生 Stop 编辑和共用 Send。Market 参考线复用预估总额的报价，真实挂单线独立保留。`trade-lines.ts` 用公开图表 API 绘制双图交易线，`price-lines.ts` 与 Alert 共用坐标、命中和绘制。交易区只在 Monitor 提供。金融写请求保留专用错误语义与单次发送，拒单提示取后端返回的原因及快照里的风控上限。
 
 - Holdings 的 [Re-authorize](../../docs/schwab.md#重新授权) 由 `schwab-holdings.ts` 管理，回调 URL 仅用于本机同源提交，提交即清空输入。
 - `trade.ts` 用当前活动订单和本地草稿驱动双图。母子单共用选择并独立保存变动，Send 只传改变的价格。虚实线仅表示草稿或已确认挂单，见 [Trade 图形](../../docs/ui.md#trade-图形)。提交规则见 [交易区与图上操作](../../docs/schwab.md#交易区与图上操作)。

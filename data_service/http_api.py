@@ -289,7 +289,8 @@ def create_app(service, cors_origin=None):
                 symbol = request.query.get('symbol', '')
                 if symbol not in service.symbols:
                     raise ValueError('Choose a current Focus or account symbol')
-                value = await schwab.runtime.get_quote(symbol_value(symbol.removesuffix('.US')), refresh=True)
+                value = await schwab.runtime.get_quote(symbol_value(symbol.removesuffix('.US')), refresh=True,
+                                                       reset_stream_quote=request.query.get('refresh') == '1')
                 return web.json_response(value)
             operation = request.match_info.get('operation', 'cancel')
             payload = {}

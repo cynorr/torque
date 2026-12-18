@@ -1,5 +1,14 @@
 # 验证记录
 
+## 2026-12-18 · Schwab Streaming 重连与 Intraday Reset
+
+- 本机正式 Monitor 在启用系统 SOCKS 时重试报 ImportError。安装 `python-socks[asyncio]` 并重启后 Streaming 和 REST 均为 connected。以真实 ENOV 核对显式 REST 刷新，随后收到更新的 Streaming Bid/Ask。隔离浏览器核对 Intraday Reset 在最新视图可点击并显示双边报价。
+- TypeScript 构建、35 项图表和交易 UI 用例、6 项 Schwab Streaming 与报价定向用例通过。离线覆盖重连后恢复订阅及 REST 刷新后的单侧增量。实盘下单未参与验证。
+
+## 2026-12-18 · 价差提示和交易拒绝原因
+
+- 本机 TypeScript 构建和 26 项交易 UI 定向用例通过。覆盖价差阈值与 Send 可用状态，以及金额、风险、止损距离、报价边界和持仓拒绝提示。正式服务只读确认已提供新版前端文件及实际风控限额。实盘下单和浏览器交互未覆盖。
+
 ## 2026-12-17 · Torque 登录自启动方案
 
 - 本机确认 8888 由终端启动的 Torque 监听，`torque` 和 `local.torque` 均未注册。从 README 提取安装命令和 plist，shell 语法、`plutil -lint`、仓库路径和 Python 启动入口均通过。登录启动和自动拉起留待安装后验证。

@@ -33,6 +33,23 @@ export function quantityTicks({ maximum, lastSlot: count, quantityAt }, width) {
     return Array.from({ length: count + 1 }, (_, index) => ({ quantity: quantityAt(index), position: index / count * 100,
         label: index === 0 || index === count || (index % stride === 0 && (count - index) / count * width >= spacing) }));
 }
+function riskWarning(reason, limits) {
+    const amount = (value) => value == null ? 'the limit' : `${Number(value).toLocaleString('en-US')} USD`;
+    switch (reason) {
+        case '单笔买入金额超过限制': return `Buy amount exceeds ${amount(limits?.buy_amount)}`;
+        case '估算价差风险超过限制': return `Estimated risk exceeds ${amount(limits?.loss)}`;
+        case '止损比例超过限制': {
+            const ratio = numeric(limits?.stop_ratio);
+            const limit = ratio == null ? 'the limit' : ratio.toLocaleString('en-US', { style: 'percent', maximumFractionDigits: 2 });
+            return `Stop distance exceeds ${limit}`;
+        }
+        case '必须满足 0 < sell_stop < buy_stop': return 'Sell Stop must be below Buy Stop';
+        case 'Buy Stop 必须高于 Ask，Sell Stop 必须低于 Bid': return 'Buy Stop must be above Ask · Sell Stop must be below Bid';
+        case '卖出数量超过当前多头持仓':
+        case 'Sell quantity exceeds holding': return 'Sell quantity exceeds current holdings';
+        default: return reason || 'Trading limit exceeded';
+    }
+}
 export class TradeError extends Error {
     unknown;
     cancelRequested;
@@ -42,21 +59,23 @@ export class TradeError extends Error {
         this.cancelRequested = cancelRequested;
     }
 }
-export async function tradeRequest(path, method = 'GET', payload) {
+export async function tradeRequest(path, method = 'GET', payload, limits) {
     const writing = method !== 'GET', controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 35_000);
     try {
         if (writing && window.navigator.onLine === false)
             throw new TradeError('Not sent · offline');
         const response = await fetch('/v1/trade/' + path, { method, signal: controller.signal,
+            ...(!writing ? { cache: 'no-store' } : {}),
             ...(payload ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {}) });
         const body = await response.json().catch(() => null);
         if (!response.ok) {
             const code = body?.error?.code;
-            const labels = { AUTH_REQUIRED: 'Schwab authorization required', SCHWAB_UNAVAILABLE: 'Schwab unavailable', ORDER_CONFLICT: 'Order conflict', RISK_LIMIT_EXCEEDED: 'Order exceeds risk or price limit', VALIDATION_FAILED: 'Invalid order parameters', SCHWAB_REJECTED: 'Schwab rejected the request', NOT_FOUND: 'Order not found' };
+            const labels = { AUTH_REQUIRED: 'Schwab authorization required', SCHWAB_UNAVAILABLE: 'Schwab unavailable', ORDER_CONFLICT: 'Order conflict', VALIDATION_FAILED: 'Invalid order parameters', SCHWAB_REJECTED: 'Schwab rejected the request', NOT_FOUND: 'Order not found' };
             const unknown = body?.result === 'unknown' || code === 'ORDER_RESULT_UNKNOWN' || (writing && !code && response.status >= 500);
             const details = body?.error?.details;
-            throw new TradeError(unknown ? 'Order result unknown' : labels[code] ?? 'Request failed', unknown, details?.cancel_requested);
+            const message = code === 'RISK_LIMIT_EXCEEDED' ? riskWarning(body.error.message, limits) : labels[code] ?? 'Request failed';
+            throw new TradeError(unknown ? 'Order result unknown' : message, unknown, details?.cancel_requested);
         }
         if (!body || (writing && body.result !== 'accepted'))
             throw new TradeError(writing ? 'Order result unknown' : 'Invalid account response', writing);
@@ -212,17 +231,26 @@ export class TradeController {
         this.buy = this.stop = this.qty = '';
         this.previews.clear();
         this.render();
-        if (!symbol || !enabled)
+        void this.refreshQuote();
+    }
+    async refreshQuote(reset = false) {
+        if (!this.symbol || !this.enabled || this.appMode() !== 'monitor')
             return;
         const request = this.sequence;
-        void tradeRequest('quote?symbol=' + encodeURIComponent(symbol)).then(quote => {
-            if (request !== this.sequence)
-                return;
-            this.updateQuote(quote);
-        }).catch(() => { if (request === this.sequence && !this.quote.updated_at) {
-            this.quoteFailed = true;
-            this.render();
-        } });
+        const query = new URLSearchParams({ symbol: this.symbol });
+        if (reset)
+            query.set('refresh', '1');
+        try {
+            const quote = await tradeRequest('quote?' + query);
+            if (request === this.sequence && this.appMode() === 'monitor')
+                this.updateQuote(quote);
+        }
+        catch {
+            if (request === this.sequence && this.appMode() === 'monitor' && (reset || !this.quote.updated_at)) {
+                this.quoteFailed = true;
+                this.render();
+            }
+        }
     }
     update(state) {
         this.state = state;
@@ -246,7 +274,8 @@ export class TradeController {
         this.render();
     }
     updateQuote(quote) {
-        if (quote.updated_at && (!this.quote.updated_at || Date.parse(quote.updated_at) >= Date.parse(this.quote.updated_at))) {
+        if (quote.updated_at && quote.updated_at !== this.quote.updated_at &&
+            (!this.quote.updated_at || Date.parse(quote.updated_at) >= Date.parse(this.quote.updated_at))) {
             this.quote = quote;
             this.quoteFailed = false;
         }
@@ -308,7 +337,7 @@ export class TradeController {
         }
         this.render();
         try {
-            const result = await tradeRequest(path, method, payload);
+            const result = await tradeRequest(path, method, payload, this.state?.limits);
             this.rememberReplacements(result.replacements ?? []);
             if (!this.unknown) {
                 this.message = 'Accepted';
@@ -508,9 +537,13 @@ export class TradeController {
         $('trade-ask').textContent = ask?.toFixed(2) ?? '—';
         $('trade-bid').textContent = bid?.toFixed(2) ?? '—';
         const spreadPercent = spread != null && bid && bid > 0 ? spread / bid * 100 : null;
-        $('trade-spread-percent').textContent = spreadPercent != null ? spreadPercent.toFixed(2) + '%' : '';
+        const spreadLabel = $('trade-spread-percent'), spreadText = spreadPercent != null ? spreadPercent.toFixed(2) + '%' : '';
+        const wide = spreadPercent != null && spreadPercent > SPREAD_WARNING_PERCENT;
+        spreadLabel.textContent = spreadText;
+        spreadLabel.classList.toggle('spread-wide', wide);
+        spreadLabel.title = wide ? `Bid–ask spread ${spreadText} exceeds ${SPREAD_WARNING_PERCENT}%` : '';
+        spreadLabel.setAttribute('aria-label', spreadLabel.title || 'Bid ask spread');
         $('trade-spread-value').textContent = spread?.toFixed(2) ?? '';
-        $('trade-spread-percent').classList.toggle('spread-wide', spreadPercent != null && spreadPercent > SPREAD_WARNING_PERCENT);
         const stop = numeric(entry ? this.orderPrice(entry.child) : this.stop);
         const distance = (breakout || entry || positionStop) && reference != null && reference > 0 && stop != null ? reference - stop : null;
         const estimatePrice = reference ?? (breakout && ask != null && ask > 0 ? ask : null);

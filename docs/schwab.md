@@ -99,7 +99,7 @@ Sold Today 的显示范围沿用当前订单中完全成交股票 SELL 的最后
 
 ## 行情与报警
 
-Schwab 一条 Streaming 连接，继续订阅 ACCT_ACTIVITY 与 LEVELONE_EQUITIES 的 symbol / bid / ask。启动即覆盖完整 Focus，再追加当前 Schwab 持仓、活动 Entries、当天卖出记录和当前选择；差集使用原 SUBS/ADD，重连恢复，MVP 不另加自动退订。不为订阅 Focus 逐股发 REST Quote；选股时只对选中股票初始化交易报价，提交前仍使用原 REST 校验。
+Schwab 一条 Streaming 连接，继续订阅 ACCT_ACTIVITY 与 LEVELONE_EQUITIES 的 symbol / bid / ask。启动即覆盖完整 Focus，再追加当前 Schwab 持仓、活动 Entries、当天卖出记录和当前选择；差集使用原 SUBS/ADD，重连恢复，MVP 不另加自动退订。不为订阅 Focus 逐股发 REST Quote。选股时初始化该股票的报价。Monitor 的 Intraday Reset 按钮或 R 用 REST 刷新当前股票的 Bid/Ask，后续实时推送继续更新。提交前沿用原 REST 校验。
 
 Longbridge完整范围只在 [longbridge-data.md](longbridge-data.md) 维护。Monitor复用同一份图表、Quote、指标和订阅连接。
 
@@ -121,7 +121,7 @@ Monitor 使用 Daily/Intraday 图表。当前股票的 Schwab Ask 和 Bid 均可
 - 活动挂单线常驻，多单分开显示。未成交的标准 Buy Stop 母单及其 `AWAITING_PARENT_ORDER` 保护 Stop 可分别拖动，股数固定，两张图同步同组草稿。只改保护价时，Send 对当前子单 ID 做一次原生替换。改买入价时，Schwab 的 PUT 拒绝带保护子单的订单。Send 先撤销原组，确认母单零成交且保护子单已取消，再挂一组完整的原生 Buy Stop。该组同时使用所有已改的价格，并保留原股数、保护关系和原有效期。无法确认撤销时停止。重挂失败时显示已请求撤销及后续结果。挂单和手动拖动的价格草稿线型见 [Trade 图形](ui.md#trade-图形)。
 - 母单成交后，已激活的标准 Sell Stop 子单可单独改价、改数量或两者一起改。选中或拖动时使用当前快照，保护子单允许直接编辑，无需查询 `editable`。Send 对子单 ID 提交一次原生 PUT，检查当前订单、可用余仓及新 Schwab Bid，目标价须为正且低于 Bid。普通手动替换沿用有效期和 releaseTime。切换编辑组或策略、按 Esc 清除未提交的草稿。等待替换订单更新期间锁定旧单的重复提交。
 
-报价突出 (Ask − Bid) / Bid × 100%。百分比严格大于 `ui/src/trade.ts` 的 `SPREAD_WARNING_PERCENT` 时使用红色粗体，默认 0.5，单位为百分比数值。预估金额随数量更新，由对应价格乘以股数。Buy Stop 优先用 Buy 价预估总额，Buy 价缺失时仅在总额预览中使用当前 Schwab Ask。Risk 使用实际 Buy 与 Stop 草稿的价差，显示两位百分比和整数金额。各项缺少计算所需的价格时留空。
+价差按 (Ask − Bid) / Bid × 100% 计算。严格超过 `ui/src/trade.ts` 的 `SPREAD_WARNING_PERCENT`（默认 0.5%）时，报价百分比红色加粗，悬停显示实际价差比例和提示阈值。该阈值只影响报价显示。预估金额随数量更新，由对应价格乘以股数。Buy Stop 优先用 Buy 价预估总额，Buy 价缺失时仅在总额预览中使用当前 Schwab Ask。Risk 使用实际 Buy 与 Stop 草稿的价差，显示两位百分比和整数金额。各项缺少计算所需的价格时留空。
 
 ## 卖出策略
 
@@ -151,7 +151,7 @@ releaseTime 的券商实际支持、激活时已低于 Stop 的触发方式、DA
 
 网关保留 Decimal、严格正整股数量、十进制字符串价格、拒绝未知字段的请求模型以及本机 Host/同源 Origin/JSON 校验。每个底层交易函数最多一次券商写请求，schwab.py 组合已明确选择的订单流程，同一时间接受一个工作流。需要后续写入时，最多等待五秒确认上一步的券商订单状态。交易写入由用户明确发起，每腿只尝试一次。
 
-Accepted 独立显示约两秒后消失，不等待 Holdings/订单刷新，也不代表成交。已知离线不发请求，显示 Not sent · offline；写入超时或连接丢失显示 Order result unknown，禁止自动重发。失败原因在交易区用 [Warning](ui.md#warning) 胶囊显示。订单状态未知时，胶囊旁提供只读 Refresh orders 及人工核对后的清除操作。中途撤单后的失败或未知单独显示已请求撤销的订单 ID。
+Accepted 独立显示约两秒后消失，不等待 Holdings/订单刷新，也不代表成交。已知离线不发请求，显示 Not sent · offline；写入超时或连接丢失显示 Order result unknown，禁止自动重发。交易区 [Warning](ui.md#warning) 胶囊按后端返回的具体原因显示金额、估算亏损、止损比例、价格或持仓数量校验失败。金额和比例警告显示后端配置的上限。订单状态未知时，胶囊旁提供只读 Refresh orders 及人工核对后的清除操作。中途撤单后的失败或未知单独显示已请求撤销的订单 ID。
 
 ## 实现入口与接口
 
@@ -165,7 +165,7 @@ Accepted 独立显示约两秒后消失，不等待 Holdings/订单刷新，也�
 | --- | --- |
 | GET /v1/schwab | 只读账户与订单状态 |
 | POST /v1/schwab/auth | `action: start` 打开 Chrome，`action: complete` 接收 `callback` |
-| GET /v1/trade/quote?symbol=… | 当前 Schwab Bid/Ask |
+| GET /v1/trade/quote?symbol=… | 初始化当前 Schwab Bid/Ask。附加 `refresh=1` 时以本次 REST 报价作为实时更新的起点 |
 | GET /v1/trade/orders | 刷新活动及近期订单 |
 | POST /v1/trade/orders/market-buy、market-sell | symbol、qty |
 | POST /v1/trade/orders/breakout-buy | symbol、qty、buy_stop、sell_stop |

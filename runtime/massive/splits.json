@@ -1,8 +1,8 @@
 {
   "status": "OK",
   "start_date": "2024-07-12",
-  "end_date": "2026-12-16",
-  "resultsCount": 3873,
+  "end_date": "2026-12-17",
+  "resultsCount": 3878,
   "results": [
     {
       "id": "E69d6ca86b3758d1626b2a0fd5b12cefe0ac75be322fe36b805b5597178356118",
@@ -7436,7 +7436,7 @@
       "split_to": 1.0,
       "ticker": "MEGL",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 4.0
+      "historical_adjustment_factor": 400.0
     },
     {
       "id": "E09245d21ee9602e4dd66457872b88c9ede1ee44e2db7b17e6a7686c32ef698d4",
@@ -15761,7 +15761,7 @@
       "split_to": 1.0,
       "ticker": "PMAX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 80.0
+      "historical_adjustment_factor": 320.0
     },
     {
       "id": "E78a404e75bc2300f8a0a914c8f8285077be41d20790fc381136e449beada6365",
@@ -18824,7 +18824,7 @@
       "historical_adjustment_factor": 160.0
     },
     {
-      "id": "E4287f60ce435eb25d8c0452cdbc448c5485d65a0b11b13aeb255b46173178eaa",
+      "id": "E1961d40baa5fe68e38dbb1b476fc877e6d24466738448f10316c260a4898b1ed",
       "execution_date": "2025-12-23",
       "split_from": 1.0,
       "split_to": 3.0,
@@ -19130,7 +19130,7 @@
       "historical_adjustment_factor": 6.0
     },
     {
-      "id": "Ed26e8dac7dc7cf22ea7996fd78592034173187e7452c0b49109838f6408815a1",
+      "id": "Ed2efadc793f49a38bff002616b5acf9e8117c8b35c270ab7c545269c6aa26928",
       "execution_date": "2026-01-02",
       "split_from": 30.0,
       "split_to": 1.0,
@@ -23348,7 +23348,7 @@
       "split_to": 1.0,
       "ticker": "PMAX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 10.0
+      "historical_adjustment_factor": 40.0
     },
     {
       "id": "E4ccc5623a76ed5ec8c6bbb8c8328e346713f84755b0ecb9f90fdb5b24e0c837a",
@@ -23358,6 +23358,15 @@
       "ticker": "TNTFF",
       "adjustment_type": "stock_dividend",
       "historical_adjustment_factor": 0.959629
+    },
+    {
+      "id": "P55befb391b2f4bb8e633d639c5f6c679c8895b36a92c356347ae127dc6a72182",
+      "execution_date": "2026-04-20",
+      "split_from": 1000.0,
+      "split_to": 1361.0,
+      "ticker": "ANAB",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.734754
     },
     {
       "id": "Ebe0f687dd91589a47f285af133c3351c366783d22ec5906b9cedeac25484424b",
@@ -32108,15 +32117,6 @@
       "historical_adjustment_factor": 8.0
     },
     {
-      "id": "Ed0f3ee8ef3f9956504cf2b87659f96bf6abfe40500b5fd86563998f7012a4a46",
-      "execution_date": "2026-11-02",
-      "split_from": 10.0,
-      "split_to": 1.0,
-      "ticker": "RITRF",
-      "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 2500.0
-    },
-    {
       "id": "Ec9b051326e8e467a39739edf3190282e58b4cac0e0b8362f2249c74fee119fd9",
       "execution_date": "2026-11-02",
       "split_from": 1.0,
@@ -34860,6 +34860,51 @@
       "ticker": "BFCH",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 4000.0
+    },
+    {
+      "id": "E4c84919eed4e7b2a5fba9c89beb685e27c5dda904e6556ec3bffb6917a9d05af",
+      "execution_date": "2026-12-17",
+      "split_from": 50.0,
+      "split_to": 1.0,
+      "ticker": "DPU",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 50.0
+    },
+    {
+      "id": "E27d645270332bbed51f53580c5add1d948456592076eb54521b7d7bd955f447d",
+      "execution_date": "2026-12-17",
+      "split_from": 100.0,
+      "split_to": 1.0,
+      "ticker": "MEGL",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 100.0
+    },
+    {
+      "id": "E1af50f7ac386a09a093166ec63e0fde79d8d5787ece307e97c3c3e377b87bf99",
+      "execution_date": "2026-12-17",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "MXTLF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "Eefa778130e1542468f5e63e38daeae7b26fdf56f7d84069437ca6635ea3c8a99",
+      "execution_date": "2026-12-17",
+      "split_from": 4.0,
+      "split_to": 1.0,
+      "ticker": "PMAX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 4.0
+    },
+    {
+      "id": "E75524b8060531f9964d087c4bfdaba55cf488253a53532192a3d0a3cb107c4d3",
+      "execution_date": "2026-12-17",
+      "split_from": 12.0,
+      "split_to": 1.0,
+      "ticker": "TWELF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 12.0
     }
   ]
 }

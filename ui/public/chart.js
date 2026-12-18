@@ -146,7 +146,6 @@ export class Panel {
             this.showHover();
             this.onHover();
         });
-        $(id + '-latest').addEventListener('click', () => this.resetLatest());
     }
     attachDayMarkers() {
         const scale = this.chart.timeScale();

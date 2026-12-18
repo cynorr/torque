@@ -61,7 +61,7 @@ chart.ts保留用户缩放与历史视口，用十字线对应bar更新OHLC和Vo
 
 成交额五日比较的唯一需求见 [Turnover comparison](chart-ui.md#turnover-comparison)。`calendar.previous_days` 按 candle 日期返回前五个交易日；`indicators.turnover_context / turnover_comparison` 为同周期建立金额时间槽索引及均值缓存。Monitor 在历史 revision 变化时重建，open 更新仅读取均值并计算比例；Scan Daily 复用同一函数及已有图表缓存。显示行附带 `turnover` 与 `turnover_comparison: {average: number | null, samples: number, percent: number | null}`，不改SQLite结构。chart.ts按同一时间戳选择OHLC/金额/比较结果，使用原生custom formatter显示美元刻度，tooltip保留volume。Intraday State仍直接读取原始volume，既有报警和量能排序契约不变。
 
-`layout.ts` 从 `style.css` 读取图表最小宽度、面板间距和工作区内距，汇总工具栏与名单的最小内容宽度作为 List 默认宽度。分隔条拖动时记录手动比例，图表组按可见数量等宽分配。`main.ts` 的无修饰 R 对所有可见图表调用 `Panel.resetLatest`，各图按钮复用该方法操作本图。Reset 清除 F 预览，只操作视口。Trade 的 Intraday 按钮层级高于票据空白区域。十字指针由实际鼠标 crosshair 事件设置 host class，原生及 primitive 的局部指针优先。
+`layout.ts` 从 `style.css` 读取图表最小宽度、面板间距和工作区内距，汇总工具栏与名单的最小内容宽度作为 List 默认宽度。分隔条拖动时记录手动比例，图表组按可见数量等宽分配。`main.ts` 的无修饰 R 和按钮共用 `Panel.resetLatest` 清除 F 预览并重置对应视口。Monitor 的 Intraday Reset 共用 `trade.ts` 的报价读取入口请求 REST 刷新。十字指针由实际鼠标 crosshair 事件设置 host class，原生及 primitive 的局部指针优先。
 
 chart.ts 的 syncSeries 用公开 data/update API 比较已显示数据：相同时间序列的尾部替换/追加只更新变化项，较早官方修订用 update(row, true)。只有新窗口、时间序列变化或删除点时使用 setData；正常 closed 更新不调用滚动重定位，未知 active volume 只更新 histogram 的 whitespace，不重建 candles/MA。保持 vendor 原样。
 
@@ -230,7 +230,7 @@ ui/src/intraday-state.ts 集中处理 ADR 方向、格式、Badge、缺失与低
 
 网页重新授权由 `schwab-holdings.ts` 调用 `http_api.py` 的同源授权入口。`TokenManager` 管理短时会话并复用 CLI 的校验、兑换与 Keychain，成功后唤醒现有账户恢复任务。认证规则见 [后端网关设计](schwab-backend.md#44-手动重新授权)。
 
-原生账户、历史、交易交互和接口唯一入口为 [schwab.md](schwab.md)，网关设计见 [schwab-backend.md](schwab-backend.md)。schwab.py / SchwabService负责Positions/Orders投影、历史生命周期、订阅及显式卖出流程；schwab_history.py负责股票/ETF成交归一、轮次和FIFO。MarketService提供共用行情，Workbench组合两模式；chart_cache.py按revision提供ATR20与EMA，HTTP/UI不直接调用券商。Schwab网关的认证、风控、单次写入及未知结果契约保持独立。
+原生账户、历史、交易交互和接口唯一入口为 [schwab.md](schwab.md)，网关设计见 [schwab-backend.md](schwab-backend.md)。schwab.py / SchwabService负责Positions/Orders投影、历史生命周期、订阅及显式卖出流程；schwab_history.py负责股票/ETF成交归一、轮次和FIFO。MarketService提供共用行情，Workbench组合两模式；chart_cache.py按revision提供ATR20与EMA，HTTP/UI不直接调用券商。Schwab网关的认证、风控、单次写入及未知结果契约保持独立。`trade.ts` 用网关错误的 `message` 和持仓快照的 `limits` 生成具体风控提示。
 
 Intraday 左侧信息和 Daily 共享 CSS 表头位置，Monitor 用 Grid 让数量轴与数值行在同一列，操作按钮行沿表头分界定位。`trade.ts` 用当前股票的双边报价控制 Price 槽位显隐，`quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，刻度和 input 共用映射，数量预览和 Send 使用实际股数。ResizeObserver 在轨道尺寸变化时重算标签，原生 `:active` 在拖动中冻结档位映射。Buy Stop 的 Ask 替补仅供预估金额使用。Accepted 的短暂反馈由独立前端计时器管理，不订阅账户或订单状态作为关闭条件。写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义见 [Schwab 账户与交易](schwab.md#交易区与图上操作) 与 [Chart UI](chart-ui.md#trade-ticket)。
 

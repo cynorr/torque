@@ -379,6 +379,8 @@ ping_timeout = 20
 
 使用 `websockets` 自带的重连和退避能力，不自行开发网络检测系统。
 
+连接沿用系统代理。macOS 的 SOCKS 代理由 `websockets` 的原生 SOCKS 支持处理，`requirements.txt` 安装 `python-socks[asyncio]`。失败日志记录连接阶段、异常类型或命令的数字响应码。
+
 这些参数及重连方式由 `websockets` 官方文档支持。[websockets](https://websockets.readthedocs.io/en/latest/reference/asyncio/client.html?utm_source=chatgpt.com)
 
 ### 5.5 恢复边界
@@ -633,6 +635,8 @@ GET /api/v1/quotes/NVDA?refresh=true
 成功响应中的 Bid/Ask 优先取当前有效的 Streaming 缓存；未取得 Streaming 报价时使用本次 REST 结果。
 
 请求失败时返回错误，不伪装成刷新成功。
+
+Monitor 的 `GET /v1/trade/quote?symbol=…&refresh=1` 在 REST 成功后清除该 symbol 旧的 Streaming 报价。之后的 Streaming 增量以新 REST Bid/Ask 作为缺失一侧的备用值，并继续通过同源 WebSocket 推送。
 
 ### 7.8 建议价格
 
@@ -1039,7 +1043,7 @@ snake_case
 | 404 | `NOT_FOUND` | 资源不存在 |
 | 409 | `ORDER_CONFLICT` | 当前订单操作冲突 |
 | 422 | `VALIDATION_FAILED` | 参数类型或格式错误 |
-| 422 | `RISK_LIMIT_EXCEEDED` | 超过交易边界 |
+| 422 | `RISK_LIMIT_EXCEEDED` | 超过交易边界，`message` 标识具体校验原因 |
 | 502 | `SCHWAB_REJECTED` | Schwab 明确拒绝 |
 | 503 | `AUTH_REQUIRED` | 需要重新授权 |
 | 503 | `SCHWAB_UNAVAILABLE` | Schwab 服务不可用 |
@@ -1052,7 +1056,7 @@ snake_case
   "result": "error",
   "error": {
     "code": "RISK_LIMIT_EXCEEDED",
-    "message": "单笔交易金额超过限制",
+    "message": "单笔买入金额超过限制",
     "details": null
   }
 }

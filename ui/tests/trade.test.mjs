@@ -404,6 +404,28 @@ test('complete order fields enable Send while the backend keeps financial valida
     assert.equal(orderFieldsComplete('breakout-buy','10000','100','1'),true);
     for (const values of [[null,'1','10','9'],['breakout-buy','1','','9'],['market-buy','0','',''],['market-sell','1.5','','']]) assert.equal(orderFieldsComplete(...values),false);
 });
+test('trade ticket shows the rejection reason and current limit', async () => {
+    const {node, controller, state} = await ticket();
+    controller.update({...state, limits:{buy_amount:'40000',loss:'1750',stop_ratio:'0.12'}});
+    node('breakout-buy').onclick();
+    for (const [reason, warning] of [
+        ['估算价差风险超过限制', 'Estimated risk exceeds 1,750 USD'],
+        ['止损比例超过限制', 'Stop distance exceeds 12%'],
+        ['单笔买入金额超过限制', 'Buy amount exceeds 40,000 USD'],
+        ['Buy Stop 必须高于 Ask，Sell Stop 必须低于 Bid', 'Buy Stop must be above Ask · Sell Stop must be below Bid'],
+        ['必须满足 0 < sell_stop < buy_stop', 'Sell Stop must be below Buy Stop'],
+        ['Stop must be positive and below Bid', 'Stop must be positive and below Bid'],
+        ['卖出数量超过当前多头持仓', 'Sell quantity exceeds current holdings'],
+    ]) {
+        globalThis.fetch = async () => ({
+            ok: false, status: 422, json: async () => ({result:'error',error:{code:'RISK_LIMIT_EXCEEDED',message:reason}}),
+        });
+        node('trade-submit').onclick();
+        await settle();
+        assert.equal(node('trade-message').textContent, warning);
+        assert.equal(node('trade-checked').hidden, true);
+    }
+});
 test('trade lines use one physical pixel and a longer dash than Alert on Retina', () => {
     const strokes=[];
     const ctx={setLineDash(value){this.dash=value;},beginPath(){},moveTo(){},lineTo(){},stroke(){strokes.push([this.lineWidth,this.dash]);}};
@@ -420,6 +442,30 @@ test('spread warning uses the module strict threshold and browse content stays e
     assert.equal(node('trade-spread-percent').textContent,'0.50%');
     assert.equal(node('trade-spread-value').textContent,'0.50');
     assert.equal(node('trade-spread-percent').classList.contains('spread-wide'),false);
+    assert.equal(node('trade-spread-percent').title,'');
     controller.updateQuote({ask:'100.51',bid:'100',updated_at:'2026-10-27T14:00:02Z'});
     assert.equal(node('trade-spread-percent').classList.contains('spread-wide'),true);
+    assert.equal(node('trade-spread-percent').title,'Bid–ask spread 0.51% exceeds 0.5%');
+    node('breakout-buy').onclick();
+    assert.equal(node('trade-submit').disabled,false);
+    assert.equal(node('trade-feedback').hidden,true);
+});
+
+test('explicit quote refresh uses REST for the current symbol and keeps the order draft', async () => {
+    const {node, controller, panels, drag} = await ticket();
+    node('breakout-buy').onclick();
+    drag(panels[0], 102, -4);
+    const submittedPrices = panels[0].axes.map(axis => axis.options.price);
+    const oldQuote = {ask:'100',bid:'99',updated_at:'2026-10-27T14:00:00Z'};
+    const requests = [];
+    globalThis.fetch = async (path, options) => {
+        requests.push([path,options.method]);
+        return {ok:true,json:async()=>({ask:'101',bid:'100',updated_at:'2026-10-27T14:00:01Z'})};
+    };
+    await controller.refreshQuote(true);
+    controller.updateQuote(oldQuote);
+    assert.deepEqual(requests,[['/v1/trade/quote?symbol=XYZ.US&refresh=1','GET']]);
+    assert.equal(node('trade-ask').textContent,'101.00');
+    assert.equal(node('trade-bid').textContent,'100.00');
+    assert.deepEqual(panels[0].axes.map(axis => axis.options.price),submittedPrices);
 });

@@ -401,7 +401,7 @@ button:disabled { cursor: default; opacity: .45; }
     padding-top: calc((var(--chart-toolbar-height) - var(--chart-title-height) + var(--chart-toolbar-shift)) / 2);
 }
 .intraday-price { display: flex; align-items: center; height: var(--chart-title-height); }
-#intraday-latest { grid-area: 1 / -2; margin-top: calc(var(--intraday-reset-center) - var(--icon-button-size) / 2); }
+#intraday-latest { grid-area: 1 / -2; z-index: 1; color: var(--color-ink); margin-top: calc(var(--intraday-reset-center) - var(--icon-button-size) / 2); }
 #intraday-panel .header-bottom { position: absolute; inset: auto var(--panel-header-inset) 0; align-items: flex-end; padding-inline: 0; pointer-events: none; }
 [data-mode="monitor"] #intraday-legend { flex-wrap: wrap; gap: 0 4px; line-height: 12px; }
 [data-mode="monitor"] #intraday-legend span::before { width: 8px; }

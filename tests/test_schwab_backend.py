@@ -880,6 +880,23 @@ async def test_disconnected_stream_falls_back_to_rest_and_missing_high_low(setup
     assert result["suggested_sell_stop"] is None
 
 
+async def test_quote_reset_uses_rest_then_applies_stream_deltas(setup):
+    runtime, broker, _ = setup
+    runtime.state.subscribed_symbols.add("NVDA")
+    runtime.set_stream_status("connected")
+    await runtime.handle_stream_data(
+        {"service": "LEVELONE_EQUITIES", "content": [{"key": "NVDA", "1": "90", "2": "92"}]}, 0
+    )
+    reset = await runtime.get_quote("NVDA", reset_stream_quote=True)
+    assert (reset["bid"], reset["ask"]) == ("99.90", "100.00")
+    await runtime.handle_stream_data(
+        {"service": "LEVELONE_EQUITIES", "content": [{"key": "NVDA", "2": "100.30"}]}, 0
+    )
+    live = await runtime.get_quote("NVDA")
+    assert (live["bid"], live["ask"]) == ("99.90", "100.30")
+    assert len([request for request in broker.requests if request.url.path == "/marketdata/v1/quotes"]) == 1
+
+
 class FakeSocket:
     def __init__(self, reject=None):
         self.frames = asyncio.Queue()

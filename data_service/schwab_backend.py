@@ -697,7 +697,7 @@ def map_account(raw: dict, updated_at: str) -> tuple[dict, list]:
                 "average_price": decimal_text(position.get("averagePrice")),
                 "market_value": decimal_text(position.get("marketValue")),
                 "day_profit_loss": decimal_text(position.get("currentDayProfitLoss")),
-                "open_profit_loss": decimal_text(position.get("longOpenProfitLoss")),
+                "open_profit_loss": decimal_text(position.get("shortOpenProfitLoss" if short_qty > long_qty else "longOpenProfitLoss")),
                 "day_profit_loss_percent": decimal_text(
                     position.get("currentDayProfitLossPercentage")
                 ),
@@ -1067,8 +1067,8 @@ def location_order_id(response: httpx.Response) -> str:
     return match[1]
 
 
-def breakout_payload(buy: dict, sell: dict) -> dict:
-    return {**buy, "orderStrategyType": "TRIGGER", "childOrderStrategies": [sell]}
+def breakout_payload(parent: dict, child: dict) -> dict:
+    return {**parent, "orderStrategyType": "TRIGGER", "childOrderStrategies": [child]}
 
 
 STOP_REPLACE_STATUSES = {"WORKING", "AWAITING_STOP_CONDITION", "QUEUED", "ACCEPTED", "PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"}
@@ -1142,12 +1142,13 @@ class TradingGateway:
             raise BackendError(422, "VALIDATION_FAILED", "Schwab 未返回有效的 Bid/Ask")
         return price
 
-    def validate_breakout_risk(self, qty: int, buy_stop: Decimal, sell_stop: Decimal) -> None:
+    def validate_breakout_risk(self, qty: int, buy_stop: Decimal, sell_stop: Decimal, *, short: bool = False) -> None:
         if sell_stop >= buy_stop:
             raise BackendError(422, "RISK_LIMIT_EXCEEDED", "必须满足 0 < sell_stop < buy_stop")
-        if buy_stop - sell_stop > MAX_STOP_LOSS_RATIO * buy_stop:
+        entry = sell_stop if short else buy_stop
+        if buy_stop - sell_stop > MAX_STOP_LOSS_RATIO * entry:
             raise BackendError(422, "RISK_LIMIT_EXCEEDED", "止损比例超过限制")
-        self.amount(qty, buy_stop)
+        self.amount(qty, entry)
         if qty * (buy_stop - sell_stop) > MAX_LOSS_PER_TRADE_USD:
             raise BackendError(422, "RISK_LIMIT_EXCEEDED", "估算价差风险超过限制")
 
@@ -1165,63 +1166,60 @@ class TradingGateway:
         self.runtime.refresh_requested.set()
         return {"result": "accepted", "order_id": order_id, "verified": False}
 
-    async def buy_market(self, symbol: str, qty: int) -> dict:
-        async with self.operation(("buy_market", symbol, qty)):
+    async def enter_market(self, symbol: str, qty: int, *, short: bool = False) -> dict:
+        async with self.operation(("enter_market", symbol, qty, short)):
             quote = await self.trade_quote(symbol)
-            self.amount(qty, self.require_price(quote, "askPrice"))
-            return await self.submit(order_payload(symbol, qty, "BUY", "MARKET"))
+            self.amount(qty, self.require_price(quote, "bidPrice" if short else "askPrice"))
+            return await self.submit(order_payload(symbol, qty, "SELL_SHORT" if short else "BUY", "MARKET"))
 
-    async def sell_market(self, symbol: str, qty: int) -> dict:
-        async with self.operation(("sell_market", symbol, qty)):
+    async def exit_market(self, symbol: str, qty: int, *, short: bool = False,
+                          expected: Decimal | None = None) -> dict:
+        async with self.operation(("exit_market", symbol, qty, short)):
             await self.runtime.refresh("account")
-            held = sum(
-                (
-                    Decimal(p["quantity"])
-                    for p in self.runtime.state.positions
-                    if p["symbol"] == symbol
-                ),
-                Decimal(0),
-            )
-            if held < qty:
-                raise BackendError(422, "RISK_LIMIT_EXCEEDED", "卖出数量超过当前多头持仓")
-            return await self.submit(order_payload(symbol, qty, "SELL", "MARKET"))
+            held = sum((Decimal(p["quantity"]) for p in self.runtime.state.positions if p["symbol"] == symbol), Decimal(0))
+            if expected is not None and held != expected:
+                raise conflict("Position changed. Check Schwab.")
+            if (-held if short else held) < qty:
+                raise BackendError(422, "RISK_LIMIT_EXCEEDED", "Quantity exceeds current position")
+            return await self.submit(order_payload(symbol, qty, "BUY_TO_COVER" if short else "SELL", "MARKET"))
 
-    async def buy_breakout(
-        self, symbol: str, qty: int, buy_stop: Decimal, sell_stop: Decimal
+    async def enter_breakout(
+        self, symbol: str, qty: int, buy_stop: Decimal, sell_stop: Decimal, *, short: bool = False
     ) -> dict:
-        async with self.operation(("buy_breakout", symbol, qty, buy_stop, sell_stop)):
-            self.validate_breakout_risk(qty, buy_stop, sell_stop)
-            quote = await self.trade_quote(symbol)
-            self.validate_breakout_quote(quote, buy_stop, sell_stop)
-            return await self.submit(breakout_payload(
-                order_payload(symbol, qty, "BUY", "STOP", stop=buy_stop),
-                order_payload(symbol, qty, "SELL", "STOP", "GOOD_TILL_CANCEL", sell_stop),
-            ))
+        async with self.operation(("enter_breakout", symbol, qty, buy_stop, sell_stop, short)):
+            self.validate_breakout_risk(qty, buy_stop, sell_stop, short=short)
+            self.validate_breakout_quote(await self.trade_quote(symbol), buy_stop, sell_stop)
+            parent = order_payload(symbol, qty, "SELL_SHORT" if short else "BUY", "STOP",
+                                   stop=sell_stop if short else buy_stop)
+            child = order_payload(symbol, qty, "BUY_TO_COVER" if short else "SELL", "STOP",
+                                  "GOOD_TILL_CANCEL", buy_stop if short else sell_stop)
+            return await self.submit(breakout_payload(parent, child))
 
     async def place_stop(self, symbol: str, qty: int, stop: Decimal, *,
-                         duration: str = "GOOD_TILL_CANCEL", release_time: str | None = None) -> dict:
+                         short: bool = False, duration: str = "GOOD_TILL_CANCEL", release_time: str | None = None) -> dict:
         async with self.operation(("place_stop", symbol, qty, stop, duration, release_time)):
-            payload = order_payload(symbol, qty, "SELL", "STOP", duration, stop)
+            payload = order_payload(symbol, qty, "BUY_TO_COVER" if short else "SELL", "STOP", duration, stop)
             if release_time is not None:
                 payload["releaseTime"] = release_time
             return await self.submit(payload)
 
     async def replace_equity_stop(self, order_id: str | int, new_stop: Decimal, new_qty: int | None = None, *,
                                   duration: str | None = None, release_time: str | None = None,
-                                  released_child: bool = False, pending_order: dict | None = None) -> dict:
-        """Replace one Stop using the pending leg already read and validated by SchwabService, when supplied."""
+                                  short: bool = False, released_child: bool = False, source_order: dict | None = None) -> dict:
+        """Use the leg already read and validated by SchwabService when supplied."""
         order_id = order_id_value(order_id)
         async with self.operation(("order", order_id)):
-            raw = pending_order if pending_order is not None else await self.runtime.rest.order(order_id)
+            raw = source_order if source_order is not None else await self.runtime.rest.order(order_id)
             strategy, status = raw.get("orderStrategyType"), raw.get("status")
-            pending_child = pending_order is not None and status == "AWAITING_PARENT_ORDER"
+            pending_child = source_order is not None and status == "AWAITING_PARENT_ORDER"
             editable = released_child or raw.get("editable") is True or status in STOP_EDITABLE_EXCEPTIONS
             if (strategy != "SINGLE" or raw.get("childOrderStrategies")
                     or (not pending_child and (status not in STOP_REPLACE_STATUSES or not editable))):
-                raise conflict("只能修改受支持状态的普通股票 Sell Stop")
-            if pending_order is not None and str(raw.get("orderId")) != order_id:
+                raise conflict("只能修改受支持状态的普通股票 Stop")
+            if source_order is not None and str(raw.get("orderId")) != order_id:
                 raise conflict("The protective child changed")
-            payload = stop_replacement_payload(raw, "SELL", new_stop, new_qty, duration=duration, release_time=release_time)
+            payload = stop_replacement_payload(raw, "BUY_TO_COVER" if short else "SELL", new_stop, new_qty,
+                                               duration=duration, release_time=release_time)
             response = await self.runtime.rest.request(
                 "PUT", self.runtime.rest.account_path(f"/orders/{order_id}"), payload=payload
             )
@@ -1413,15 +1411,15 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
 
     @app.post("/api/v1/orders/market-buy", status_code=201)
     async def market_buy(request: MarketRequest):
-        return await runtime.trading.buy_market(request.symbol, request.qty)
+        return await runtime.trading.enter_market(request.symbol, request.qty)
 
     @app.post("/api/v1/orders/market-sell", status_code=201)
     async def market_sell(request: MarketRequest):
-        return await runtime.trading.sell_market(request.symbol, request.qty)
+        return await runtime.trading.exit_market(request.symbol, request.qty)
 
     @app.post("/api/v1/orders/breakout-buy", status_code=201)
     async def breakout_buy(request: BreakoutRequest):
-        return await runtime.trading.buy_breakout(
+        return await runtime.trading.enter_breakout(
             request.symbol, request.qty, request.buy_stop, request.sell_stop
         )
 

@@ -71,11 +71,17 @@ def payloads(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('reserved,expected', [(50, ['POST']), (100, ['DELETE', 'POST'])])
-async def test_market_sell_only_cancels_when_uncovered_shares_are_insufficient(strategy, reserved, expected):
+@pytest.mark.parametrize('reserved,expected', [(50, ['POST']), (100, ['PUT', 'POST'])])
+async def test_reduce_resizes_protection_only_when_needed(strategy, reserved, expected):
     trade, server = strategy
-    server.order_list[0]['quantity'] = reserved
-    result = await trade.action('market-sell', {'symbol': 'NVDA', 'qty': 30})
+    server.order_list[0].update(quantity=reserved, duration='DAY', releaseTime='2026-11-17T20:30:00Z')
+    server.after_replace = confirm_resize(server)
+    result = await trade.action('reduce', {'symbol': 'NVDA', 'qty': 30, 'position': 100})
+    if reserved == 100:
+        body = payloads(server)[0][1]
+        assert body['orderLegCollection'][0]['quantity'] == 70
+        assert body['stopPrice'] == '90.00' and body['releaseTime'] == '2026-11-17T20:30:00Z'
+        assert result['protection_changed']
     writes = payloads(server)
     assert result['result'] == 'accepted'
     assert [method for method, _ in writes] == expected
@@ -150,8 +156,8 @@ async def test_breakout_edit_reuses_child_id_or_cancels_before_recreating(strate
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('count,expected', [(0, ['POST']), (1, ['PUT']), (2, ['DELETE', 'DELETE', 'POST'])])
-async def test_atr_uses_full_holding_and_one_gtc_stop(strategy, count, expected):
+@pytest.mark.parametrize('count,expected', [(0, ['POST']), (1, ['PUT'])])
+async def test_atr_creates_full_or_preserves_single_stop_size(strategy, count, expected):
     trade, server = strategy
     server.order_list = [raw_order(123 + i) for i in range(count)]
     await trade.action('atr-stop', {'symbol': 'NVDA'})
@@ -159,7 +165,7 @@ async def test_atr_uses_full_holding_and_one_gtc_stop(strategy, count, expected)
     assert [m for m, _ in writes] == expected
     order = writes[-1][1]
     assert order['stopPrice'] == '94.50'
-    assert order['orderLegCollection'][0]['quantity'] == 100
+    assert order['orderLegCollection'][0]['quantity'] == (10 if count else 100)
     assert order['duration'] == 'GOOD_TILL_CANCEL' and 'releaseTime' not in order
 
 
@@ -172,13 +178,11 @@ async def test_invalid_stop_stops_before_any_cancellation(strategy):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('reject,expected', [(False, ['PUT']), (True, ['PUT', 'DELETE', 'POST'])])
-async def test_ema_day_release_replaces_stop_with_explicit_rejection_fallback(strategy, reject, expected):
+async def test_ema_day_release_replaces_stop(strategy):
     trade, server = strategy
-    server.reject_replace = reject
     await trade.action('ema-stop', {'symbol': 'NVDA', 'ema': 20})
     writes = payloads(server)
-    assert [m for m, _ in writes] == expected
+    assert [m for m, _ in writes] == ['PUT']
     order = writes[-1][1]
     assert order['stopPrice'] == '95.00' and order['duration'] == 'DAY'
     assert order['session'] == 'NORMAL' and order['releaseTime'] == '2026-11-17T20:30:00Z'
@@ -232,18 +236,18 @@ async def test_ema_after_activation_is_immediate_day_and_after_close_has_no_writ
 @pytest.mark.asyncio
 async def test_failed_market_after_cancel_reports_partial_progress(strategy):
     trade, server = strategy
-    original = trade.runtime.trading.sell_market
-    async def rejected(*args):
+    original = trade.runtime.trading.exit_market
+    async def rejected(*args, **kwargs):
         raise broker.BackendError(502, 'SCHWAB_REJECTED', 'Rejected')
-    trade.runtime.trading.sell_market = rejected
+    trade.runtime.trading.exit_market = rejected
     try:
         with pytest.raises(broker.BackendError) as error:
-            await trade.action('market-sell', {'symbol': 'NVDA', 'qty': 30})
+            await trade.action('market-sell', {'symbol': 'NVDA', 'qty': 100})
         assert error.value.details['cancel_requested'] == ['123']
         assert 'follow-up order not accepted' in error.value.message
         assert [m for m, _ in payloads(server)] == ['DELETE']
     finally:
-        trade.runtime.trading.sell_market = original
+        trade.runtime.trading.exit_market = original
 
 
 @pytest.mark.asyncio
@@ -260,7 +264,7 @@ async def test_market_waits_for_canceled_readback_before_selling(strategy):
                 server.order_list[0]['status'] = 'CANCELED'
         return await original(request)
     trade.runtime.http._transport = httpx.MockTransport(transport)
-    await trade.action('market-sell', {'symbol': 'NVDA', 'qty': 30})
+    await trade.action('market-sell', {'symbol': 'NVDA', 'qty': 100})
     assert len(reads) == 2
     assert [m for m, _ in payloads(server)] == ['DELETE', 'POST']
 
@@ -295,3 +299,166 @@ def test_strategy_request_does_not_accept_max_or_client_full_position_quantity()
     for payload in ({'symbol': 'NVDA', 'ema': 'Max'}, {'symbol': 'NVDA', 'qty': 10}):
         with pytest.raises(ValidationError):
             PositionStopRequest.model_validate(payload)
+
+
+def confirm_resize(server):
+    def confirm(request):
+        body = json.loads(request.content)
+        server.order_list = [raw_order(202, **body, quantity=body['orderLegCollection'][0]['quantity'])]
+        return httpx.Response(201, headers={'Location': '/accounts/hash/orders/202'})
+    return confirm
+
+
+def set_short(server, shares=100):
+    position = server.account['securitiesAccount']['positions'][0]
+    position.update(longQuantity=0, shortQuantity=shares, shortOpenProfitLoss=40)
+    server.order_list = []
+
+
+@pytest.mark.asyncio
+async def test_short_entry_and_bracket_use_bid_and_mirrored_legs(strategy):
+    trade, server = strategy
+    set_short(server, 0)
+    data = {'symbol': 'NVDA', 'qty': 10}
+    await trade.action('market-short', data)
+    await trade.action('breakout-short', dict(data, sell_stop='98', buy_stop='102'))
+    market, entry = [body for _, body in payloads(server)]
+    assert market['orderType'] == 'MARKET' and market['orderLegCollection'][0]['instruction'] == 'SELL_SHORT'
+    assert entry['orderStrategyType'] == 'TRIGGER' and entry['duration'] == 'DAY'
+    assert entry['stopPrice'] == '98' and entry['orderLegCollection'][0]['instruction'] == 'SELL_SHORT'
+    child, = entry['childOrderStrategies']
+    assert child['duration'] == 'GOOD_TILL_CANCEL' and child['stopPrice'] == '102'
+    assert child['orderLegCollection'][0]['instruction'] == 'BUY_TO_COVER'
+    assert child['orderLegCollection'][0]['quantity'] == 10
+    for trigger, stop in [('99.90', '101'), ('98', '100'), ('98', '113')]:
+        with pytest.raises(broker.BackendError, match='RISK_LIMIT_EXCEEDED'):
+            await trade.action('breakout-short', dict(data, sell_stop=trigger, buy_stop=stop))
+    assert len(server.writes()) == 2
+
+
+@pytest.mark.asyncio
+async def test_direction_and_stale_position_guard(strategy):
+    trade, server = strategy
+    data = {'symbol': 'NVDA', 'qty': 10}
+    with pytest.raises(broker.BackendError):
+        await trade.action('market-short', data)
+    set_short(server)
+    with pytest.raises(broker.BackendError):
+        await trade.action('market-buy', data)
+    with pytest.raises(broker.BackendError):
+        await trade.action('reduce', dict(data, position=100))
+    with pytest.raises(broker.BackendError):
+        await trade.action('reduce', dict(data, position=-90))
+    assert trade.held_symbols() == {'NVDA.US'}
+    assert trade.runtime.state.positions[0]['open_profit_loss'] == '40'
+    set_short(server, 0)
+    server.order_list = [raw_order()]
+    server.order_list[0]['orderLegCollection'][0]['instruction'] = 'BUY'
+    with pytest.raises(broker.BackendError):
+        await trade.action('market-short', data)
+    assert not server.writes()
+
+
+@pytest.mark.asyncio
+async def test_short_protection_timing_reduce_and_cover(strategy):
+    trade, server = strategy
+    set_short(server)
+    data = dict(symbol='NVDA', position=-100, qty=100)
+    with pytest.raises(broker.BackendError, match='RISK_LIMIT_EXCEEDED'):
+        await trade.action('position-stop', dict(data, price='100', timing='gtc'))
+    await trade.action('position-stop', dict(data, price='104', timing='close30'))
+    order = payloads(server)[0][1]
+    assert order['orderLegCollection'][0]['instruction'] == 'BUY_TO_COVER'
+    assert order['releaseTime'] == '2026-11-17T20:30:00Z'
+    server.order_list = [raw_order(123, **order, quantity=100)]
+    await trade.action('stop', {'new_stop': '103', 'timing': 'gtc'}, '123')
+    assert 'releaseTime' not in payloads(server)[1][1]
+    server.after_replace = confirm_resize(server)
+    await trade.action('reduce', dict(data, qty=30))
+    assert [method for method, _ in payloads(server)] == ['POST', 'PUT', 'PUT', 'POST']
+    assert all(body['orderLegCollection'][0]['instruction'] == 'BUY_TO_COVER' for _, body in payloads(server))
+    set_short(server, 70)
+    await trade.action('reduce', {'symbol': 'NVDA', 'position': -70, 'qty': 70})
+    assert payloads(server)[-1][1]['orderLegCollection'][0]['instruction'] == 'BUY_TO_COVER'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', ['missing', 'rejected', 'uncertain', 'changed'])
+async def test_resize_must_be_confirmed_before_reduce(strategy, status):
+    trade, server = strategy
+    server.reject_replace = status == 'rejected'
+    server.unknown_replace = status == 'uncertain'
+    if status == 'changed':
+        def change(request):
+            server.account['securitiesAccount']['positions'][0]['longQuantity'] = 99
+            return confirm_resize(server)(request)
+        server.after_replace = change
+    with pytest.raises(broker.BackendError):
+        await trade.action('reduce', {'symbol': 'NVDA', 'qty': 30, 'position': 100})
+    assert [m for m, _ in payloads(server)] == ['PUT']
+
+
+@pytest.mark.asyncio
+async def test_multi_stop_requires_selection_and_no_rejected_replace_fallback(strategy):
+    trade, server = strategy
+    server.order_list = [raw_order(i, quantity=50) for i in (123, 124)]
+    for operation, payload in [('reduce', dict(qty=30, position=100)), ('atr-stop', {})]:
+        with pytest.raises(broker.BackendError):
+            await trade.action(operation, dict(symbol='NVDA', **payload))
+    assert not server.writes()
+    server.order_list.pop()
+    server.reject_replace = True
+    with pytest.raises(broker.BackendError):
+        await trade.action('ema-stop', {'symbol': 'NVDA'})
+    assert [m for m, _ in payloads(server)] == ['PUT']
+
+
+@pytest.mark.asyncio
+async def test_pending_short_child_and_parent_edits(strategy):
+    trade, server = strategy
+    set_short(server, 0)
+    child = raw_order(124, status='AWAITING_PARENT_ORDER', stopPrice='105', editable=False)
+    parent = raw_order(123, orderStrategyType='TRIGGER', childOrderStrategies=[child], duration='DAY', stopPrice='98')
+    parent['orderLegCollection'][0]['instruction'] = 'SELL_SHORT'
+    child['orderLegCollection'][0]['instruction'] = 'BUY_TO_COVER'
+    server.order_list = [parent]
+    await trade.action('breakout', {'buy_stop': '104', 'child_id': '124'}, '123')
+    await trade.action('breakout', {'sell_stop': '97', 'child_id': '124'}, '123')
+    assert [m for m, _ in payloads(server)] == ['PUT', 'DELETE', 'POST']
+    assert payloads(server)[0][1]['orderLegCollection'][0]['instruction'] == 'BUY_TO_COVER'
+    entry = payloads(server)[-1][1]
+    assert entry['stopPrice'] == '97' and entry['orderLegCollection'][0]['instruction'] == 'SELL_SHORT'
+    assert entry['childOrderStrategies'][0]['stopPrice'] == '105'
+
+
+@pytest.mark.asyncio
+async def test_reduce_does_not_overwrite_external_stop_edit(strategy):
+    trade, server = strategy
+    original = server.__call__
+
+    async def transport(request):
+        if request.method == 'GET' and request.url.path.endswith('/orders/123'):
+            server.order_list[0]['stopPrice'] = '91.00'
+        return await original(request)
+
+    trade.runtime.http._transport = httpx.MockTransport(transport)
+    with pytest.raises(broker.BackendError, match='ORDER_CONFLICT'):
+        await trade.action('reduce', {'symbol': 'NVDA', 'qty': 30, 'position': 100})
+    assert not server.writes()
+
+
+@pytest.mark.asyncio
+async def test_full_cover_waits_for_all_active_stops_and_ignores_pending_child(strategy):
+    trade, server = strategy
+    set_short(server)
+    stops = [raw_order(i, quantity=50, stopPrice='105') for i in (123, 124)]
+    child = raw_order(126, status='AWAITING_PARENT_ORDER', stopPrice='104')
+    for order in stops + [child]:
+        order['orderLegCollection'][0]['instruction'] = 'BUY_TO_COVER'
+    parent = raw_order(125, orderStrategyType='TRIGGER', childOrderStrategies=[child])
+    parent['orderLegCollection'][0]['instruction'] = 'SELL_SHORT'
+    server.order_list = [*stops, parent]
+    await trade.action('reduce', {'symbol': 'NVDA', 'qty': 100, 'position': -100})
+    assert [method for method, _ in payloads(server)] == ['DELETE', 'DELETE', 'POST']
+    assert child['status'] == 'AWAITING_PARENT_ORDER'
+    assert payloads(server)[-1][1]['orderLegCollection'][0]['instruction'] == 'BUY_TO_COVER'

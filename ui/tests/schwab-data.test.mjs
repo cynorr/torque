@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeOrders, entryAmount, holdingTag, holdingDetails } from '../public/schwab-data.js';
+import { openPercent, activeOrders, entryAmount, holdingTag, holdingDetails } from '../public/schwab-data.js';
 
 const order = (id, changes={}) => ({order_id:id,parent_order_id:null,symbol:'XYZ',instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',status:'WORKING',quantity:'100',stop_price:'48',cancelable:true,editable:true,child_orders:[],executions:[],...changes});
 const position = {symbol:'XYZ',quantity:'80',average_price:'50',market_value:'4400',open_profit_loss:'400'};
@@ -60,4 +60,17 @@ test('market Entry keeps planned P/L blank even when a position average is avail
     assert.equal(entry.amount,null); assert.equal(entry.cancelId,'market');
     assert.equal(protection.pnl,null); assert.equal(protection.pnlPercent,null);
     assert.equal(independent.pnl,-200); assert.equal(independent.pnlPercent,-4);
+});
+
+
+test('short shares use positive cost, cover stops and realized details retain direction', () => {
+    const data = row({position:{...position,quantity:'-80'},orders:[order('s',{instruction:'BUY_TO_COVER'})],
+        trades:[trade('a','SELL_SHORT'),trade('b','BUY_TO_COVER',{pnl:'15'})]});
+    assert.equal(holdingTag(data),'Short');
+    assert.equal(openPercent(data.position),10);
+    const details = holdingDetails(data);
+    assert.deepEqual(details.map(item=>item.kind),['Short','Cover','Stop']);
+    assert.equal(details[1].pnl,15);
+    assert.equal(details[2].pnl,200);
+    assert.equal(details[2].pnlPercent,4);
 });

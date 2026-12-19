@@ -134,3 +134,19 @@ async def test_history_uses_existing_authenticated_get_and_does_not_poison_tradi
     assert len(trade.history) == 1 and changed == [True]
     assert value.rest.status == 'connected' and not value.rest.failures
     await value.close()
+
+
+def test_short_fifo_partial_cover_then_flat():
+    fills = [fill(1, 'SELL_SHORT', 100, 10, 10), fill(2, 'BUY_TO_COVER', 30, 8, 1)]
+    data = analyze(fills, Decimal(-70), TODAY, True)
+    assert Decimal(data['sold_percent']) == 30 and data['trades'][-1]['pnl'] == '60'
+    data = analyze(fills + [fill(3, 'BUY_TO_COVER', 70, 11)], Decimal(0), TODAY, True)
+    assert Decimal(data['sold_percent']) == 100 and data['trades'][-1]['pnl'] == '-70'
+
+
+def test_short_transaction_side_is_distinct_from_long_sale():
+    entry, cover = tx(1), tx(2, activityId=2)
+    entry['transferItems'][0].update(amount='-100')
+    cover['transferItems'][0].update(amount='30', positionEffect='CLOSING')
+    fills = transaction_fills([entry, cover])
+    assert {f.side: f.quantity for f in fills} == {'SELL_SHORT': 100, 'BUY_TO_COVER': 30}

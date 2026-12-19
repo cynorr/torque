@@ -1,8 +1,8 @@
 {
   "status": "OK",
   "start_date": "2024-07-12",
-  "end_date": "2026-12-17",
-  "resultsCount": 3878,
+  "end_date": "2026-12-18",
+  "resultsCount": 3891,
   "results": [
     {
       "id": "E69d6ca86b3758d1626b2a0fd5b12cefe0ac75be322fe36b805b5597178356118",
@@ -5546,7 +5546,7 @@
       "split_to": 1.05,
       "ticker": "MLGF",
       "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.907029
+      "historical_adjustment_factor": 0.863838
     },
     {
       "id": "E7c5e498e6abdf60801d3e1e6926815036b95b73a9a3983d6ccbec7316f29f3b1",
@@ -5915,7 +5915,7 @@
       "split_to": 76.99,
       "ticker": "SSEZF",
       "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.936467
+      "historical_adjustment_factor": 0.928465
     },
     {
       "id": "E88fa3c8616cd98b3d4895aa5ae737df9da1268381eebc0957cf603e74241507e",
@@ -12908,7 +12908,7 @@
       "split_to": 44.0,
       "ticker": "SSEZF",
       "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.948791
+      "historical_adjustment_factor": 0.940684
     },
     {
       "id": "Eaa626dd8aad8893d999b418f6791a222e5619d585a71ba2cefc9e06f7d52f05b",
@@ -16661,7 +16661,7 @@
       "split_to": 1.0,
       "ticker": "DCX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 192000.0
+      "historical_adjustment_factor": 960000.0
     },
     {
       "id": "Pbae07508055debbd7a2697fe8252981b7cc827f82383f8c47aef1d24fae8a25d",
@@ -17759,7 +17759,7 @@
       "split_to": 1.0,
       "ticker": "RUBI",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 975000.0
+      "historical_adjustment_factor": 82777500.0
     },
     {
       "id": "Ed0090f48b781a20f4beddb1c69c3ec73111bd8355fcfb9547a0e933b225ee83f",
@@ -17966,7 +17966,7 @@
       "split_to": 101.28037,
       "ticker": "SSEZF",
       "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.970856
+      "historical_adjustment_factor": 0.96256
     },
     {
       "id": "E1bc43b0da2ca1313a46215ec713feeb807ab9ff840dce20993af79ded8c0a027",
@@ -18326,7 +18326,7 @@
       "split_to": 1.0,
       "ticker": "AZI",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 500.0
+      "historical_adjustment_factor": 25000.0
     },
     {
       "id": "E655f4ec7b63e5d8d054459e18d8b513e42262d22c4c5db6999623b18a82d05c1",
@@ -18659,7 +18659,7 @@
       "split_to": 1.05,
       "ticker": "MLGF",
       "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.952381
+      "historical_adjustment_factor": 0.907029
     },
     {
       "id": "Eeaa42b2e9d1e8017e38d28aadf626c8ff5a8a28d5b9698c333650b612b1ead7b",
@@ -18824,7 +18824,7 @@
       "historical_adjustment_factor": 160.0
     },
     {
-      "id": "E1961d40baa5fe68e38dbb1b476fc877e6d24466738448f10316c260a4898b1ed",
+      "id": "E4287f60ce435eb25d8c0452cdbc448c5485d65a0b11b13aeb255b46173178eaa",
       "execution_date": "2025-12-23",
       "split_from": 1.0,
       "split_to": 3.0,
@@ -19658,7 +19658,7 @@
       "split_to": 1.0,
       "ticker": "DCX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 1920.0
+      "historical_adjustment_factor": 9600.0
     },
     {
       "id": "Eae5e6246d5c4ee623d0fd3e6d8c6d70411d1be5d90831dc41928ce55e075cb7e",
@@ -20405,7 +20405,7 @@
       "split_to": 1.0,
       "ticker": "RUBI",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 32500.0
+      "historical_adjustment_factor": 2759250.0
     },
     {
       "id": "E879a7bb3e9f49d1098fc02782aac52f39ccec0b895dd0e8c3ba70a36152c7ac6",
@@ -20966,7 +20966,7 @@
       "historical_adjustment_factor": 4.0
     },
     {
-      "id": "E7a68da63bb96a90e8384dc894e7979f4c868890cf9c5dbff7c5f141d348ec8d2",
+      "id": "E289270da555cd577281957d24cf561229941459c2b351237e5535f06fe49db4f",
       "execution_date": "2026-02-27",
       "split_from": 1.0,
       "split_to": 1.5,
@@ -21602,7 +21602,7 @@
       "split_to": 1.0,
       "ticker": "ZNB",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 800.0
+      "historical_adjustment_factor": 6400.0
     },
     {
       "id": "E557dbc10c2b99ca6910ddc106975f35bb278dc5915a72a9137940402b016ddee",
@@ -22061,7 +22061,7 @@
       "split_to": 1.0,
       "ticker": "AZI",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 10.0
+      "historical_adjustment_factor": 500.0
     },
     {
       "id": "E710c3c6f7833164547ade1ba1449d0d8aeb1c20b570610f10d38ed9dd7bb0a47",
@@ -23123,7 +23123,7 @@
       "split_to": 1.0,
       "ticker": "RUBI",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 4166.666667
+      "historical_adjustment_factor": 353750.0
     },
     {
       "id": "E5c47442c3222f53a312c88cd9ec4570523b48ca17a87a55f6d3eccba2b52b4e2",
@@ -23258,7 +23258,7 @@
       "split_to": 1.0,
       "ticker": "WFF",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 125.0
+      "historical_adjustment_factor": 1250.0
     },
     {
       "id": "Ecd28ee7a4f0c8f680c56785b0b72dd7c069298e5bf98c6de4abbe3c0cf5ef7bb",
@@ -24287,7 +24287,7 @@
       "historical_adjustment_factor": 15.0
     },
     {
-      "id": "E0070baa8b8586e6dfa7ec3aa4cce3d07f506b65da2113d5e3600b1d12fcefbc1",
+      "id": "E89ff98c46b815933b75a011c2ff1b494412cae95a1141669534da4fb9cf2a909",
       "execution_date": "2026-05-08",
       "split_from": 1.0,
       "split_to": 1.047337278106509,
@@ -26462,7 +26462,7 @@
       "split_to": 1.0,
       "ticker": "RUBI",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 416.666667
+      "historical_adjustment_factor": 35375.0
     },
     {
       "id": "E4fa0da34fa994d1ec5707221189509bcf0973f5f62d0f2d30928f096fe163582",
@@ -28019,7 +28019,7 @@
       "split_to": 51.380549,
       "ticker": "SSEZF",
       "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.980537
+      "historical_adjustment_factor": 0.972159
     },
     {
       "id": "E298616d70586989b4354cd6fe345323e754a9e2a85a048a73370353c180ee0cb",
@@ -28100,7 +28100,7 @@
       "split_to": 1.0,
       "ticker": "ZNB",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 8.0
+      "historical_adjustment_factor": 64.0
     },
     {
       "id": "Ec3c17d9d3fc617cbb27a400da0944aeed4ed80e1f59322b7fffa2fdce96bfb71",
@@ -30152,7 +30152,7 @@
       "split_to": 1.027,
       "ticker": "FBYDP",
       "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 0.97371
+      "historical_adjustment_factor": 0.947441
     },
     {
       "id": "E70a543806fc2f5099cb723794e6e0d3ad5468dca3f3c0e7074055e7e1f124a1f",
@@ -30485,7 +30485,7 @@
       "split_to": 1.0,
       "ticker": "DCX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 160.0
+      "historical_adjustment_factor": 800.0
     },
     {
       "id": "E69f58f8f135fea21114164cc4a890548aa03d921e179af6eb34aa9cfbe552d15",
@@ -30938,7 +30938,7 @@
       "historical_adjustment_factor": 12.0
     },
     {
-      "id": "Eeeaa212cd35361bed79d83b9054466eba202d6eff0fa5f7cd114fc86e89f2932",
+      "id": "E5070d9270235ff864a5e5a75b62e1cea705beed2fef511187385d98e8052cfe9",
       "execution_date": "2026-09-30",
       "split_from": 1.0,
       "split_to": 3.0,
@@ -31196,7 +31196,7 @@
       "split_to": 1.5,
       "ticker": "RUBI",
       "adjustment_type": "stock_dividend",
-      "historical_adjustment_factor": 16.666667
+      "historical_adjustment_factor": 1415.0
     },
     {
       "id": "E831bace5b71dcb742437ea54a56529fceacc68c41ee3813600d0ff36ab902d73",
@@ -32078,7 +32078,7 @@
       "split_to": 1.0,
       "ticker": "RUBI",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 25.0
+      "historical_adjustment_factor": 2122.5
     },
     {
       "id": "E43358c59ccc70e3620e3266bb6590812e639b913f05e2b791a2c1393a8e2ea94",
@@ -32087,7 +32087,7 @@
       "split_to": 1.0,
       "ticker": "WFF",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 25.0
+      "historical_adjustment_factor": 250.0
     },
     {
       "id": "E26bc3ffd2604a49ce390c4e7f46756541527772dc97f35f5854be4e00b8c023c",
@@ -34583,6 +34583,15 @@
       "historical_adjustment_factor": 6.0
     },
     {
+      "id": "E10097b3abf1469a55ac1f32e9c274677cf9eaac469d30a2a0f600f88f31d47f0",
+      "execution_date": "2026-12-11",
+      "split_from": 116.0262,
+      "split_to": 117.0262,
+      "ticker": "SSEZF",
+      "adjustment_type": "stock_dividend",
+      "historical_adjustment_factor": 0.991455
+    },
+    {
       "id": "E08f38991d98d84b876cf72b2f7873adcf45bd26c6173b63d993a6a7f21131e15",
       "execution_date": "2026-12-14",
       "split_from": 10.0,
@@ -34903,6 +34912,114 @@
       "split_from": 12.0,
       "split_to": 1.0,
       "ticker": "TWELF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 12.0
+    },
+    {
+      "id": "Ecd02e921ede57c77f6407e8b1474befb1d733c633539a0ab38c3b28315ac800a",
+      "execution_date": "2026-12-18",
+      "split_from": 50.0,
+      "split_to": 1.0,
+      "ticker": "AZI",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 50.0
+    },
+    {
+      "id": "E2fc2970e13ce45614a783f6877d181bd5bc6025ab2f17e6beff6c2934529f5bd",
+      "execution_date": "2026-12-18",
+      "split_from": 100.0,
+      "split_to": 1.0,
+      "ticker": "BFLR",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 100.0
+    },
+    {
+      "id": "E63c623066caa7f59815c8fcb1172b1ed5657712f93ca919eed38ddd23ff141bb",
+      "execution_date": "2026-12-18",
+      "split_from": 80.0,
+      "split_to": 1.0,
+      "ticker": "COOT",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 80.0
+    },
+    {
+      "id": "E7c167af9a6cc8a2b2c810302605ff9c07527df6cee133ebd0cb0a0e6ab701674",
+      "execution_date": "2026-12-18",
+      "split_from": 5.0,
+      "split_to": 1.0,
+      "ticker": "DCX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 5.0
+    },
+    {
+      "id": "Eff2bdad03060bac7646ac4a37501b76e2893e0103bd6cfe0f3cd3a872acf5fb4",
+      "execution_date": "2026-12-18",
+      "split_from": 1.0,
+      "split_to": 1.027726,
+      "ticker": "FBYDP",
+      "adjustment_type": "stock_dividend",
+      "historical_adjustment_factor": 0.973022
+    },
+    {
+      "id": "E9a704c01b572999758de61085f578d265ce2d6b5c4d7062e2ce8b3f7b5c7cf59",
+      "execution_date": "2026-12-18",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "FLLLF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E6a760131686862071c80f144c3e1a89775a543cf7cea482d9b9a2bdf5f494231",
+      "execution_date": "2026-12-18",
+      "split_from": 1.0,
+      "split_to": 1.05,
+      "ticker": "MLGF",
+      "adjustment_type": "stock_dividend",
+      "historical_adjustment_factor": 0.952381
+    },
+    {
+      "id": "Ef2816c17afbeda5dbb4c6931646047ab9c57022f78d1f91045edeb8f3cf81577",
+      "execution_date": "2026-12-18",
+      "split_from": 1.0,
+      "split_to": 5.0,
+      "ticker": "PRWDF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.2
+    },
+    {
+      "id": "Eea385e0e20abe27ba0d5bee2e79353cf981a6eefcbebb015ed4e60de22e9484b",
+      "execution_date": "2026-12-18",
+      "split_from": 84.9,
+      "split_to": 1.0,
+      "ticker": "RUBI",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 84.9
+    },
+    {
+      "id": "Efb7525aae3871c979778a99d0295bf1e7c73409325c2702e97479842fa3dccc6",
+      "execution_date": "2026-12-18",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "WFF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "Eebd6e631a0267a4a36d51e486ea0f97dbffafceef3837431eddbe938ebfefa68",
+      "execution_date": "2026-12-18",
+      "split_from": 8.0,
+      "split_to": 1.0,
+      "ticker": "ZNB",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 8.0
+    },
+    {
+      "id": "E11e1f7bb60505d5c0e4f485963e7bee7ae249307daaab63e800a44d07dbaacf6",
+      "execution_date": "2026-12-18",
+      "split_from": 12.0,
+      "split_to": 1.0,
+      "ticker": "ZYN",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 12.0
     }

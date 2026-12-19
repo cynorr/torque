@@ -61,7 +61,7 @@ def equity_transactions(transactions):
 
 
 def transaction_fills(transactions):
-    """Only VALID long equity buys/sells with an order ID. Ignore all option legs."""
+    """Only VALID equity entries and exits with an order ID. Ignore all option legs."""
     items = []
     for order, symbol, at, leg in equity_transactions(transactions):
         quantity = Decimal(str(leg.get('amount') or 0))
@@ -69,7 +69,9 @@ def transaction_fills(transactions):
             continue
         effect, price = leg.get('positionEffect'), positive(leg.get('price'))
         side = ('BUY' if quantity > 0 and effect == 'OPENING' else
-                'SELL' if quantity < 0 and effect == 'CLOSING' else None)
+                'SELL' if quantity < 0 and effect == 'CLOSING' else
+                'SELL_SHORT' if quantity < 0 and effect == 'OPENING' else
+                'BUY_TO_COVER' if quantity > 0 and effect == 'CLOSING' else None)
         if side and price:
             items.append(Fill(order, symbol, side, at, abs(quantity), abs(quantity) * price))
     return aggregate(items)
@@ -99,7 +101,7 @@ def order_fills(orders):
             continue
         seen.add(oid)
         if (order.get('asset_type') != 'EQUITY' or order['status'] != 'FILLED'
-                or order['instruction'] not in ('BUY', 'SELL') or not order['symbol']):
+                or order['instruction'] not in ('BUY', 'SELL', 'SELL_SHORT', 'BUY_TO_COVER') or not order['symbol']):
             continue
         for execution in order['executions']:
             qty, price = positive(execution['quantity']), positive(execution['price'])
@@ -123,10 +125,15 @@ def holding_days(opened, today):
 
 def _round(fills, held, today, history_ready):
     """Find the latest zero backwards, then FIFO only that round forwards."""
+    short = held < 0 or (not held and fills[-1].side == 'BUY_TO_COVER')
+    entry, exit_side = ('SELL_SHORT', 'BUY_TO_COVER') if short else ('BUY', 'SELL')
+    held = abs(held)
     balance, start = held, 0
     for index in range(len(fills) - 1, -1, -1):
         fill = fills[index]
-        balance += fill.quantity if fill.side == 'SELL' else -fill.quantity
+        if fill.side not in (entry, exit_side):
+            return None
+        balance += fill.quantity if fill.side == exit_side else -fill.quantity
         if balance < 0:
             return None
         if balance == 0:
@@ -139,7 +146,7 @@ def _round(fills, held, today, history_ready):
     for fill in fills[start:]:
         price = fill.amount / fill.quantity
         pnl = percent = days = None
-        if fill.side == 'BUY':
+        if fill.side == entry:
             lots.append([fill.quantity, price, fill.day])
             buys += fill.quantity
         else:
@@ -161,7 +168,7 @@ def _round(fills, held, today, history_ready):
                 if lot[0] == 0:
                     lots.popleft()
             if known:
-                pnl = fill.amount - cost
+                pnl = cost - fill.amount if short else fill.amount - cost
                 percent = pnl / cost * 100 if cost else None
             last_days, last_old = days, oldest is None and history_ready
         details.append({'order_id': fill.order_id, 'side': fill.side,
@@ -180,7 +187,7 @@ def _round(fills, held, today, history_ready):
 
 def analyze(fills, held, today, history_ready):
     result = {'holding_days': None, 'days_over_year': False, 'sold_percent': None,
-              'is_new': any(f.side == 'BUY' and f.day == today for f in fills),
+              'is_new': any(f.side in ('BUY', 'SELL_SHORT') and f.day == today for f in fills),
               'trades': []}
     if not fills:
         return result
@@ -195,7 +202,7 @@ def analyze(fills, held, today, history_ready):
     # Earlier rounds closed today remain available under the same symbol.
     prefix = fills[:current['start']]
     previous = []
-    while prefix and prefix[-1].side == 'SELL' and prefix[-1].day == today:
+    while prefix and prefix[-1].side in ('SELL', 'BUY_TO_COVER') and prefix[-1].day == today:
         closed = _round(prefix, Decimal(0), today, history_ready)
         if closed is None:
             break

@@ -19,7 +19,7 @@ from data_service.storage import Bar
 from data_service.workbench import Workbench
 from data_service.workspace import Workspace
 from test_scan_integration import app_data, mock_data, FakeBroker
-from test_schwab_backend import MemoryStore as AuthStore
+from test_schwab_backend import Broker, MemoryStore as AuthStore
 
 
 class TradeTestBroker(FakeBroker):
@@ -99,6 +99,10 @@ async def test_integrated_routes_validate_before_write_and_preserve_unknown_with
     def transport(request):
         calls.append(request)
         if request.method == 'GET':
+            if request.url.path.endswith('/orders'):
+                return httpx.Response(200, json=[])
+            if request.url.path.endswith('/fake-account'):
+                return httpx.Response(200, json={'securitiesAccount': {'positions': [], 'currentBalances': {}}})
             return httpx.Response(200, json={'XYZ': {'assetMainType': 'EQUITY', 'quote': {'askPrice': '11.90', 'bidPrice': '11.80'}}})
         raise httpx.ReadTimeout('synthetic', request=request)
     value = runtime(transport)
@@ -120,10 +124,10 @@ async def test_integrated_routes_validate_before_write_and_preserve_unknown_with
             assert response.status == 403 and calls == []
             response = await session.post(base + '/v1/trade/orders/breakout-buy', json=payload)
             assert response.status == 504 and (await response.json())['result'] == 'unknown'
-            assert [r.method for r in calls] == ['GET', 'POST']
+            assert [r.method for r in calls] == ['GET', 'GET', 'GET', 'POST']
             service.mode = 'scan'
             response = await session.delete(base + '/v1/trade/orders/1')
-            assert response.status == 409 and len(calls) == 2
+            assert response.status == 409 and len(calls) == 4
     finally:
         await runner.cleanup()
         await value.close()
@@ -235,7 +239,7 @@ def test_monitor_schwab_scope_adds_entries_as_candidates_and_preserves_holding_p
             assert app.alert_state()['unread'] == []
             assert 'holdings' not in app.list_state()
             assert app.view('XYZ.US', '5m')['app_mode'] == 'monitor'
-            with pytest.raises(ValueError, match='Choose Scan or Monitor'):
+            with pytest.raises(ValueError, match='Mode unavailable for this session'):
                 await app.switch_mode('trade')
             assert app.mode == 'monitor'
             assert (await app.api('/v1/schwab', {}))['rows'] == rows
@@ -256,3 +260,30 @@ def test_monitor_schwab_scope_adds_entries_as_candidates_and_preserves_holding_p
             await app.close()
             await value.close()
     asyncio.run(scenario())
+
+
+@pytest.mark.asyncio
+async def test_monitor_short_ticket_routes_use_strict_models_and_current_position():
+    server = Broker()
+    server.order_list = []
+    position = server.account['securitiesAccount']['positions'][0]
+    position.update(longQuantity=0, shortQuantity=0)
+    value = runtime(server)
+    service = SimpleNamespace(mode='monitor', schwab=SchwabService(value))
+    path = '/v1/trade/orders/'
+    data = {'symbol': 'NVDA', 'qty': 10}
+    try:
+        async with TestClient(TestServer(create_app(service))) as client:
+            assert (await client.post(path + 'market-short', json=data)).status == 201
+            pair = dict(data, sell_stop='98', buy_stop='103')
+            assert (await client.post(path + 'breakout-short', json=pair)).status == 201
+            position.update(shortQuantity=10)
+            assert (await client.post(path + 'market-buy', json=data)).status == 409
+            assert (await client.post(path + 'reduce', json=data)).status == 422
+            stop = dict(data, position=-10, price='103', timing='gtc')
+            assert (await client.post(path + 'position-stop', json=dict(stop, timing='DAY'))).status == 422
+            assert (await client.post(path + 'position-stop', json=stop)).status == 201
+            assert (await client.post(path + 'reduce', json=dict(data, position=-10))).status == 201
+            assert len(server.writes()) == 4
+    finally:
+        await value.close()

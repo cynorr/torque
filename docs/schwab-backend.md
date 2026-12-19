@@ -52,7 +52,7 @@ Schwab 原生 OTO 父子订单视为一次交易请求。
 
 **人工确认**
 
-网关只执行明确提交的参数。工作台 ATR/EMA 自动模式在 Send 时按所选固定公式取参考价和全仓数量；手动目标始终采用提交的价格，具体规则见 [Schwab账户与交易](schwab.md)。
+网关只执行明确提交的参数。工作台在 Send 时提交可见草稿，接入层核对持仓、订单、风险及方向，具体规则见 [Schwab账户与交易](schwab.md)。
 
 **最小必要校验**
 
@@ -81,7 +81,7 @@ Mac mini 可以锁屏、睡眠、关机或断网。
 | Quotes | 实时 Bid/Ask |
 | Price Reference | 当日 High/Low、建议突破及止损价 |
 | Market Trading | 市价买入、市价卖出 |
-| Breakout Trading | Buy Stop DAY → Sell Stop GTC |
+| Breakout Trading | 多空触发入场 DAY → 反向保护 GTC |
 | Order Management | 修改止损、取消订单 |
 | Streaming | 订单活动、实时行情 |
 | Notification | 成交声音 |
@@ -91,7 +91,7 @@ Mac mini 可以锁屏、睡眠、关机或断网。
 
 - 期权相关功能。
 - Limit、Stop Limit、Trailing Stop。
-- 卖空交易功能。
+- 自动借券、券源确认或绕过券商卖空限制。
 - Movers、股票扫描器。
 - 自动策略下单。
 - 本地历史行情数据库。
@@ -670,15 +670,15 @@ Backend 始终使用客户端最终提交的价格。
 固定底层函数：
 
 ```python
-buy_market(symbol, qty)
-sell_market(symbol, qty)
-buy_breakout(symbol, qty, buy_stop, sell_stop)
-replace_equity_stop(order_id, new_stop, new_qty=None, *, duration=None, release_time=None, released_child=False, pending_order=None)
-place_stop(symbol, qty, stop, *, duration="GOOD_TILL_CANCEL", release_time=None)
+enter_market(symbol, qty, *, short=False)
+exit_market(symbol, qty, *, short=False, expected=None)
+enter_breakout(symbol, qty, buy_stop, sell_stop, *, short=False)
+replace_equity_stop(order_id, new_stop, new_qty=None, *, duration=None, release_time=None, short=False, released_child=False, source_order=None)
+place_stop(symbol, qty, stop, *, short=False, duration="GOOD_TILL_CANCEL", release_time=None)
 cancel_order(order_id)
 ```
 
-place_stop 只创建普通股票 NORMAL Sell Stop。duration/release_time 仅供固定 ATR/EMA 接入流程调用，客户端不能提交通用券商 payload。
+place_stop 只创建普通股票 NORMAL 的 SELL 或 BUY_TO_COVER 保护 Stop。接入层解析时效预设并生成 duration 和 release_time。独立 /api/v1 兼容接口仍按原方向调用，多空工作台经 /v1/trade 接入。
 
 价格使用 Decimal。
 
@@ -697,13 +697,12 @@ SESSION = "NORMAL"
 
 | 操作 | 类型 | Duration |
 |---|---|---|
-| Buy Market | MARKET | DAY |
-| Sell Market | MARKET | DAY |
-| Breakout Parent | BUY STOP | DAY |
-| Breakout Child | SELL STOP | GOOD_TILL_CANCEL |
-| Replace Stop | SELL STOP | 默认保留原值；ATR/EMA 固定流程可更新 |
-| Replace Breakout Leg | BUY STOP 或 SELL STOP | 保留原值 |
-| Position Stop | SELL STOP | ATR 为 GOOD_TILL_CANCEL；EMA 为 DAY + releaseTime |
+| Market Entry | BUY 或 SELL_SHORT | DAY |
+| Reduce | SELL 或 BUY_TO_COVER | DAY |
+| Breakout Parent | BUY STOP 或 SELL_SHORT STOP | DAY |
+| Breakout Child | SELL STOP 或 BUY_TO_COVER STOP | GOOD_TILL_CANCEL |
+| Replace Breakout Leg | 保持原方向 | 保留原值 |
+| Position Stop | SELL STOP 或 BUY_TO_COVER STOP | GOOD_TILL_CANCEL 或定时 DAY，修改时默认保留原值 |
 
 所有订单均为 `NORMAL` Session。
 
@@ -751,18 +750,19 @@ MAX_BREAKOUT_OFFSET_RATIO
 
 ```python
 0 < sell_stop < buy_stop
+entry = sell_stop if short else buy_stop
 ```
 
 以及：
 
 ```python
-(buy_stop - sell_stop) / buy_stop <= MAX_STOP_LOSS_RATIO
+(buy_stop - sell_stop) / entry <= MAX_STOP_LOSS_RATIO
 ```
 
 金额：
 
 ```python
-qty * buy_stop <= MAX_ORDER_AMOUNT_USD
+qty * entry <= MAX_ORDER_AMOUNT_USD
 ```
 
 估算价差风险：
@@ -788,46 +788,17 @@ Sell Stop < 当前 Bid
 
 价格精度及 Tick Size 的最终合法性由 Schwab 订单接口校验；Backend 不引入针对 $1 价格的特殊规则。
 
-### 10.4 Market Buy
+### 10.4 市价开仓
 
-输入：
+enter_market 按方向读取 REST Quote 的 Ask 或 Bid，校验名义金额上限，再提交一张 BUY 或 SELL_SHORT 市价单，不附加保护单。
 
-```text
-symbol
-qty
-```
+### 10.5 市价平仓
 
-Backend：
-
-- 获取一次 REST Quote。
-- 使用 Ask 估算买入名义金额。
-- 校验金额上限。
-- 提交 MARKET BUY。
-
-不自动创建止损单。
-
-### 10.5 Market Sell
-
-输入：
-
-```text
-symbol
-qty
-```
-
-Backend：
-
-- 查询当前持仓。
-- 确认卖出数量不超过持有的多头数量。
-- 提交 MARKET SELL。
-
-sell_market 底层仍只检查持仓并发送一次 MARKET SELL。工作台的 Stop 占用判断、必要撤单及确认顺序由 schwab.py 负责，规则只在 [Schwab账户与交易](schwab.md#卖出策略) 维护。
+exit_market 重读当前有符号持仓，核对目标方向与数量，再提交 SELL 或 BUY_TO_COVER。工作台核对占用和保护单的顺序见 [减仓与保护单](schwab.md#减仓与保护单)。
 
 ### 10.6 显式复合流程
 
-工作台以固定函数组合已明确选择的交易操作。EMA 在明确不能替换时撤旧新建，未成交 Buy Stop 的买入价按 [母子单改单](#121-未成交-buy-stop-母子单) 处理。结果未知时停止，不自动重试或回滚。调用方不能传入任意交易步骤。
-
----
+接入层只组合已定义的交易动作。独立 Stop 替换被拒后停止。未成交触发母单变价见 [母子单改单](#121-未成交母子单)。未知结果不自动重试或回滚。
 
 ## 11. Breakout Order
 
@@ -835,13 +806,13 @@ Schwab 原生 TRIGGER：
 
 ```text
 Parent
-  BUY STOP
+  BUY STOP / SELL_SHORT STOP
   DAY
   NORMAL
        |
        v
 Child
-  SELL STOP
+  SELL STOP / BUY_TO_COVER STOP
   GOOD_TILL_CANCEL
   NORMAL
 ```
@@ -858,22 +829,22 @@ Child
 
 ## 12. Replace Stop
 
-允许普通 NORMAL、SINGLE、单腿 EQUITY SELL STOP，无子策略，状态为 WORKING、AWAITING_STOP_CONDITION、QUEUED、ACCEPTED、PENDING_ACTIVATION 或 AWAITING_RELEASE_TIME。已成交买入母单的当前持仓保护子单，以及 PENDING_ACTIVATION 和 AWAITING_RELEASE_TIME，允许直接申请原生替换。其他普通 Stop 按原单的 editable 处理。
+允许普通 NORMAL、SINGLE、单腿 EQUITY SELL STOP 或 BUY_TO_COVER STOP，无子策略，状态为 WORKING、AWAITING_STOP_CONDITION、QUEUED、ACCEPTED、PENDING_ACTIVATION 或 AWAITING_RELEASE_TIME。已成交入场母单的当前持仓保护子单，以及 PENDING_ACTIVATION 和 AWAITING_RELEASE_TIME，允许直接申请原生替换。其他普通 Stop 按原单的 editable 处理。
 
 1. GET 原订单并校验类型、状态、标准触发和原有效期。
 2. Stop 价格使用指定 Decimal；可选新数量为正整股，未指定则保留原数量。原数量优先读腿部、缺失读顶层，有限正整数才接受，不截断。
-3. 普通手动改价/改数量保留 duration 与 releaseTime；ATR/EMA 固定流程可显式给出新的 duration/release_time，ATR 清除原延迟设置。
+3. 普通手动改价/改数量保留 duration 与 releaseTime；选择时效时由接入层给出 duration/release_time，GTC 清除原延迟设置。
 4. 仅重建 session、duration、orderType、orderStrategyType、stopPrice、orderLegCollection 及必要 releaseTime，保留显式 taxLotMethod/specialInstruction。不回填查询元数据或 positionEffect 等状态字段。
 5. PUT 一次，201 + Location 提取新 ID，触发后台刷新并返回 verified:false。底层函数不自动撤单或重建。
 
-接入层额外刷新持仓/订单，检查新数量不超出可用持仓、目标低于新 Bid；普通修改不增加交易时段门禁。完整接入契约见 [Schwab账户与交易](schwab.md)。
+接入层额外刷新持仓/订单，检查新数量不超出可用持仓、平多保护价低于新 Bid 或平空保护价高于新 Ask；普通修改不增加交易时段门禁。完整接入契约见 [Schwab账户与交易](schwab.md)。
 
-### 12.1 未成交 Buy Stop 母子单
+### 12.1 未成交母子单
 
-条件为零成交的活动 NORMAL EQUITY BUY STOP `TRIGGER` 母单及其唯一处于 `AWAITING_PARENT_ORDER` 的标准 `SINGLE` SELL STOP 子单。已替换、已撤销等不活跃的历史子单不参与改单。Send 时读取母单，校验原股票、股数、当前价格和风险。
+条件为零成交的活动 NORMAL EQUITY BUY STOP 或 SELL_SHORT STOP `TRIGGER` 母单及其唯一处于 `AWAITING_PARENT_ORDER` 的标准 `SINGLE` 反向保护子单。已替换、已撤销等不活跃的历史子单不参与改单。Send 时读取母单，校验原股票、股数、当前价格和风险。
 
 - 只改保护价时，`replace_equity_stop` 按活动子单 ID 原生 PUT。收到 201 后获取新子单 ID 并正常刷新订单。
-- 改买入价时，Schwab PUT 对包含子策略的替换请求返回 HTTP 400。接入层沿用现有撤单、确认和提交函数。DELETE 指向零成交母单，回读确认母单和当前保护子单均已撤销且无买入成交，再以最新 Bid/Ask 核对目标价，POST 一组完整的 `TRIGGER`。只改买入价时保留当前保护价，两腿都改时一次提交两个目标价。正常刷新使用新母单 ID。旧组撤销请求或重挂结果未知时禁止自动重发。业务操作见 [Schwab 交易区](schwab.md#交易区与图上操作)。
+- 改入场触发价时，Schwab PUT 对包含子策略的替换请求返回 HTTP 400。接入层沿用现有撤单、确认和提交函数。DELETE 指向零成交母单，回读确认母单和当前保护子单均已撤销且无入场成交，再以最新 Bid/Ask 核对目标价，POST 一组完整的 `TRIGGER`。只改入场触发价时保留当前保护价，两腿都改时一次提交两个目标价。正常刷新使用新母单 ID。旧组撤销请求或重挂结果未知时禁止自动重发。业务操作见 [Schwab 交易区](schwab.md#交易区与图上操作)。
 
 ---
 
@@ -1145,7 +1116,7 @@ Response：
 }
 ```
 
-`open_profit_loss` 直接映射 `positions[].longOpenProfitLoss`；`day_profit_loss` 与 `day_profit_loss_percent` 保留当日口径。缺失字段仍为 null，REST/SSE 共用相同映射。
+`open_profit_loss` 按方向映射 `longOpenProfitLoss` 或 `shortOpenProfitLoss`；`day_profit_loss` 与 `day_profit_loss_percent` 保留当日口径。缺失字段仍为 null，REST/SSE 共用相同映射。
 
 ### 17.3 Orders
 
@@ -1672,7 +1643,7 @@ Excluded:
 
 **一、不得增加隐式交易操作。**
 
-底层函数只执行其名称对应的交易动作；接入层只组合已明确约定的固定卖出策略，不增加隐式交易决策。
+底层函数只执行其名称对应的交易动作；接入层只组合已明确约定的固定交易意图，不增加隐式交易决策。
 
 **二、不得增加通用订单参数。**
 

@@ -1,7 +1,7 @@
 export const numeric = (value) => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
 export function openPercent(position) {
     const pnl = numeric(position?.open_profit_loss), qty = numeric(position?.quantity), price = numeric(position?.average_price);
-    return pnl != null && qty != null && price != null && qty * price > 0 ? pnl / (qty * price) * 100 : null;
+    return pnl != null && qty != null && price != null && Math.abs(qty) * price > 0 ? pnl / (Math.abs(qty) * price) * 100 : null;
 }
 export function flattenOrders(orders) {
     const found = new Map();
@@ -16,19 +16,21 @@ export function flattenOrders(orders) {
 }
 const active = new Set(['WORKING', 'AWAITING_STOP_CONDITION', 'AWAITING_PARENT_ORDER', 'AWAITING_RELEASE_TIME', 'PENDING_ACTIVATION', 'QUEUED', 'PENDING_REPLACE', 'PENDING_CANCEL', 'PARTIALLY_FILLED', 'ACCEPTED', 'PENDING_ACKNOWLEDGEMENT']);
 export const activeOrders = (row) => flattenOrders(row.orders).filter(order => order.status != null && active.has(order.status) && order.symbol === row.ticker);
-export const entryOrders = (row) => activeOrders(row).filter(order => order.instruction === 'BUY');
+const isEntry = (order) => order.instruction === 'BUY' || order.instruction === 'SELL_SHORT';
+const isExit = (order) => order.instruction === 'SELL' || order.instruction === 'BUY_TO_COVER';
+export const entryOrders = (row) => activeOrders(row).filter(isEntry);
 const replaceable = new Set(['WORKING', 'AWAITING_STOP_CONDITION', 'QUEUED', 'ACCEPTED', 'PENDING_ACTIVATION', 'AWAITING_RELEASE_TIME']);
 export function editableStop(order, editable = order.editable) {
-    return !!order.order_id && (editable === true || ['PENDING_ACTIVATION', 'AWAITING_RELEASE_TIME'].includes(order.status ?? '')) && order.instruction === 'SELL' && order.order_type === 'STOP' && order.strategy_type === 'SINGLE' && !order.child_orders.length && replaceable.has(order.status ?? '');
+    return !!order.order_id && (editable === true || ['PENDING_ACTIVATION', 'AWAITING_RELEASE_TIME'].includes(order.status ?? '')) && !Number(order.filled_quantity) && isExit(order) && order.order_type === 'STOP' && order.strategy_type === 'SINGLE' && !order.child_orders.length && replaceable.has(order.status ?? '');
 }
 export function pendingBreakout(parent) {
     const children = parent.child_orders.filter(order => active.has(order.status ?? ''));
     const [child] = children, qty = numeric(parent.quantity);
     const equityStop = (order) => order.order_type === 'STOP' && order.asset_type === 'EQUITY' &&
         order.session === 'NORMAL' && (numeric(order.stop_price) ?? 0) > 0;
-    if (parent.order_id && equityStop(parent) && parent.instruction === 'BUY' && parent.strategy_type === 'TRIGGER' &&
+    if (parent.order_id && !Number(parent.filled_quantity) && equityStop(parent) && isEntry(parent) && parent.strategy_type === 'TRIGGER' &&
         replaceable.has(parent.status ?? '') && qty != null && qty > 0 &&
-        Number.isSafeInteger(qty) && children.length === 1 && equityStop(child) && child.instruction === 'SELL' &&
+        Number.isSafeInteger(qty) && children.length === 1 && equityStop(child) && child.instruction === (parent.instruction === 'BUY' ? 'SELL' : 'BUY_TO_COVER') &&
         child.strategy_type === 'SINGLE' && child.status === 'AWAITING_PARENT_ORDER' && !child.child_orders.length &&
         child.symbol === parent.symbol && numeric(child.quantity) === qty)
         return { parent, child };
@@ -44,6 +46,8 @@ export function entryAmount(row) {
     return values.length && values.every(value => value != null) ? values.reduce((sum, value) => sum + value, 0) : null;
 }
 export function holdingTag(row) {
+    if (Number(row.position?.quantity) < 0 || entryOrders(row).some(order => order.instruction === 'SELL_SHORT'))
+        return 'Short';
     if (entryOrders(row).length)
         return row.position ? 'Add' : 'Entry';
     return row.position && row.is_new ? 'NEW' : '';
@@ -54,22 +58,23 @@ export function holdingDetails(row) {
         const qty = numeric(order.quantity), price = numeric(order.stop_price);
         if (qty == null)
             return;
-        const difference = price != null && cost != null && cost > 0 ? price - cost : null;
+        const difference = price != null && cost != null && cost > 0 ? (price - cost) * (order.instruction === 'BUY_TO_COVER' ? -1 : 1) : null;
         result.push({ key: 'stop-' + order.order_id, kind: 'Stop', date: null, days: null, qty, price,
             amount: price != null ? qty * price : null, pnlPercent: difference != null ? difference / cost * 100 : null,
             pnl: difference != null ? qty * difference : null, cancelId });
     };
     for (const trade of row.trades ?? []) {
-        const sold = trade.side === 'SELL';
-        result.push({ key: 'trade-' + trade.order_id, kind: sold ? 'Sold' : 'Buy', date: trade.date,
+        const sold = trade.side === 'SELL' || trade.side === 'BUY_TO_COVER';
+        const kind = { BUY: 'Buy', SELL: 'Sold', SELL_SHORT: 'Short', BUY_TO_COVER: 'Cover' };
+        result.push({ key: 'trade-' + trade.order_id, kind: kind[trade.side], date: trade.date,
             days: sold ? trade.holding_days : null, qty: Number(trade.quantity), price: numeric(trade.price),
             amount: numeric(trade.amount), pnlPercent: sold ? numeric(trade.pnl_percent) : null,
             pnl: sold ? numeric(trade.pnl) : null, cancelId: null });
     }
     const orders = activeOrders(row);
-    const stops = new Map(orders.filter(order => order.instruction === 'SELL' && order.order_type === 'STOP')
+    const stops = new Map(orders.filter(order => isExit(order) && order.order_type === 'STOP')
         .map(order => [order.order_id ?? order, order]));
-    for (const order of orders.filter(order => order.instruction === 'BUY')) {
+    for (const order of orders.filter(isEntry)) {
         const entry = entryTerms(order);
         if (entry.qty != null)
             result.push({ key: 'entry-' + order.order_id, kind: 'Entry', date: null, days: null,

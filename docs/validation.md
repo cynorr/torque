@@ -1,5 +1,12 @@
 # 验证记录
 
+## 2026-12-19 · Monitor 多空交易
+
+- 主仓库 `short-mode`。Python 3.13.18，Node 24.24.0，仓库 TypeScript 编译器。离线使用本机回环 HTTP、测试凭证和 MockTransport。没有启动正式服务，也没有连接真实账户或提交、修改、撤销真实订单。
+- `test_schwab`、`test_schwab_backend`、`test_schwab_history`、`test_trade_strategies` 共 204 项通过。覆盖多空指令、开仓金额和风险比例、平仓方向、保护单缩量与回读、原单被改动、撤单前成交、子单独立改单、时效、拒绝和未知结果、FIFO 及 HTTP 路由。
+- `trade`、`schwab-data`、`holdings-columns`、`list-interactions` 共 48 项通过。覆盖切股重置和反向禁用、双图线、Stop 开关、价位标尺与时效覆写、单张及多张 Stop、数量和防重复提交。完成 TypeScript 编译与类型检查。
+- 未做 Safari 视觉验收。真实账户卖空权限、借券、券商对空头母子单及延迟止损的接受情况、部分成交和回报时序均待实盘核对。保护单变更与市价平仓是分开的券商操作，不能保证同时完成。
+
 ## 2026-12-18 · Schwab Streaming 重连与 Intraday Reset
 
 - 本机正式 Monitor 在启用系统 SOCKS 时重试报 ImportError。安装 `python-socks[asyncio]` 并重启后 Streaming 和 REST 均为 connected。以真实 ENOV 核对显式 REST 刷新，随后收到更新的 Streaming Bid/Ask。隔离浏览器核对 Intraday Reset 在最新视图可点击并显示双边报价。

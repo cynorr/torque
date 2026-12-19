@@ -421,9 +421,12 @@ button:disabled { cursor: default; opacity: .45; }
 #trade-percent { font-size: var(--font-small); color: var(--color-muted); }
 .trade-parameters { display: flex; justify-content: flex-end; align-items: flex-start; height: 14px; }
 .trade-parameters button { font-size: 10px; line-height: 14px; padding: 0 5px; border-radius: 999px; }
-#trade-sell-presets { display: flex; gap: 3px; color: var(--color-red); }
-#trade-sell-presets button:hover { background: var(--surface-muted); }
-#trade-ema-periods { padding: 0 1px; }
+.trade-parameters { gap: 8px; white-space: nowrap; }
+.trade-parameters > div { display: flex; gap: 2px; }
+.trade-parameters button:hover:not(:disabled):not(.active) { background: var(--surface-muted); }
+.trade-parameters button.active { background: var(--color-ink); color: var(--color-white); }
+#trade-bracket:not(.active) { color: var(--color-muted); background: var(--surface-muted); }
+.trade-parameters button:disabled, .trade-side button:disabled { opacity: .35; }
 .trade-ruler-axis { position: relative; height: 28px; }
 #trade-ruler-ticks { position: absolute; inset: 18px 0 0; pointer-events: none; font-size: 9px; line-height: 10px; color: var(--color-muted); }
 .trade-tick { position: absolute; transform: translateX(-50%); }
@@ -444,9 +447,10 @@ button:disabled { cursor: default; opacity: .45; }
 #trade-estimate { justify-self: end; }
 .trade-actions { position: relative; justify-content: flex-start; }
 .trade-side { display: flex; align-items: center; gap: 10px; margin-right: calc(116px + var(--trade-cap-radius)); }
-.trade-buy-side, .trade-sell-side { display: flex; border-radius: 999px; overflow: hidden; }
-.trade-buy-side { --strategy-color: var(--color-blue); }
-.trade-sell-side { --strategy-color: var(--color-red); }
+.trade-side > div { display: flex; border-radius: 999px; overflow: hidden; }
+[data-trade-mode="long"], #trade-manage.cover { --strategy-color: var(--color-blue); }
+[data-trade-mode="short"], #trade-manage { --strategy-color: var(--color-red); }
+#trade-manage button:not(.active) { color: var(--color-ink); background: var(--surface-muted); }
 .trade-side button, .trade-send-pill button { height: var(--trade-button-height); font-size: var(--font-small); font-weight: 600; line-height: var(--trade-button-height); }
 .trade-side button { padding: 0 10px; white-space: nowrap; color: var(--color-white); background: color-mix(in srgb, var(--strategy-color) 60%, var(--color-white)); }
 /* Keep total padding; shift end labels toward their flat divider. */
@@ -496,7 +500,7 @@ button:disabled { cursor: default; opacity: .45; }
     background: repeating-linear-gradient(to top, transparent 0 1px, var(--holding-tree-dash-color) 1px 3px);
 }
 .holding-detail-node { position: absolute; z-index: 1; left: calc(var(--holding-tree-x) + 10px); top: 50%; transform: translateY(-50%); width: 5px; height: 5px; border: 1px solid currentColor; border-radius: 50%; color: var(--color-muted); background: var(--color-white); pointer-events: none; }
-.holding-trade:is([data-detail-kind="Sold"], [data-detail-kind="Stop"]) .holding-detail-node { background: currentColor; }
+.holding-trade:is([data-detail-kind="Sold"], [data-detail-kind="Cover"], [data-detail-kind="Stop"]) .holding-detail-node { background: currentColor; }
 [data-mode="review"] #symbols .symbol-row { touch-action: pan-y; }
 [data-mode="review"] #symbols .symbol-disclosure::before { opacity: 0; }
 :where([data-mode="review"]:not(.keyboard-row-nav)) #symbols .symbol-row:hover .symbol-disclosure::before { opacity: 1; }

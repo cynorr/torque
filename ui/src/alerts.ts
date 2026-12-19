@@ -1,6 +1,6 @@
 import type { ISeriesPrimitive, IPrimitivePaneRenderer, IPrimitivePaneView, SeriesAttachedParameter, PrimitiveHoveredItem } from 'lightweight-charts';
 import type { Panel } from './chart.js';
-import { $ } from './types.js';
+import { $, type AppMode } from './types.js';
 import { post } from './api.js';
 import { palette } from './palette.js';
 import { horizontalLines, nearPriceLine, panePoint, priceAtPointer } from './price-lines.js';
@@ -21,7 +21,7 @@ class AlertPrimitive implements ISeriesPrimitive {
     attached(parameter: SeriesAttachedParameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => {}; }
     updateAllViews() { this.layer.updateControls(); }
-    private renderer = horizontalLines(() => this.layer.rows().map(alert => ({ y: this.layer.coordinate(alert), color: alert.state === 'active' ? palette.ink : palette.muted })), true);
+    private renderer = horizontalLines(() => this.layer.rows().map(alert => ({ y: this.layer.coordinate(alert), color: alert.state === 'active' ? palette.ink : palette.muted, dash: 'alert' })));
     private arrowRenderer: IPrimitivePaneRenderer = { draw: target => target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
         for (const alert of this.layer.rows()) {
             const y = this.layer.coordinate(alert);
@@ -57,7 +57,9 @@ export class AlertChart {
         this.remove.type = 'button'; this.remove.className = 'alert-line-delete';
         this.remove.setAttribute('aria-label', 'Delete alert'); this.remove.title = 'Delete alert';
         this.remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>';
-        this.remove.addEventListener('click', () => { if (this.hovered) void this.controller.mutate({ action: 'delete', id: this.hovered }); });
+        this.remove.addEventListener('click', () => {
+            if (this.hovered && !this.panel.dailyView?.isPreviewing) void this.controller.mutate({ action: 'delete', id: this.hovered });
+        });
         capsule.append(this.priceLabel, this.remove); this.controls.append(capsule); host.append(this.controls);
         panel.candles.attachPrimitive(this.primitive);
         host.addEventListener('pointerdown', event => this.down(event), true);
@@ -70,11 +72,17 @@ export class AlertChart {
             if (this.suppressed) { event.preventDefault(); event.stopImmediatePropagation(); if (name === 'click') this.suppressed = false; }
         }, true);
     }
-    rows() { return this.controller.value?.alerts.filter(alert => alert.symbol === this.controller.symbol()) ?? []; }
+    rows() {
+        const symbol = this.controller.symbol(this.panel);
+        return symbol ? this.controller.value?.alerts.filter(alert => alert.symbol === symbol) ?? [] : [];
+    }
     cents(alert: PriceAlert) { return this.controller.preview?.id === alert.id ? this.controller.preview.cents : alert.price_cents; }
     coordinate(alert: PriceAlert) { return this.panel.candles.priceToCoordinate(this.cents(alert) / 100); }
-    hits(y: number) { return this.rows().filter(alert => nearPriceLine(this.coordinate(alert), y)); }
+    hits(y: number) {
+        return this.panel.dailyView?.isPreviewing ? [] : this.rows().filter(alert => nearPriceLine(this.coordinate(alert), y));
+    }
     updateControls() {
+        if (this.panel.dailyView?.isPreviewing) { this.controls.hidden = true; return; }
         const alert = this.rows().find(alert => alert.id === (this.drag?.alert.id ?? this.hovered));
         const pane = this.panel.chart.panes()[0].getHTMLElement();
         const y = alert ? this.coordinate(alert) : null, size = this.panel.chart.paneSize(0);
@@ -93,13 +101,16 @@ export class AlertChart {
     }
     private stop(event: PointerEvent) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
     private down(event: PointerEvent) {
-        if (event.button !== 0 || !this.controller.symbol()) return;
+        this.suppressed = false;
+        if (this.panel.dailyView?.isPreviewing) return;
+        const symbol = this.controller.symbol(this.panel);
+        if (event.button !== 0 || !symbol) return;
         const point = panePoint(this.panel, event);
         if (!point) return;
         // Pointerdown precedes the chart's mouse listeners, so alert gestures own this press.
         if (event.metaKey && event.altKey) {
             const price = this.panel.candles.coordinateToPrice(point.y);
-            if (price != null) { this.stop(event); void this.controller.create(price); }
+            if (price != null) { this.stop(event); void this.controller.create(symbol, price); }
             return;
         }
         if (this.remove.contains(event.target as Node)) {
@@ -109,7 +120,7 @@ export class AlertChart {
         }
         const hits = this.hits(point.y);
         const capsule = this.controls.contains(event.target as Node);
-        if (!hits.length && !capsule) { this.controller.choose(''); this.suppressed = false; return; }
+        if (!hits.length && !capsule) { this.controller.choose(''); return; }
         const previous = hits.findIndex(alert => alert.id === this.controller.selected);
         const alert = capsule ? this.rows().find(alert => alert.id === this.hovered)! : hits[(previous + 1) % hits.length];
         const host = event.currentTarget as HTMLElement;
@@ -123,6 +134,7 @@ export class AlertChart {
         host.setPointerCapture(event.pointerId);
     }
     private move(event: PointerEvent) {
+        if (!this.controller.active()) return;
         if (!this.drag) {
             if (this.controls.contains(event.target as Node)) return;
             const point = panePoint(this.panel, event), hits = point ? this.hits(point.y) : [];
@@ -147,7 +159,7 @@ export class AlertChart {
         if (drag.moved) void this.controller.mutate({ action: 'rearm', id: drag.alert.id, generation: drag.alert.generation, price: drag.price });
         this.controller.redraw();
     }
-    cancel() { if (this.drag) this.controller.preview = undefined; this.drag = undefined; this.hovered = ''; this.controller.redraw(); }
+    cancel() { if (this.drag) this.controller.preview = undefined; this.drag = undefined; this.hovered = ''; this.suppressed = false; this.controller.redraw(); }
 }
 
 export class AlertController {
@@ -156,11 +168,11 @@ export class AlertController {
     preview?: { id: string; cents: number };
     private layers: AlertChart[];
     private error = '';
-    constructor(panels: Panel[], public symbol: () => string, private mode: () => 'scan' | 'monitor',
-                private created: (symbol: string) => Promise<void>, private changed: (value: AlertState) => void) {
+    constructor(panels: Panel[], private displayedSymbol: (panel: Panel) => string, private mode: () => AppMode,
+                private changed: (value: AlertState) => void) {
         this.layers = panels.map(panel => new AlertChart(panel, this));
         document.addEventListener('keydown', event => {
-            if ((event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
+            if (!this.active() || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
             if (event.key === 'Escape') { this.layers.forEach(layer => layer.cancel()); this.choose(''); }
             if (event.key === 'Backspace' && this.mode() !== 'scan' && this.selected &&
                 !(event.target as HTMLElement).closest('#symbols')) {
@@ -169,6 +181,8 @@ export class AlertController {
             }
         }, true);
     }
+    active() { return this.mode() !== 'review'; }
+    symbol(panel: Panel) { return this.active() ? this.displayedSymbol(panel) : ''; }
     update(value: AlertState) {
         this.value = value;
         if (!value.alerts.some(alert => alert.id === this.selected)) this.selected = '';
@@ -177,18 +191,16 @@ export class AlertController {
     choose(id: string) { this.selected = id; this.redraw(); }
     changeSymbol() { this.layers.forEach(layer => layer.cancel()); this.choose(''); this.error = ''; this.render(); }
     redraw() { this.layers.forEach(layer => layer.primitive.requestUpdate()); }
-    async mutate(payload: object): Promise<boolean> {
+    async mutate(payload: object) {
+        if (!this.active()) return;
         try {
             const value = await post<AlertState>('alerts', payload);
             this.update(value);
-            this.error = ''; this.render(); return true;
-        } catch (error) { this.error = (error as Error).message; this.render(); return false; }
+            this.error = ''; this.render();
+        } catch (error) { this.error = (error as Error).message; this.render(); }
     }
-    async create(price: number) {
-        const target = this.symbol();
-        if (await this.mutate({ action: 'create', symbol: target, price, mode: this.mode() })) {
-            try { await this.created(target); } catch (error) { this.error = (error as Error).message; this.render(); }
-        }
+    create(symbol: string, price: number) {
+        return this.mutate({ action: 'create', symbol, price, mode: this.mode() });
     }
     async read(symbol: string) {
         if (this.value?.unread.some(notice => notice.symbol === symbol)) await this.mutate({ action: 'read', symbol });
@@ -200,8 +212,8 @@ export class AlertController {
         }
     }
     private render() {
-        warningCapsule($('alert-trigger-warning'), this.value?.error ? 'Alert trigger could not be saved' : '');
-        warningCapsule($('alert-sound-warning'), this.value?.sound.error ? 'Alert sound unavailable' : '');
-        warningCapsule($('alert-action-error'), this.error);
+        warningCapsule($('alert-trigger-warning'), this.active() && this.value?.error ? 'Alert trigger could not be saved' : '');
+        warningCapsule($('alert-sound-warning'), this.active() && this.value?.sound.error ? 'Alert sound unavailable' : '');
+        warningCapsule($('alert-action-error'), this.active() ? this.error : '');
     }
 }

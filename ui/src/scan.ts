@@ -4,7 +4,8 @@ import { FilterPanel, matchesFilters, type Field } from './filters.js';
 import { tagChanged, tagFiltersChanged, tagRole, withSavedTag, type Preferences, type Tag, type TagRole } from './tags.js';
 import { TAG_ICONS, tagAppearance, tagLogo, type TagAppearance, type TagIcon } from './tag-appearance.js';
 import type { ListState } from './list.js';
-import { countBadge, rowTags } from './board.js';
+import { rowTags } from './board.js';
+import { listNavigation } from './list-controls.js';
 
 const rank = (row: Ticker, field: string) => typeof row[field] === 'number' ? row[field] as number : Infinity;
 
@@ -39,10 +40,6 @@ export class ScanControls {
             });
             this.render();
         });
-        $('scan-lists').addEventListener('click', event => {
-            const group = (event.target as HTMLElement).closest<HTMLElement>('[data-list]')?.dataset.list;
-            if (group && this.preferences) { this.preferences.activeList = group; this.render(); this.changed(); void this.persist(this.preferences); }
-        });
         this.sortControl.id = 'scan-sort';
         this.sortControl.setAttribute('aria-label', 'Scan sort');
         this.sortControl.title = 'Sort by return from low · values show 1M / 3M / 6M';
@@ -53,8 +50,6 @@ export class ScanControls {
             this.preferences!.sort = (event.target as HTMLSelectElement).value; this.changed(); void this.persist(this.preferences!);
         });
         $('scan-date').addEventListener('change', event => { void this.action('scan', { date: (event.target as HTMLSelectElement).value }); });
-        $('scan-refresh').addEventListener('click', () => { void this.action('scan', { generate: true }); });
-        $('scan-refresh').title = 'Refresh latest lists from automatic rules; clear daily manual adjustments; reuse prepared data';
         $('scan-tags').addEventListener('click', event => {
             const id = (event.target as HTMLElement).closest<HTMLElement>('[data-tag]')?.dataset.tag;
             if (id) this.protectDraft(() => {
@@ -204,10 +199,16 @@ export class ScanControls {
         $('filter-editor').hidden = !this.editorOpen;
         $('filter-toggle').setAttribute('aria-expanded', String(this.editorOpen));
         const available = this.available(this.rows);
-        $('scan-lists').querySelectorAll<HTMLButtonElement>('[data-list]').forEach(button => {
-            const group = button.dataset.list!, count = available.filter(row => row.status === group && matchesTag(row, this.draft!, this.useAssignedTags())).length;
-            button.replaceChildren(group[0].toUpperCase() + group.slice(1), countBadge(count));
-            button.classList.toggle('active', group === this.activeList); button.disabled = this.pending;
+        const tabs = ['Discover', 'Focus', 'Excluded'].map(label => {
+            const id = label.toLowerCase();
+            return { id, label, count: available.filter(row => row.status === id && matchesTag(row, this.draft!, this.useAssignedTags())).length };
+        });
+        listNavigation('Scan list', tabs, this.activeList, group => {
+            this.preferences!.activeList = group;
+            this.render(); this.changed(); void this.persist(this.preferences!);
+        }, () => { void this.action('scan', { generate: true }); }, {
+            date: true, pending: this.pending, running: this.serverRunning,
+            title: 'Refresh latest lists from automatic rules; clear daily manual adjustments; reuse prepared data',
         });
         const displayPriority = (tag: Tag) => tagRole(tag) === 'setup' ? 0 : ['earnings', 'extended', 'broken', 'under50'].includes(tagRole(tag)) ? 2 : 1;
         $('scan-tags').replaceChildren(...[...this.preferences.tags].sort((a,b) => displayPriority(a) - displayPriority(b)).map(tag => {
@@ -233,7 +234,6 @@ export class ScanControls {
         $('filter-rules').querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button').forEach(node => { node.disabled = this.pending; });
         this.panel?.render(this.draft.filters, available);
         $('filter-count').textContent = String(Object.keys(this.draft.filters).length);
-        ($('scan-refresh') as HTMLButtonElement).disabled = this.pending || this.serverRunning;
         for (const id of ['scan-date', 'tag-name', 'tag-cancel', 'tag-delete', 'clear-filters', 'tag-icon', 'tag-color', 'tag-background'])
             ($(id) as HTMLInputElement | HTMLButtonElement).disabled = this.pending;
     }

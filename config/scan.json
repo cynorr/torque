@@ -4,5 +4,7 @@
   "minimum_mdv20_usd": 15000000,
   "minimum_adr20_percent": 4,
   "close_price_above_usd": 5,
-  "momentum_top_n": 75
+  "momentum_top_n": 75,
+  "massive": {"ready_at_et": "21:00"},
+  "review": {"post_event_days": 30}
 }

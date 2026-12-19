@@ -1,12 +1,14 @@
 # 看盘服务运行逻辑
 
-更新：2026-11-24。面向使用者；实现入口见 [development.md](development.md)，UI 总入口为 [ui.md](ui.md)，图表交互见 [chart-ui.md](chart-ui.md)，持仓显示见 [schwab.md](schwab.md)。
+更新于 2026-12-12。见 [实现维护](development.md)、[UI](ui.md)、[图表交互](chart-ui.md) 与 [持仓显示](schwab.md)。
 
 ## Alert 与入选规则
 
-Alert 的范围、Regular 触发、Scan/Monitor 共用、持久化、图表操作、统一未读提醒与后台声音只在 [alert.md](alert.md) 维护。手动及 Alert 移入 Focus 的重新分类与 section 首位规则只在 [list-design.md](list-design.md#统一移入-focus) 维护。两项已接入现有后台；实际验证范围见 [validation.md](validation.md)。
+Scan 画线与名单操作各自保存。价格线的触发范围、持久化、图表操作与后台声音见 [Alert](alert.md)。移入 Focus 的分类与顺序见 [List 设计](list-design.md#统一移入-focus)。
 
-Alert 悬停价格胶囊、双图改价及其删除操作见 [Alert 图表交互](alert.md#图表交互)；图表统一线段虚线、横纵独立的自由十字线和 Vol 显示只在 [Chart UI](chart-ui.md) 维护。
+Alert 悬停价格胶囊、双图改价及其删除操作见 [Alert 图表交互](alert.md#图表交互)。Alert 与十字线线型、横纵独立的自由十字线和 Vol 显示见 [Chart UI](chart-ui.md)。
+
+三种模式共用蜡烛绘制和横轴手势，详见 [Chart UI](chart-ui.md#layout-and-shared-defaults)。Daily 的常规比例、F 纵向预览与越界显示见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
 
 当天自动报警可以盘前暂停或恢复，界面按后端保存的状态显示图标。行为见 [暂停自动报警](alert.md#暂停自动报警)。
 
@@ -28,9 +30,11 @@ Quote 统一接收和校验，regular 与 extended 按时段保存最新值，qu
 
 Monitor 只显示 Schwab 原生账户，一个 symbol 一行。持仓、活动 Entry/Stop 和 Sold Today 与 Focus 共享底层行情，归属和选择独立。名单前端屏蔽当前账户展示的 symbol，workspace 保留原归属。主行以单一标记表示活动买单或当日买入。展开明细按券商订单区分 Entry 和保护 Stop。账户字段、标记、历史链、布局及账户刷新只在 [Schwab 账户与交易](schwab.md) 维护。
 
+Monitor 双图可分别改未成交 Buy Stop 的买入价和保护价，也可单独修改已激活的保护 Stop。双图按提交确认状态区分挂单和草稿，线型见 [Trade 图形](ui.md#trade-图形)，提交规则见 [Schwab 交易区](schwab.md#交易区与图上操作)。
+
 ## Scan 与后台数据任务
 
-启动默认Monitor，可用 --mode scan。所有浏览器会话共享Scan/Monitor选择；Longbridge、Schwab与Alert后台持续运行。Scan使用Massive日线，切回Monitor复用行情连接与缓存。Scan Mock只开放Scan；独立模拟器提供SIM标识的只读Monitor双图，不读取真实券商凭证。
+正式服务默认 Monitor，也可用 --mode scan 或 --mode review。所有浏览器共享模式选择。Longbridge、Schwab 和 Alert 后台持续运行，Monitor 复用原有连接与缓存。Scan Mock 只开放 Scan，独立模拟器提供 SIM 标识的双图。
 
 Scan 读取上游 runtime/massive/daily.sqlite3，截至选择日期最近最多1000根日 K，只有closed日图，没有实时active或分钟线。Focus 在Scan中也使用该上游来源；切回Monitor才使用runtime/longbridge/bars.sqlite3与SDK实时candle。两者复用同一Daily图表和计算，不拼接两个供应商的历史。
 
@@ -38,9 +42,15 @@ Massive 数据要求、拆股/整数成交量、来源时段与筛选配置统�
 
 全市场完成日期由上游提交 metadata.completed_date 发布；不从 MAX(ts) 猜测完成状态。页面 Refresh 补齐并打开最新可用日，完成的步骤跳过，也不重算日期下拉框当前选中的旧日。指定日重算只由 CLI 的 scan --date D 执行；不带 --date 的 scan 命令重算本地库最新完成日。GET和图表选择不生成。内置Massive准备成功后自动生成截面；显式外部SQLite入口仍只读，普通 Refresh 仅生成缺失的最新日截面，但即使准备跳过仍清理人工状态并重新分类。日期下拉框仅显示已生成的日期。
 
-正式服务启动触发一次Massive后台准备，依次完成Daily、split、SQLite和features；已有目标日及匹配行情版本的完整产物则跳过。免费Nasdaq目录由独立脚本维护；缺失/损坏或配置错误先于Massive请求失败，保留旧结果并提示。网络获取按数据要求有界重试；本地构建失败直接报错，派生SQLite删除后在下次运行重建。没有定时轮询。手动脚本与页面Refresh复用同一流程，GET、图表和切页不触发下载；同一时刻仅一份准备任务。
+正式服务启动、新成熟交易日和手动 Refresh 共用 Massive 准备入口。Scan 优先，Review 在页间让位并保存续传进度。GET、切图和切模式仅读取。调度与失败语义见 [Massive 数据要求](massive-data.md#成熟日与调度)。
 
-Daily与split统一按最新成熟交易日判断，保留ET18点门槛；周末/休市日不重复获取或构建。获取范围见数据要求。SQLite普通新日直接追加；旧raw或split结果变化则删除后全量重建。构建失败报错并删除不完整库，不做失败回滚。状态统一写runtime/pipeline-status.json；Daily、split、bars、features分别记录当前状态和成功产物。正常时日期下拉即可表示已生成日，不重复显示Ready日期/完成时间；仅未完成、处理中或失败时提示目标日及状态。候选配置/目录修改由CLI主动重算，不做自动版本重算，操作见 [Massive 操作](../README.md#massive-操作)。自动完成只让跟随最新日的页面继续跟随，历史日期保持不变；手动Refresh即使跳过全部步骤，也打开最新可用日。后台忙不阻止展示切换。
+自动完成只更新正在跟随最新日的 Scan 页面，保留历史日期选择。手动 Refresh 打开最新可用日。准备中仍可看现有行情和切换模式。候选配置和目录修改由 CLI 主动重算。详见 [Massive 操作](../README.md#massive-操作)。
+
+## Review
+
+历史成交和 Focus 使用独立复盘名单。Daily 复用 Massive 已发布数据，与下载的盘中周期独立就绪。复盘名单独立于实时订阅、提醒和交易操作。需求、数据范围、搜索与图表见 [Review](review.md)。
+
+三个模式预读当前名单的短窗，并为其他模式保留入口。切股先显示已缓存的行情，回看按视口连续读取本地历史。图表显示规则见 [Chart UI](chart-ui.md#chart-preloading-and-historical-windows)。
 
 ## List、Tag 与 Filter
 
@@ -64,7 +74,7 @@ Tag 图案与颜色独立保存，只影响展示；改名保留已有图案绑�
 
 Scan 名单、Monitor Focus 和 Holdings 共用 Symbol 主行、方向键导航及鼠标悬停反馈。方向键选中一行后，悬停高亮等到鼠标输入恢复。详见 [名单导航](list-interactions.md#导航与快捷键)。
 
-搜索仍使用列表上方Search与/入口。Monitor通过主账号Longbridge context的static_info验证新股票；Scan只读本地Daily。查询不写名单、不订阅。确认 Add 后默认加入 Focus，Focus section 的 + 使用指定组；具体入口与排序交互统一见 List UI。盘中可以调整主 section，逐股 Tag 仍由保存的条件计算。保存失败回退内存并显示错误。
+搜索使用三种模式共用顶栏的 Search 与 `/` 入口。Monitor 通过主账号 Longbridge context 的 static_info 验证新股票，Scan 只读本地 Daily。查询不写名单、不订阅。Add 的目标和排序见 [List 交互](list-interactions.md#search-与-add)。盘中可以调整主 section，逐股 Tag 仍由保存的条件计算。保存失败回退内存并显示错误。
 
 一个watchdog原生事件监听days，新日期workspace出现自动跟随；Monitor始终使用最新名单，历史Scan只读。外部修改自动重读，Focus变更立即同步行情范围；已有行情状态复用，排序/主section移动不重下载。只有同时不在Focus和Holdings才退订；已有行情缓存保留；重新加入按 Longbridge 数据要求初始化。两类实时列表都为空时清空图表并保留搜索入口。`--symbols`会话始终限制指定Focus子集并禁用编辑；模拟器只写临时名单。
 
@@ -76,7 +86,7 @@ Longbridge 调度、重试、恢复与窗口状态统一见 [longbridge-data.md]
 
 官方 Daily、5m、15m、30m 的 closed 数据存 SQLite，SDK open candle 和指标保留在内存。Intraday 的整点 1h 从统一的 30m 序列生成。数据口径、初始化和恢复见 [Longbridge 数据说明](longbridge-data.md)。
 
-Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见 [周期控件](chart-ui.md#mouse-zoom-and-periods)。所有 chart 使用统一、可人工调整的初始 bar spacing；常规可见历史长度随间距与面板宽度变化。Daily使用近期已完成收盘中位数锚点和统一线性百分比/间距比例，横纵等比缩放；远端历史、报价和价格线不扩大常规视图。Daily 的 Reset 与 F 价格预览只改变显示，历史Scan不跳日期，也不触发下载；Intraday保留原生缩放。背景、参数、参考线和完整交互只在 [Chart UI / Daily setup scale](chart-ui.md#daily-setup-scale) 维护。
+Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见 [周期控件](chart-ui.md#mouse-zoom-and-periods)。所有 chart 使用统一、可人工调整的初始 bar spacing。常规可见历史长度随间距与面板宽度变化。Daily 使用近期已完成收盘中位数锚点和跨股票统一的固定线性百分比比例，横向独立缩放。远端历史、报价和价格线不扩大常规视图。Daily 的 Reset 和 F 使用已可用的图表数据，历史 Scan 保持选中日期。F 期间横向平移按常规规则读取历史窗口。Intraday 保留原生缩放。Monitor 的 Intraday 表头以当前股票的 Schwab 双边报价优先，缺任一侧时显示图表现价。图表参数和布局见 [Chart UI](chart-ui.md)。
 
 所有图表下方面板显示成交额及后端计算的五交易日成交额比较，tooltip保留原始股数；显示与缺失规则只在 [Turnover comparison](chart-ui.md#turnover-comparison) 维护。Intraday State 的量比、等级、排序和现有报警继续使用原始 volume，本轮不迁移报警。
 
@@ -88,8 +98,12 @@ Intraday 默认显示 1h，手选周期在当前页面按 symbol 保留，详见
 
 刷新与 Ready 的数据含义见 [Longbridge 数据要求](longbridge-data.md#闭合刷新失败与状态)；Loading、Refreshing、Ready 与错误的显示只在 [Chart status](chart-ui.md#chart-status) 维护。
 
-全站故障按 [Warning](ui.md#warning) 在全局或受影响的位置显示。全局断线期间保留当前有效行情，局部提示按来源的成功结果解除。Schwab 交易反馈与 Alert 未读状态各自沿用模块生命周期。
+全站故障按 [Warning](ui.md#warning) 在全局或受影响的位置显示。全局断线期间保留当前有效行情，局部提示按来源的成功结果解除。Schwab 的价差高亮见 [交易区](schwab.md#交易区与图上操作)，提交失败提示见 [风控](schwab.md#风控与写入契约)。Alert 未读状态沿用模块生命周期。
 
 ## Schwab 账户与交易
+
+Schwab 授权失效时，Monitor 的 Holdings 提供 [Re-authorize](schwab.md#重新授权)，重新授权后自动恢复账户和 Streaming。
+
+Monitor 的 Intraday Reset 同时刷新所选股票的 Bid/Ask。报价恢复规则见 [Schwab Streaming](schwab.md#实现入口与接口)。
 
 Monitor整合Longbridge看盘与Schwab账户、订单、成交历史和显式交易。Scan与Monitor使用同一份Schwab持仓风险身份，切换不改变账户口径或停止任务。字段、FIFO Days/整轮Sold/NEW、买卖数量档位与比例预设、共用Send及金融写入契约只在 [Schwab账户与交易](schwab.md) 维护。

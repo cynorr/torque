@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activeOrders, entryAmount, holdingTag, holdingDetails } from '../public/schwab-data.js';
 
-const order = (id, changes={}) => ({order_id:id,parent_order_id:null,symbol:'XYZ',instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',status:'WORKING',quantity:'100',filled_quantity:'0',stop_price:'48',cancelable:true,editable:true,child_orders:[],executions:[],...changes});
+const order = (id, changes={}) => ({order_id:id,parent_order_id:null,symbol:'XYZ',instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',status:'WORKING',quantity:'100',stop_price:'48',cancelable:true,editable:true,child_orders:[],executions:[],...changes});
 const position = {symbol:'XYZ',quantity:'80',average_price:'50',market_value:'4400',open_profit_loss:'400'};
 const row = changes => ({symbol:'XYZ.US',ticker:'XYZ',kind:'holding',position,orders:[],sold_today:null,trades:[],holding_days:10,days_over_year:false,sold_percent:null,is_new:false,...changes});
 const trade = (id, side, changes={}) => ({order_id:id,side,time:'2026-11-18T15:00:00Z',date:'2026-11-18',quantity:'100',price:'50',amount:'5000',pnl:null,pnl_percent:null,holding_days:null,...changes});

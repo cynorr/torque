@@ -8,16 +8,8 @@ import math
 import pandas as pd
 
 from .calendar import ET
-from .indicators import series, preview, daily_summary, turnover_context, turnover_comparison, true_range, wilder_atr
-from .storage import Bar, bar_row
-
-
-def _hour_row(parts):
-    amounts = [part.get('turnover') for part in parts]
-    return {'time': parts[0]['time'], 'open': parts[0]['open'], 'close': parts[-1]['close'],
-            'high': max(part['high'] for part in parts), 'low': min(part['low'] for part in parts),
-            'volume': sum(part['volume'] for part in parts),
-            'turnover': sum(amounts) if None not in amounts else None}
+from .indicators import closed_series, preview, daily_summary, turnover_comparison, true_range, wilder_atr
+from .storage import Bar, aggregate_bar, bar_row
 
 
 class ChartCache:
@@ -26,6 +18,7 @@ class ChartCache:
         self.live, self.live_revisions = {}, {}
         self.history, self.dependencies, self.summaries = {}, {}, {}
         self.trade_atrs = {}
+        self.revision = 0
 
     def apply_candle(self, symbol, tf, row):
         return self.apply_candles(symbol, tf, [row])
@@ -70,17 +63,13 @@ class ChartCache:
                           if datetime.fromtimestamp(ts, ET).date() == today and self.calendar.bar_end(ts, tf) <= now}
                 merged.update((bar.ts, bar_row(bar)) for bar in self.store.window(symbol, tf))
                 rows = [dict(merged[ts]) for ts in sorted(merged)]
-            amounts = turnover_context(rows, tf)
-            for row in rows:
-                row['turnover_comparison'] = turnover_comparison(row, tf, self.calendar, amounts)
             previous = self.history.get(key)
-            if previous is None or previous[1] != rows:
-                revision = previous[0] + 1 if previous else 1
-                base = series(rows, sma_period=50 if tf == '1d' else 65)
-                base['turnover_context'] = amounts
+            base = closed_series(rows, tf, self.calendar, previous[1] if previous else None)
+            if base is not None:
+                self.revision += 1
                 bars = [Bar(symbol, tf, row['time'], row['open'], row['high'], row['low'],
                             row['close'], row['volume'], row.get('turnover')) for row in rows]
-                self.history[key] = revision, rows, base, bars
+                self.history[key] = self.revision, rows, base, bars
             self.dependencies[key] = dependency
         return self.history[key]
 
@@ -92,7 +81,7 @@ class ChartCache:
                     break
                 parts = [halves.get(ts) for ts in range(start, end, 30 * 60)]
                 if all(parts):
-                    yield _hour_row(parts)
+                    yield aggregate_bar(start, parts)
 
     def forming(self, symbol, tf, now):
         start = self.calendar.active_start(tf, now)
@@ -110,7 +99,7 @@ class ChartCache:
         if not halves or halves[-1]['time'] != start:
             return None
         parts = [halves[-1], active] if active is not None else [halves[-1]]
-        return _hour_row(parts)
+        return aggregate_bar(start, parts)
 
     def chart(self, symbol, tf, now, known_revision=None):
         revision, rows, base, _ = self.closed(symbol, tf)

@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import math
+from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from .daily import shift_year
+from .pages import pages
 from ..storage import atomic_json
 
 BASE_URL = 'https://api.massive.com/stocks/v1/splits'
@@ -38,7 +40,11 @@ def check_rows(rows, start, end):
 def read_existing(path):
     if not Path(path).exists():
         return None
-    data = json.loads(Path(path).read_bytes())
+    return split_snapshot(Path(path).read_bytes())
+
+
+def split_snapshot(contents):
+    data = json.loads(contents)
     if not isinstance(data, dict) or data.get('status') != 'OK':
         raise ValueError('Invalid local split snapshot')
     start, end = (date.fromisoformat(data[key]) for key in ('start_date', 'end_date'))
@@ -46,6 +52,23 @@ def read_existing(path):
         raise ValueError('Invalid local split coverage or result count')
     rows = check_rows(data['results'], start, end)
     return {'start_date': start, 'end_date': end, 'results': rows}
+
+
+def split_factors(snapshot):
+    factors = defaultdict(list)
+    for row in snapshot['results']:
+        ratio = float(row['split_from']) / float(row['split_to'])
+        if not math.isfinite(ratio) or ratio <= 0:
+            raise ValueError('Invalid split adjustment factor')
+        factors[row['ticker']].append((row['execution_date'], ratio))
+    return factors
+
+
+def split_factor(factors, day):
+    factor = math.prod(ratio for execution, ratio in factors if day < execution)
+    if not math.isfinite(factor) or factor <= 0:
+        raise ValueError('Cumulative split factor is invalid')
+    return factor
 
 
 def merge(existing, fresh, refresh_start, target):
@@ -65,19 +88,11 @@ async def update(path, target, fetch_json):
     start = shift_year(target, -2)
     query = urlencode({'execution_date.gte': start.isoformat(), 'execution_date.lte': target.isoformat(),
                        'limit': 5000, 'sort': 'execution_date.asc'})
-    url, rows, seen = f'{BASE_URL}?{query}', [], set()
-    while url:
-        parts = urlsplit(url)
-        if parts.scheme != 'https' or parts.hostname != 'api.massive.com' or parts.path != '/stocks/v1/splits' or url in seen:
-            raise ValueError('Invalid or repeated Massive split page')
-        seen.add(url)
-        data = await fetch_json(url)
-        if not isinstance(data, dict) or data.get('status') != 'OK':
+    rows = []
+    async for data in pages(f'{BASE_URL}?{query}', fetch_json):
+        if data.get('status') != 'OK':
             raise ValueError('Massive split response is unsuccessful')
         rows.extend(check_rows(data.get('results', []), start, target))
-        url = data.get('next_url')
-        if url is not None and not isinstance(url, str):
-            raise ValueError('Invalid Massive split next page')
     result = merge(existing, rows, start, target)
     atomic_json(Path(path), result)
     return result

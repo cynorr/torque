@@ -15,11 +15,22 @@ from .calendar import ET, PHASES, TradingCalendar
 
 log = logging.getLogger(__name__)
 
-BAR_SCHEMA = '''CREATE TABLE bars (
+BAR_SCHEMA = '''CREATE TABLE IF NOT EXISTS bars (
     symbol TEXT NOT NULL, timeframe TEXT NOT NULL, ts INTEGER NOT NULL,
     open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
     close REAL NOT NULL, volume INTEGER NOT NULL, turnover REAL,
     PRIMARY KEY(symbol, timeframe, ts));'''
+
+
+def connect_readonly(path, *, timeout=5.0):
+    db = sqlite3.connect(f'{Path(path).resolve().as_uri()}?mode=ro', uri=True, timeout=timeout)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def validate_ohlc(values):
+    if any(not math.isfinite(v) or v <= 0 for v in values):
+        raise ValueError('OHLC must be finite and positive')
 
 
 @dataclass(frozen=True)
@@ -39,11 +50,7 @@ class Bar:
         return self.low > min(self.open, self.close) or self.high < max(self.open, self.close) or self.high < self.low
 
     def validate(self, calendar: TradingCalendar, now: int, *, closed=True) -> None:
-        if self.timeframe not in PHASES:
-            raise ValueError('Only official periods may be persisted')
-        values = (self.open, self.high, self.low, self.close)
-        if any(not math.isfinite(v) or v <= 0 for v in values):
-            raise ValueError('OHLC must be finite and positive')
+        validate_ohlc((self.open, self.high, self.low, self.close))
         if not isinstance(self.volume, int) or isinstance(self.volume, bool) or self.volume < 0:
             raise ValueError('Volume must be a nonnegative integer')
         if self.turnover is not None and (not math.isfinite(self.turnover) or self.turnover < 0):
@@ -80,7 +87,7 @@ class BarStore:
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=NORMAL')
-        self.db.executescript(BAR_SCHEMA.replace('CREATE TABLE bars', 'CREATE TABLE IF NOT EXISTS bars') + '''
+        self.db.executescript(BAR_SCHEMA + '''
             CREATE TABLE IF NOT EXISTS batches (
                 symbol TEXT NOT NULL, timeframe TEXT NOT NULL,
                 payload TEXT NOT NULL,
@@ -101,6 +108,8 @@ class BarStore:
     def upsert(self, bars: list[Bar], now: int, batch: dict | None = None, *, replace=False) -> None:
         for bar in bars:
             self.check(bar.symbol)
+            if bar.timeframe not in PHASES:
+                raise ValueError('Only official periods may be persisted')
             bar.validate(self.calendar, now)
         keys = {(b.symbol, b.timeframe) for b in bars}
         if batch:
@@ -190,3 +199,11 @@ def append_ohlc_log(path, anomalies):
 def bar_row(bar):
     return {'time': bar.ts, 'open': bar.open, 'high': bar.high, 'low': bar.low,
             'close': bar.close, 'volume': bar.volume, 'turnover': bar.turnover}
+
+
+def aggregate_bar(start, parts):
+    amounts = [part.get('turnover') for part in parts]
+    return {'time': start, 'open': parts[0]['open'], 'close': parts[-1]['close'],
+            'high': max(part['high'] for part in parts), 'low': min(part['low'] for part in parts),
+            'volume': sum(part['volume'] for part in parts),
+            'turnover': sum(amounts) if None not in amounts else None}

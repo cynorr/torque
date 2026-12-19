@@ -1,6 +1,6 @@
 # 开发维护手册
 
-更新：2026-11-24。开发先遵循 [development-principles.md](development-principles.md)。此文件供 Codex/Claude Code 和维护者使用；产品行为以 [behavior.md](behavior.md) 为准；Longbridge 行情要求只在 [longbridge-data.md](longbridge-data.md) 维护，多账号与访问台账只在 [longbridge-accounts.md](longbridge-accounts.md) 维护，Alert 独立需求见 [alert.md](alert.md)。UI 总入口为 [ui.md](ui.md)，通用图表详细要求只在 [chart-ui.md](chart-ui.md)、持仓 UI 只在 [schwab.md](schwab.md) 维护。历史证据见 [validation.md](validation.md)。
+更新于 2026-12-10。开发先遵循 [development-principles.md](development-principles.md)。此文件供 Codex/Claude Code 和维护者使用；产品行为以 [behavior.md](behavior.md) 为准；Longbridge 行情要求只在 [longbridge-data.md](longbridge-data.md) 维护，多账号与访问台账只在 [longbridge-accounts.md](longbridge-accounts.md) 维护，Alert 独立需求见 [alert.md](alert.md)。UI 总入口为 [ui.md](ui.md)，通用图表详细要求只在 [chart-ui.md](chart-ui.md)、持仓 UI 只在 [schwab.md](schwab.md) 维护。历史证据见 [validation.md](validation.md)。
 
 ## 文件与依赖
 
@@ -11,13 +11,16 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 | 文件 | 唯一职责 |
 | --- | --- |
 | data_service/__main__.py | CLI、单实例锁、生命周期、有限运行报告 |
-| workbench.py | 同一Workspace、Scan/Monitor展示、两种模式共用的名单Quote范围、持续后台行情/账户及本地Scan API |
+| workbench.py | 三个模式、共用 Massive 调度、持续行情与账户后台、名单 API |
 | paths.py / network.py | 唯一runtime布局、共用HTTP session创建与显式代理配置；各数据源自行管理连接和额度 |
 | massive/daily.py / splits.py / build.py | 原始Daily补文件、两年split覆盖、新日增量追加；输入修订或失败后从raw全量重建派生SQLite |
+| massive/history.py | 读取 Massive Daily 完成日和图表，Scan 与 Review 共用版本缓存 |
 | additional_info/symbol_directory.py / scripts/pull_symbol_directory.py | 独立免费Nasdaq目录获取/校验/原子发布；仅保存.US官方ETF标记，用于扫描资格 |
 | massive/settings.py / config/scan.json | Massive凭证、目录定位与候选配置读取，不做自动版本跟踪 |
-| massive/pipeline.py | 一次准备任务、阶段重试、产物核对及统一Ready状态 |
-| scan.py | 上游只读连接、完成日截面/发布、Scan 日图 |
+| massive/pipeline.py | Scan 阶段准备及 Ready 状态，Massive 共用会话、限速和请求重试 |
+| massive/intraday.py / pages.py | Regular 5m 单页获取与校验，Massive 共用分页 |
+| review.py | 复盘 SQLite、可续传下载与覆盖、Focus 快照投影、Schwab 成交归档和盘中版本 |
+| scan.py | 完成日特征、扫描截面与名单发布 |
 | features/atomic.py / screening.py / snapshot.py / events.py | 行情原子纯算子、初筛/排名、每只一次截面组装；events为不依赖数据源或存储的日期特征 |
 | preferences.py / list_rules.py | Tag 用途和保存契约（含独立外观 metadata）；共享字段目录；纯匹配与自动三名单分类，外观不参与分类 |
 | config.py | 当前Focus解析、统一后端凭证JSON直接取值与错误脱敏；不另做凭证类型/非空校验 |
@@ -32,11 +35,15 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 | chart_cache.py / indicators.py | SDK当天序列与官方closed统一读取、revision/指标缓存；唯一指标公式 |
 | http_api.py | aiohttp 静态页面、诊断 HTTP、List mutation、WebSocket/Origin 校验 |
 | ui/src/main.ts / types.ts | WS 选择与重连、按 symbol 保存在页面内存的 Intraday 周期、显示状态、契约 |
+| data_service/chart_window.py | 从完整指标序列按根数、页或时间戳选出图表窗口 |
+| ui/src/chart-history.ts / chart-viewport.ts | 按模式预读与版本合并，维护当前图表的历史页、视口及分段提交 |
 | ui/src/list.ts | 统一内联搜索/新增、输入查询生命周期、置顶与拖动/快捷键移动、折叠、共用列定义和按字段更新行 |
 | ui/src/scan.ts / filters.ts / tags.ts / board.ts | 日期/三列表、统一可见结果与持仓屏蔽、Tag 条件/外观草稿、分组/列定义和Scan格式化 |
+| ui/src/list-controls.ts / symbol-row.ts | 共用列表导航、Section、搜索候选、Symbol 行和展开树 |
+| ui/src/review.ts / review-charts.ts | Review 周分组、tab 状态、事件标记与视口 |
 | ui/src/tag-appearance.ts | 内置轮廓图案、旧 Tag 外观默认值与共用 SVG 渲染 |
 | scripts/build_scan_mock.py | 明确指定目录的合成日 K/截面/测试名单 |
-| ui/src/chart.ts / chart-settings.ts / daily-chart-view.ts / layout.ts | 共用图表/成交额显示与参数、Daily 坐标策略/等比缩放/全貌预览及裁切 primitive、交易日联动、等宽图表组与List宽度 |
+| ui/src/chart.ts / chart-settings.ts / chart-candles.ts / daily-chart-view.ts / layout.ts | 共用图表与蜡烛渲染、Daily 固定比例与 F 预览及越界绘制、交易日联动、等宽图表组与 List 宽度 |
 | simulator/market.py / server.py | 隔离历史/Quote/时钟，复用正式流程，单一网站入口 |
 | scripts/live_check.py | 明确执行的有界 live 验收；临时bars库、正式访问台账及所属账号context |
 | data_service/additional_info/ / scripts/pull_additional_info.py | 独立Nasdaq公司资料/财报获取、Python清理、业务SQLite/内存缓存和后台调度；先读模块AGENTS.md |
@@ -44,17 +51,17 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 | data_service/intraday_state/ | 独立盘中状态、规则穿越、分钟量区间/插值与离散排序等级；先读本目录AGENTS.md |
 | data_service/alerts/ | 独立 Alert Engine、业务 SQLite、后台声音；先读本目录 AGENTS.md |
 
-依赖方向：UI → Data API → Workbench → Scan或MarketService。MarketService调用longbridge包并组合ChartCache与盘中状态；Scan/Massive只使用共用storage、指标和特征，不从Longbridge包获取共用工具。正式data不import simulator，Scan算子不依赖SDK。pandas/numpy用于共用指标与特征；candle preview仍使用缓存标量，不逐次重建DataFrame。不增加 services 层、指标数据库或事件日志协议。
+依赖方向为 UI → Data API → Workbench → Scan、Review 或 MarketService。MarketService调用longbridge包并组合ChartCache与盘中状态；Scan/Massive只使用共用storage、指标和特征，不从Longbridge包获取共用工具。正式data不import simulator，Scan算子不依赖SDK。pandas/numpy用于共用指标与特征；candle preview仍使用缓存标量，不逐次重建DataFrame。不增加 services 层、指标数据库或事件日志协议。
 
-Schwab 账户字段、FIFO 历史与持仓 UI 只在 [schwab.md](schwab.md) 维护。`schwab-holdings.ts` 使用原生账户行，提供列配置、展开明细和 Total。表头、主行、明细和 Total 通过 CSS subgrid 共享列轨道。可见列和内容长度变化时，读取真实 Grid 的内在宽度并更新 List 最小宽度。账户成功时间独立于行情时间，前端格式化后端结果。
+Schwab 账户字段、FIFO 历史与持仓 UI 只在 [schwab.md](schwab.md) 维护。`schwab-holdings.ts` 使用原生账户行，提供列配置、展开明细和 Total。表头、主行、明细和 Total 通过 CSS subgrid 共享列轨道。测宽时读取真实 Grid 的内在宽度，并在同一次测量中以另一时段的字段最小宽度补足预留。布局在本次 Monitor 使用期间保留已测得的最大宽度。账户成功时间独立于行情时间，前端格式化后端结果。
 
-图表显示与交互的唯一规范见 [chart-ui.md](chart-ui.md)。chart-settings.ts集中维护默认bar spacing、volume区比例与Daily锚点/百分比比例常量；修改后npm构建并刷新，不增加设置界面。daily-chart-view.ts只负责前端Daily坐标策略：公开autoscaleInfoProvider读取当前pane高度与bar spacing，返回统一线性价格范围，均线不参与扩大范围；保留原生autoScale以关闭纵向平移。通过公开逻辑范围事件和ResizeObserver联动缩放/分区，使用公开series primitive画裁切提示。F 用一个状态切换原生价格 autoscale 和常规 Daily 比例，沿用当前横轴。背景及完整交互只维护于[Daily setup scale](chart-ui.md#daily-setup-scale)。
+图表显示与交互的唯一规范见 [chart-ui.md](chart-ui.md)。三个模式共用同一个 Daily `Panel`。`chart-settings.ts` 集中维护蜡烛几何、横轴默认值和 Daily 比例。`chart-candles.ts` 用公开自定义序列绘制双图蜡烛，维护影线边缘透明度，并为盘中交易日标记提供同一份设备像素几何。`daily-chart-view.ts` 负责固定价格范围和 F。越界部分复用蜡烛渲染器和主价格区坐标，上层绘制到表头 Canvas，下层通过成交额窗格的 bottom primitive 绘制。见 [Daily setup scale](chart-ui.md#daily-setup-scale)。
 
 chart.ts保留用户缩放与历史视口，用十字线对应bar更新OHLC和Vol，刷新不覆盖悬停值；双图联动的价格/成交量值来自鼠标所在 pane 的公开 coordinateToPrice，不取 candle close/volume。有对应时间时用 setCrosshairPosition；没有对应时间时，在相应 candles/volume series 上复用一条公开 createPriceLine 来显示水平线，恢复对应时间、离开、清空或 reset 时移除。量能计算仍只在后端。
 
 成交额五日比较的唯一需求见 [Turnover comparison](chart-ui.md#turnover-comparison)。`calendar.previous_days` 按 candle 日期返回前五个交易日；`indicators.turnover_context / turnover_comparison` 为同周期建立金额时间槽索引及均值缓存。Monitor 在历史 revision 变化时重建，open 更新仅读取均值并计算比例；Scan Daily 复用同一函数及已有图表缓存。显示行附带 `turnover` 与 `turnover_comparison: {average: number | null, samples: number, percent: number | null}`，不改SQLite结构。chart.ts按同一时间戳选择OHLC/金额/比较结果，使用原生custom formatter显示美元刻度，tooltip保留volume。Intraday State仍直接读取原始volume，既有报警和量能排序契约不变。
 
-layout.ts以可见chart数量、各组件最小宽度和单个List比例分配宽度；chart之间是静态间距，只剩图表组/List分隔条。main.ts的无修饰R调用所有可见Panel.resetLatest，按钮复用同一方法重置本图；Reset不调用onSelect，不触发peer.reveal，F恢复状态先清除。Trade的Intraday按钮层级高于票据空白区域。十字指针仅由实际鼠标crosshair事件设置host class，原生/primitive的局部cursor优先；不读内部DOM、不覆盖拖动指针。普通Intraday缩放策略不改。
+`layout.ts` 从 `style.css` 读取图表最小宽度、面板间距和工作区内距，汇总工具栏与名单的最小内容宽度作为 List 默认宽度。分隔条拖动时记录手动比例，图表组按可见数量等宽分配。`main.ts` 的无修饰 R 和按钮共用 `Panel.resetLatest` 清除 F 预览并重置对应视口。Monitor 的 Intraday Reset 共用 `trade.ts` 的报价读取入口请求 REST 刷新。十字指针由实际鼠标 crosshair 事件设置 host class，原生及 primitive 的局部指针优先。
 
 chart.ts 的 syncSeries 用公开 data/update API 比较已显示数据：相同时间序列的尾部替换/追加只更新变化项，较早官方修订用 update(row, true)。只有新窗口、时间序列变化或删除点时使用 setData；正常 closed 更新不调用滚动重定位，未知 active volume 只更新 histogram 的 whitespace，不重建 candles/MA。保持 vendor 原样。
 
@@ -70,9 +77,9 @@ Tag 外观 metadata 为独立的 `{icon,color,background:'transparent'|'frosted'
 
 需求只在 [alert.md](alert.md)，模块入口见 [alerts/AGENTS.md](../data_service/alerts/AGENTS.md)。Workbench持有AlertEngine与AlertSound，MarketService只把校验后的Regular Quote交给手动检测，把Intraday State转换交给同一notify入口；不为提醒单独创建行情context。
 
-- runtime/alerts/alerts.sqlite3 保存 alerts、unread 和 paused_auto。unread 以 symbol 为主键，保存最新 direction、level、fired_at 与内部 source。无法确认来源的记录遵循正常已读、出范围及收盘清理。paused_auto 存当前 symbol 和美东日期，复用服务时钟在日期轮转时清理。
+- `runtime/alerts/alerts.sqlite3` 保存 alerts、unread 和 paused_auto。手动线共用 alerts 表与 expires_at。focus_only 表示只按 Focus 检测，其他线按 Focus/Holdings 并集检测。unread 以 symbol 为主键，保存最新 direction、level、fired_at 与 source。paused_auto 按现有服务时钟和美东日期清理。
 - AlertEngine共用_clean_unread，用已有_regular_day同时校验当前时刻和fired_at是否属于同一Regular，并合并原scope清理。构造、maintain和state输出都经过此入口；跨收盘清理不等待scope_known，不改价格线，不增加期限字段、任务或Massive/Refresh依赖。
-- create/rearm/delete仍管理手动线；read(symbol)只删除当前symbol的unread，不改变任何线条或generation。触发后灰线保留，无点击后倒计时；只有拖动重新激活、主动删除、到期或出范围改变线生命周期。
+- Workbench 校验 Scan 所选 symbol 并向 AlertEngine 提交创建。AlertEngine 由既有报价入口和当前归属判断资格，退出 Focus 时清理对应 focus_only 线的比较起点。create/rearm/delete 管理同一份价格线。read(symbol) 只清未读。前端 `alerts.ts` 的显示与编辑使用发起手势的图表所显示的 symbol。
 - AlertEngine.notify 是唯一报警入口。自动来源分为 Candidate ADR（Focus、Entry）、持仓 ADR 和 EMA，暂停 gate 在同一入口。手动触发将 Triggered 和未读在同一事务提交。提交成功后交给 sound.play。Intraday State 在 Candidate 首次有效状态及上行降级时调用 withdraw_focus_adr，按来源和触发档位删除失效记录。
 - sound.py每次play建立独立任务，一次afplay播放完整两段WAV。beat_offsets是资源生成与播放节拍的共同来源；播放器启动后按实际本机时钟发布pulse_at，沿用现有Alert WS。playing每symbol仅输出最新任务的symbol/fired_at/pulse_at；旧任务仍可自然播放完，前端只响应当前未读fired_at的节拍。没有队列、抢占、历史或逐帧消息。退出取消任务并终止播放器；scripts/build_alert_sounds.py只用于离线准备资源。
 - GET /v1/alerts 和 WS alerts 提供 revision、alerts、unread、eligible_symbols、paused_auto_symbols、scope_known、sound、error。unread 项包含 symbol、direction、level、fired_at。POST 接受 create、rearm、delete、read 和 pause_auto，pause_auto 携带 symbol 与布尔 paused。M 与共用圆形按钮调用同一操作。
@@ -82,9 +89,9 @@ Tag 外观 metadata 为独立的 `{icon,color,background:'transparent'|'frosted'
 
 ## 模式与上游数据
 
-同一个服务、同一个Workspace，全局产品模式只有Scan/Monitor。正式服务启动一份LongbridgeClient/MarketService及SchwabService，切模式复用后台任务和缓存。Scan Mock始终离线且只允许Scan；独立模拟器和有界--symbols会话只使用行情能力，不读取Schwab凭证或开放金融写入。
+正式 Workbench 提供 Scan、Monitor 和 Review，浏览器共享当前模式。Longbridge 与 Schwab 后台任务及缓存持续运行，Review 与实时 workspace 归属独立。Scan Mock 仅开放 Scan，独立模拟器和有界 `--symbols` 会话提供只读行情。
 
-Massive唯一要求见 [massive-data.md](massive-data.md)，共用bars契约见 [upstream-daily-data.md](upstream-daily-data.md)。RuntimePaths统一所有正式路径：symbol-directory.json、massive/daily原始文件、massive/splits.json、massive/daily.sqlite3、longbridge/bars.sqlite3、additional-info/info.sqlite3与days；继续接受--runtime。正式Workbench和reconcile/verify注入Longbridge新路径；MarketService独立/模拟器默认临时bars路径保持。两库共用BAR_SCHEMA、Bar、read_bars与指标，Daily ts为ET零点转Unix秒；不混库或拼接历史。显式--daily-db是只读外部入口，不运行内置Massive，筛选仍消费指定runtime的本地目录。
+Massive唯一要求见 [massive-data.md](massive-data.md)，共用bars契约见 [upstream-daily-data.md](upstream-daily-data.md)。RuntimePaths统一所有正式路径：symbol-directory.json、massive/daily原始文件、massive/splits.json、massive/daily.sqlite3、longbridge/bars.sqlite3、review/review.sqlite3、additional-info/info.sqlite3 与 days；继续接受--runtime。正式Workbench和reconcile/verify注入Longbridge新路径；MarketService独立/模拟器默认临时bars路径保持。三个行情库共用 BAR_SCHEMA、Bar、read_bars 和指标。Daily ts 为纽约零点的 Unix 秒，读取时使用各模式的独立库。显式--daily-db是只读外部入口，不运行内置Massive，筛选仍消费指定runtime的本地目录。
 
 build_day仅对D当日有bar的symbol生成截面，重读配置和本地目录，按 [Massive 数据要求](massive-data.md) 完成候选筛选与全市场排名。随后对候选、Focus、有效Hidden及当日人工Discover读取最多1000根建立完整特征，包含Growth使用的三种RFL数值；完整特征补算不改变资格、candidate或已有市场名次，不为继承名单另行排名。其他非候选仅保留轻量指标和资格标记。截面不再嵌入公司名称；旧截面遗留字段不用于UI。daily_metrics复用共用纯算子，不重复维护公式。workspace_scope读取同日或最近前日的Focus和有效Hidden，并纳入同日manual_discover_date成员；enrich_snapshot为本地成员补齐旧截面缺少的完整特征及RFL数值，记录feature_scope，不重跑全市场排名或下载。详细计算范围见 [名单完整特征范围](massive-data.md#名单完整特征范围)。
 
@@ -102,7 +109,7 @@ indicators.py是唯一EMA/SMA/TR/Wilder ATR/ADR/MDV/RFL入口。ADR/MDV窗口统
 
 ## Massive准备与统一状态
 
-正式serve启动一次MassivePipeline.run；手动massive命令/脚本及页面Refresh复用它，无周期定时器。单任务串行执行Daily→split→bars→features；Daily/split网络获取保持既有有界重试；bars/features本地失败直接报错，不自动重试。网络失败不回退直连。HTTP/WS/图表读取不安排任务。
+Workbench 启动就调用 `start_massive`，并在现有服务循环中按分钟检查 `target_date`。新成熟日或手动 Refresh 走同一入口。已开始的 Review 页处理完后先跑 Scan。准备共享拆股后，Review 在共用限速允许时安排下一页。Scan、Review 共用 `MassivePipeline._fetch_json`。详见 [Massive 调度](massive-data.md#成熟日与调度)。
 
 network.proxy_url统一读取MARKET_PROXY，默认http://127.0.0.1:7899，显式空值直连；create_session禁用trust_env。Massive和Additional Info显式传proxy，但各自保留限流、签名、解析和session。config.py的credential_section/credential_values共用读取config/credentials.json，各源按分组获取自身字段；Massive保留MASSIVE_API_KEY覆盖。正式CLI只提供一个--credentials路径；模拟器与Mock不读取。日志不得包含值、带key的URL或任意上游响应体。
 
@@ -110,7 +117,7 @@ Daily/split下载、重试及复权要求集中在massive-data.md。symbol_direc
 
 build.py保留input_revision/metadata/build入口。metadata.raw_files保存已消费文件大小/mtime，split_revision保存实际split结果摘要。旧文件清单匹配且只有较新日期、split结果未变时直接追加；已有raw修订/移除、补入较早日或split结果变化时，删除SQLite后merge全部raw。旧库没有清单也直接重建。使用普通批量写入和commit，不增加事务协调、读快照、逐ticker修复、版本迁移或输入竞态校验。写入失败删除派生库并报错，下次运行重建；原始JSON始终保留。普通日志只记录模式、处理文件数、证券数和耗时。
 
-pipeline-status.json维护daily/splits/bars/features，目标均为daily.target_date给出的成熟交易日；split覆盖包含目标日及两年窗口则Ready，不按自然日重复更新。Ready只核对已完成日及既有行情input_revision，不维护目录/配置feature_revision。启动、普通CLI和页面Refresh使用非force流程，逐步跳过已完成产物；配置/目录修改后从CLI显式重算，每次生成直接读取，不自动监听或重算。操作命令只在 [README Massive 操作](../README.md#massive-操作) 维护。内置库的scan命令保留SQLite行情input_revision与生成时间，使最新日重算后仍为Ready。Scan与人工名单维持既有保存/继承流程；自动发布更新页面缓存，手动刷新即使run返回None也从features.date打开最新可用日，并在日期变化时更新run_id。指定日生成不经POST入口。无新增GET下载、连接或轮询。
+pipeline-status.json维护daily/splits/bars/features，目标均为daily.target_date给出的成熟交易日；split覆盖包含目标日及两年窗口则Ready，不按自然日重复更新。Ready只核对已完成日及既有行情input_revision，不维护目录/配置feature_revision。启动、普通CLI和页面Refresh使用非force流程，逐步跳过已完成产物；配置/目录修改后从CLI显式重算，每次生成直接读取，不自动监听或重算。操作命令只在 [README Massive 操作](../README.md#massive-操作) 维护。内置库的scan命令保留SQLite行情input_revision与生成时间，使最新日重算后仍为Ready。Scan与人工名单维持既有保存/继承流程；自动发布更新页面缓存，手动刷新即使run返回None也从features.date打开最新可用日，并在日期变化时更新run_id。指定日生成不经POST入口。图表、名单 GET 和切模式仅读取当前状态。
 
 附加信息定位与数据规则只在 [additional-info.md](additional-info.md) 维护；代码入口为 [additional_info/AGENTS.md](../data_service/additional_info/AGENTS.md)。Workbench独立持有AdditionalInfo，核心任务安排完成后create_task(run)，不await可选缓存/请求。正式serve启用自动刷新，Mock和--symbols关闭联网。解析/SQLite工作通过to_thread执行；内存读取不访问文件、SDK或行情库。
 
@@ -119,6 +126,16 @@ pipeline-status.json维护daily/splits/bars/features，目标均为daily.target_
 additional_info/service.py负责独立SQLite及内存缓存、每日/每周调度；同目录nasdaq.py负责固定公开接口、全响应校验与Python名称处理，symbol_directory.py保持独立的证券目录CLI流程，不并入附加信息刷新。每份公司表或每个财报日期成功后普通提交，失败保留原数据。缓存加载成功和财报单日提交/内存更新成功后，通过on_earnings_change通知Workbench；公司资料更新不触发名单分类。Workbench.list_snapshot仅在当前有效日，将候选和已有名单成员的days_to_earnings补入临时分类/显示行，Focus无当日bar也可使用财报日期。features/events.py只接收下一次日期与as_of，返回自然日差或None，不访问AdditionalInfo。原始snapshot缓存和scan.json保持行情数据，历史日不补入当前财报结论。财报变化走既有workspace_changed/reclassify，ET日期变化由Workbench原有循环检测一次并重分类，不新增任务、下载或持久状态。独立CLI与正式服务共用runtime锁，避免同时写缓存；命令维护在README。
 
 Daily、SQLite、状态、账户缓存、凭证与临时文件Git忽略，唯一放行runtime/massive/splits.json。正式服务的Longbridge缓存按唯一数据要求初始化。
+
+## Review 实现
+
+Workbench 让 Scan 与 Review 共用 `MassiveDaily`。`bars` 阶段结束即重读已发布完成日并更新读取版本，Scan 特征继续准备。日线读失败使用该图状态，保留连接并随下一次发布恢复。
+
+`review.py` 同时提交每页未复权 5m 和 `downloads` 中的区间、续页及时间戳。空续页代表区间可生成，重启可直接从存好的原始数据生成。完整区间用 `aggregate_bar` 生成派生盘中 Bar，在同一事务更新覆盖并移除该条下载进度。拆股变化只重建受影响股票的已发布行情。SQLite 写入在 Workbench 事件循环内提交，计算和图表读取走现有线程入口。见 [Review](review.md#准备与存储)。
+
+Trades 经 Schwab 成功读取回调独立写入，Monitor 的 FIFO 和复盘标记分别投影。Focus 按快照 mtime 缓存。`POST /v1/list` 共用 lookup/add，Review lookup 只查本地 Massive Daily，add 保存 Unclassified 后交后台补缺。`POST /v1/review` 的 action=refresh 更新该组目标并重新排队失败区间。
+
+Review 的 list 消息独立于图表。Daily 和所选盘中周期各自读取，分别发送准备好的 `view`。Daily 消息携带日线摘要。切换选择后丢弃旧任务结果。事件与行情各自更新。详见 [Review](review.md)。
 
 ## Workspace 与动态名单
 
@@ -167,9 +184,11 @@ LongbridgeClient显式enable_overnight=True。Quote的regular/pre/post/overnight
 
 ## 传输
 
-同源 HTTP 静态资源与 `/v1/universe`；`/health`、`/v1/quotes`、`/v1/bars`、`/v1/readiness`、`/v1/chart` 为只读诊断。`/v1/chart` 不改变优先级。
+同源 HTTP 提供静态资源和只读图表。`GET /v1/scan?mode=...` 读取指定模式的名单快照。`GET /v1/chart` 接受 `mode`、`symbol`、`timeframe`、`limit`、`page` 或 `at`，`only=1` 只返回指定周期。页编号从最新端的 0 开始，响应窗口带原序列偏移和总根数。未指定 `limit` 时返回完整图表，用于诊断。读接口保持原调度优先级。
 
-UI 图表只通过 `/v1/stream`：select消息含symbol/timeframe/request_id/mode/source；source为watchlist或holdings，省略时按watchlist；旧模拟器仍可省略mode。初次、选择、重连为完整 bars+指标；常规只传 active/indicator_preview/status，历史改变才重发。约 5Hz 图表预览、1Hz 独立 list 消息。list 不依赖选中 symbol/request_id，所以删空、删当前项或重连时仍可刷新名单；图表继续保留 request_id 校验。run_id标识后端实例和当前数据上下文，request_id 与 socket identity 防止串图。保留 heartbeat、慢客户端独立发送任务和 Origin 校验；不新增差量重放协议。
+当前选择及后续更新走 `/v1/stream`。`select` 携带 symbol、timeframe、request_id、mode、source 和短窗 limit，可附 `run_id` 与已缓存周期的 revisions。服务端核对 `run_id` 后立即唤醒发送。Scan 和 Monitor 约 5 Hz 推送图表预览、约 1 Hz 推送名单。Review 按版本推送，独立读取周期完成时唤醒发送，无更新时每五秒发心跳。名单推送独立于选中 Symbol，图表更新校验模式、来源、请求和连接身份。
+
+名单与图表使用 `history_id` 标识可复用的行情上下文，切模式后的 `run_id` 可独立变化。Monitor 使用 ChartCache 的进程内递增版本，移出 symbol 时释放序列。浏览器预热当前模式名单及其他入口。`chart-viewport.ts` 以可见时间定位换版所需的页，齐备后一次提交同版本窗口。常规视图与 F 预览共用图表的原生横向手势和历史窗口读取。Review 在已有完整指标缓存上保留当前股票正在使用的历史序列，并合并同版本的并发读取。显示规则见 [图表预读与历史窗口](chart-ui.md#chart-preloading-and-historical-windows)。
 
 list_state使用schwab字段传递原生账户快照，trading_enabled表达是否启用券商交易接入，Monitor看图不依赖该开关。GET /v1/schwab读取相同成功快照；schwab_quote推送Bid/Ask，保留symbol/request_id/mode/source身份校验。真实金融请求继续使用/v1/trade/orders/...，由原网关单次执行，未知结果不自动重发。
 
@@ -183,9 +202,9 @@ List 动作接口：`POST /v1/list`，Content-Type 为 application/json，接受
 
 Watchlist.handleKey 维护观察名单键盘入口，ScanControls 管理 Tag/Filter、日期与显示偏好。选股导航使用 Symbol 行的键盘焦点，选中行共用已有整行轮廓。行按钮和快捷键通过 actOnTicker/togglePin 共用单只动作。Focus Release 按名单归属路由，Scan/Monitor 复用 move。Delete/Backspace 通过名单焦点与已选图表提醒线分流。mutate 的 advance 参数按 [List 交互](list-interactions.md#自动下一只限定白名单) 调用。提交前保存可见顺序，等待期间阻止本次删除引起的首行候补，成功后 advanceSelection 选后项或末行。用户换股、切 List 或切模式后保留其选择。Page 导航使用已渲染非空 section 的首个 symbol，展开目标。
 
-Watchlist 与 Holdings 共用相邻 Symbol 查找、行聚焦和滚动定位。各名单提供自己的有序主行与图表选择来源。main.ts 根据已消费的方向键设置悬停开关，鼠标 pointermove 或 pointerdown 恢复。悬停使用独立绘制层，按钮在原列宽内显示。
+Watchlist 和 Review 在 `list-controls.ts` 共用方向键、Page 导航及预读目标。Holdings 共用相邻 Symbol 查找、行聚焦和滚动定位。各名单提供自己的有序主行与图表选择来源。共同的键盘切股入口隐藏名单指针和悬停层，`main.ts` 在鼠标位置变化或鼠标按下后恢复。
 
-Monitor 上下两卡共用行壳、内容边距和 Symbol 文字起点。Grid 命名列界定价格胶囊，末格对齐铃铛。symbol-row.ts 从可见表头或持仓 Grid 读取最小内容宽度，layout.ts 用各名单宽度约束分隔条。Scan 的分界线按已有 Massive 准备状态切换动画，状态文字与 Scan 导航同排。
+Scan、Monitor、Review 和 Holdings 共用标题及明细折角的轨道和 Symbol 文字起点。Grid 命名列界定价格胶囊，末格对齐铃铛。`symbol-row.ts` 共用最小内容测宽以及 Ext 和盘中状态列的最小宽度。Monitor Focus 测量两套列定义，测宽的缓存键取决于盘中功能是否启用。Scan 用当前表头测宽，Review 用当前名单测宽。共用顶栏参与名单测宽，Search 两侧复用同一个间距轨道。Chart 和 List 的表头高度及线宽由 `--panel-header-height` 和 `--panel-header-rule-size` 定义，Holdings 列名沿用持仓 Grid，`main.ts` 更新同一个 List 分界线的运行状态。
 
 前端只有一套 Search 状态（目标 Section、候选、提示与在途 lookup）。/ 和 + 共用入口；Scan全局Search目标为Discover置顶，显式Focus section的+保留目标。Scan查询本地只读SQLite并截断到所选日，Monitor使用static_info。输入后 1 秒延迟只用于 lookup，写文件仍同步立即执行。输入变化/退出会取消等待及 fetch，并以 Search 对象身份忽略迟到结果；Enter 复用正在执行的 lookup。最终 add 仍由后端验证，不能信任前端传来的证券名称。Shift 换序复用 move，目标 index 为移除主动 ticker 后的位置，不新增 swap 接口。
 
@@ -209,8 +228,12 @@ ui/src/intraday-state.ts 集中处理 ADR 方向、格式、Badge、缺失与低
 
 ## Schwab 账户与交易接入
 
-原生账户、历史、交易交互和接口唯一入口为 [schwab.md](schwab.md)，网关设计见 [schwab-backend.md](schwab-backend.md)。schwab.py / SchwabService负责Positions/Orders投影、历史生命周期、订阅及显式卖出流程；schwab_history.py负责股票/ETF成交归一、轮次和FIFO。MarketService提供共用行情，Workbench组合两模式；chart_cache.py按revision提供ATR20与EMA，HTTP/UI不直接调用券商。Schwab网关的认证、风控、单次写入及未知结果契约保持独立。
+网页重新授权由 `schwab-holdings.ts` 调用 `http_api.py` 的同源授权入口。`TokenManager` 管理短时会话并复用 CLI 的校验、兑换与 Keychain，成功后唤醒现有账户恢复任务。认证规则见 [后端网关设计](schwab-backend.md#44-手动重新授权)。
 
-trade-ticket 的 CSS grid 仅排列数量、预估与按钮，align-content:end 固定按钮底边，row-gap 只向上展开前两行；顶部报价与反馈使用独立绝对定位，不参与这三行的间距。trade.ts 的 `quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，刻度和 input 共用映射，数量预览和 Send 使用实际股数。ResizeObserver 在轨道尺寸变化时重算标签，报价更新复用未变化的节点。原生 :active 在拖动中冻结档位映射。Accepted 的短暂反馈由独立前端计时器管理，不订阅账户或订单状态作为关闭条件；写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义只维护在 Schwab 账户与交易 与 Chart UI。
+原生账户、历史、交易交互和接口唯一入口为 [schwab.md](schwab.md)，网关设计见 [schwab-backend.md](schwab-backend.md)。schwab.py / SchwabService负责Positions/Orders投影、历史生命周期、订阅及显式卖出流程；schwab_history.py负责股票/ETF成交归一、轮次和FIFO。MarketService提供共用行情，Workbench组合两模式；chart_cache.py按revision提供ATR20与EMA，HTTP/UI不直接调用券商。Schwab网关的认证、风控、单次写入及未知结果契约保持独立。`trade.ts` 用网关错误的 `message` 和持仓快照的 `limits` 生成具体风控提示。
+
+Intraday 左侧信息和 Daily 共享 CSS 表头位置，Monitor 用 Grid 让数量轴与数值行在同一列，操作按钮行沿表头分界定位。`trade.ts` 用当前股票的双边报价控制 Price 槽位显隐，`quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，刻度和 input 共用映射，数量预览和 Send 使用实际股数。ResizeObserver 在轨道尺寸变化时重算标签，原生 `:active` 在拖动中冻结档位映射。Buy Stop 的 Ask 替补仅供预估金额使用。Accepted 的短暂反馈由独立前端计时器管理，不订阅账户或订单状态作为关闭条件。写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义见 [Schwab 账户与交易](schwab.md#交易区与图上操作) 与 [Chart UI](chart-ui.md#trade-ticket)。
+
+`trade.ts` 用母单 ID 保持同组选择，用各腿订单 ID 记录拖动草稿。双图从现有活动订单快照和本地草稿确定价格及线型，渲染器直接使用草稿标记。`http_api.py` 使用同一交易门禁。Send 时由 `SchwabService` 校验当前原单，保护 Stop 改用原生 PUT，母单改价共用撤单确认和完整触发单提交。见 [交易区与图上操作](schwab.md#交易区与图上操作)。
 
 schwab-data.ts 从同一账户行生成单一标记与明细。保护 Stop 按原生子单归属与订单身份去重，和独立 Stop 共用预估函数。schwab-holdings.ts 让表头、主行、明细、Total 共用字段对齐，CSS 按时段隐藏字段。撤单控件随时段放入对应单元格，日期固定用 P/L Day。CSS 按明细类型和相邻行绘制树线，普通报价复用节点。铃铛沿用共用 attention 操作。字段口径只在 [Schwab 账户与交易](schwab.md) 维护，成交归属由 schwab_history.py 计算。前后端支持 PENDING_ACTIVATION 及 AWAITING_RELEASE_TIME 止损的改价和改数量，新 ID 以该状态返回可结束旧改单预览。List 时钟由 main.ts 的既有 view.server_time 更新。

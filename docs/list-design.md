@@ -71,7 +71,7 @@ Additional Info成功加载缓存后即可计算；财报日程成功提交并�
 
 ## Scan 与 Monitor
 
-Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新报价（含盘前/盘后/夜盘）按 [Longbridge 范围](longbridge-data.md#定位与范围) 共用连接。Monitor 展示 Focus 和独立 Holdings；只有 Focus/Holdings 使用完整 Monitor 行情和 Alert，Scan 的额外 Quote 不扩大这两个范围。
+Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新报价（含盘前/盘后/夜盘）按 [Longbridge 范围](longbridge-data.md#定位与范围) 共用连接。Monitor 展示 Focus 和独立 Holdings，两者使用完整 Monitor 行情。价格线操作及触发范围见 [Alert](alert.md#创建与有效范围)。
 
 因此 Excluded 的盘中恢复不被实时发现；每日完成日扫描发现恢复。仍希望当天实时关注的股票，应明确留在 Focus。切换模式不停止后台 Focus 行情或 Holdings 刷新。
 
@@ -83,18 +83,18 @@ Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新�
 
 ## 统一移入 Focus
 
-这是手动与 Alert 入选 Focus 的唯一分类规则入口。实现：workspace._focus 清理来源结果，Workbench.focus_classifications 通过 list_rules.focus_classification 重新匹配，手动与 Alert 共用并一次保存。
+显式加入 Focus 时，`workspace._focus` 清理来源结果，`Workbench.focus_classifications` 通过 `list_rules.focus_classification` 重新匹配并一次保存。
 
-- 从 Discover 或任一 Excluded section 移入 Focus，都使用同一流程，包括手动 Add to Focus、单只 Move to Focus，以及 [Alert 创建引起的入选](alert.md#创建时的名单处理)。
+- 从 Discover 或任一 Excluded section 移入 Focus，使用同一流程，包括 Add to Focus 与单只 Move to Focus。
 - 丢弃来源保存的 `tags`、原主 section 与 `manual_section_date`，解除排除状态；不复制 Discover/Excluded 的分类结果。只清该 symbol 的成员结果，不删除或修改 Tag 定义。
 - 使用当前有效 workspace 对应的本地特征和当前已保存的 Tag 定义，复用 Focus 现有匹配逻辑重新计算全部匹配 Tag；不使用来源已保存的 Tag 列表、未保存编辑草稿或历史 Scan 的分类结果。
 - 主 section 仅从重新匹配的 Setup Tag 中选取，多个匹配按当前保存的 Setup 顺序选择第一个，例如 Surf、Bounce；没有匹配则为 Unclassified。缺失特征沿用现有 Missing 匹配语义，不猜测、不为入选触发网络下载。
-- 显式入选沿用当前的当日人工 Focus 优先：当天保留 Focus，重新算出的负面 Tag 可显示，但不会因本次入选立即回到 Excluded；显式 Refresh 或次日首次分类恢复自动名单规则。这不新增 Alert 策略或新的 Tag 判定条件。
+- 显式入选沿用当日人工 Focus 优先。当天保留 Focus，并显示重新计算的负面 Tag。显式 Refresh 或次日首次分类恢复自动名单规则。
 - 分类完成后，将新成员放到对应 Focus section 的第一个，原有成员的相对顺序不变。
 - 清理、重新匹配、section 与顺序在同一次名单操作中完成并同步保存，不先发布保留旧 Tag 或临时 section 的中间状态。
-- 已经在 Focus 的 symbol 继续新增 Alert，不重算其入选状态、不清人工结果、不置顶。Focus 内手动跨 section、Shift 换序或组内拖动仍按现有人工调整规则，不被这次入选规则覆盖。
+- Focus 内手动跨 section、Shift 换序或组内拖动按人工调整规则处理。
 - Search/section `+` 将已有 Discover/Excluded symbol 明确加入 Focus 时，也按上述规则重新分类，不用入口预设 section 覆盖自动入选结果；全新 symbol 的 Search/section `+` 入口仍按现有新增契约处理。
-- 历史 Scan 名单保持只读。历史图表上的 Alert 入选只作用于当前有效 workspace，使用当前规则重新匹配；不改历史名单，也不沿用历史 Tag。
+- 历史 Scan 名单只读。
 
 ## 实现边界
 

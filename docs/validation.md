@@ -1,5 +1,119 @@
 # 验证记录
 
+## 2026-12-18 · Schwab Streaming 重连与 Intraday Reset
+
+- 本机正式 Monitor 在启用系统 SOCKS 时重试报 ImportError。安装 `python-socks[asyncio]` 并重启后 Streaming 和 REST 均为 connected。以真实 ENOV 核对显式 REST 刷新，随后收到更新的 Streaming Bid/Ask。隔离浏览器核对 Intraday Reset 在最新视图可点击并显示双边报价。
+- TypeScript 构建、35 项图表和交易 UI 用例、6 项 Schwab Streaming 与报价定向用例通过。离线覆盖重连后恢复订阅及 REST 刷新后的单侧增量。实盘下单未参与验证。
+
+## 2026-12-18 · 价差提示和交易拒绝原因
+
+- 本机 TypeScript 构建和 26 项交易 UI 定向用例通过。覆盖价差阈值与 Send 可用状态，以及金额、风险、止损距离、报价边界和持仓拒绝提示。正式服务只读确认已提供新版前端文件及实际风控限额。实盘下单和浏览器交互未覆盖。
+
+## 2026-12-17 · Torque 登录自启动方案
+
+- 本机确认 8888 由终端启动的 Torque 监听，`torque` 和 `local.torque` 均未注册。从 README 提取安装命令和 plist，shell 语法、`plutil -lint`、仓库路径和 Python 启动入口均通过。登录启动和自动拉起留待安装后验证。
+
+## 2026-12-17 · 蜡烛影线边缘透明度
+
+- 本机 macOS、隔离 Chrome，使用正式服务的真实日线和盘中行情。读取实际画布绘制参数，确认 1× 单像素影线保持实色，2× 三像素影线两侧对称减淡且中间保持实色，主价格区实体保持实色。成交额区的 Daily 越界影线叠乘越界透明度。覆盖价格区和下方越界区，表头越界、Safari 与物理屏幕观感留待人工核对。
+- TypeScript 构建和 8 项图表定向用例通过。浏览器验证拦截写入，无截图。
+
+## 2026-12-17 · Daily F 预览横向平移
+
+- 本机 macOS、隔离 Chrome 2×，使用正式 Review 的真实日线。按住 F 时双向横滑、鼠标拖动和单指触控平移均可移动时间窗口。越过起始窗口后显示更早的历史蜡烛，纵向范围按当前可见区间更新。点击保持原选日，时间轴拖拽与捏合保持当前柱距。松开 F 保留时间窗口和柱距，恢复 75% 锚点与 8 CSS px / 1%。再次按住 F 后用 R 回到最新并恢复默认柱距。
+- TypeScript 构建和 33 项图表及交易 UI 定向用例通过。浏览器验证拦截写入，无截图。浏览器未实测 Safari 和 Monitor 活动价格线。
+
+## 2026-12-17 · 共用蜡烛几何与日图越界
+
+- 本机 macOS、隔离 Chromium，正式 Monitor 真实行情。按实际画布比例测量 Daily 和 Intraday 默认中心距 4.5 CSS px。1× 为实体 3、影线 1、净空 1–2 个设备像素，2× 为实体 7、影线 3、净空 2 个设备像素。核对全部盘中周期、双向横滑、时间轴拖拽、Chromium 双指触控捏合、反复 F 和 Reset。带纵向分量的横滑保持中心距。
+- 验证 Daily 主价格区 75% 锚点与 8 CSS px / 1%。拖动分隔条后，用真实日线核对表头越界的 30% 透明度、成交额区延伸和 F 退出恢复。用 Scan 的 AAON.US 和 Review 的 ABCL.US 真实窗口在隔离页面核对共用图表，保留正式服务模式。Scan 的越界层先于成交额柱绘制，Review 放大后按住和松开 F 保留横向视口。
+- TypeScript 构建和 8 项图表定向用例通过。浏览器测试拦截写请求，不截图。Safari 的实体边缘与系统触控板观感留待人工核对。
+
+## 2026-12-17 · 双图挂单确认线型
+
+- macOS、隔离 Chrome 2×，读取正式 Monitor 的 BRBR 活动母子单。双图原挂单为实线。Buy Market 的待提交预览和拖动后的保护价为长虚线，未改的母单仍为实线，Esc 恢复原价和实线。浏览器拦截所有写请求。
+- 项目 TypeScript 编译及 32 项前端定向用例通过。用例覆盖部分成交后的活动挂单仍为实线、未确认改价为虚线，以及 Send 返回接受后改价转为实线。本轮确认路径使用现有前端用例，真实验证停在图上草稿。
+
+## 2026-12-17 · BRBR 未成交买入组
+
+- 一股 BRBR 的买入触发价从 19.60 尝试上调到 19.61。Schwab 拒绝带保护子策略的 PUT，返回 HTTP 400 与 `Replacing order cannot have child orders.`。该次买入改价未生效。
+- 等待触发的保护子单用自身 ID 原生替换，16.77 降到 16.76，仍挂在原买入母单下。真实母单同时返回了 `REPLACED` 的旧子单和 `AWAITING_PARENT_ORDER` 的新子单；本机 Chrome 确认双图识别当前两腿并忽略已替换子单。
+- 用户授权后一股 BRBR 通过正式 Monitor 实测。确认原 19.60 母单及 16.76 活动保护单都已撤销，再重挂完整母子单。Schwab 回读显示新母单 19.61 为 `WORKING`，其一股 16.76 保护 Stop 为 `AWAITING_PARENT_ORDER`，新旧母单均零成交。
+- TypeScript 构建、25 项交易 UI 用例和 30 项后端定向用例通过。后端覆盖只改保护价、只改买入价、两价一起改，以及原母单在撤单期间已有成交时阻止重挂。实盘覆盖先改保护价和另一次只改买入价。
+
+## 2026-12-17 · 母子单改单与交易线
+
+- 本机 macOS、隔离 Chrome 2×，使用正式 Monitor 的真实持仓、未成交母子单和双边报价。快照中 `editable=false` 的活动保护子单可以拖动，双图同步且 Send 可用。拖动不发单笔资格请求。未成交母子两腿分别拖动后，两张图保留两处草稿，股数锁定。Esc 恢复挂单价。
+- Buy Market 只有蓝色 Ask 参考线，Sell Market 只有红色 Bid 参考线，两者均保留真实挂单。浏览器仅读。正式服务已在 8888 重启并保留 Monitor，已移除的单笔预查路由返回 404。
+
+## 2026-12-16 · 共用面板尺寸
+
+- 1280×860 核对三种模式的 List 和图表分界在 120px、Search 间距为 2:1、Scan 计数贴近模式按钮。隔离页面临时提高同一个表头高度变量，Daily、Intraday、List 和 Holdings 分界一起移动。核对 Monitor 540px 的面板下限、Holdings 折叠、滑轨与按钮位置，以及 1000px 窗口下 Review 的 320px 下限、键盘调宽与恢复。TypeScript 构建通过。浏览器仅放行读取和模式切换，结束时恢复原模式。本轮实测限于 Chrome 2×。
+
+## 2026-12-16 · Chart、交易区与 List 对齐
+
+- 本机 macOS、隔离 Chrome 1280×860、2×，使用正式服务的真实行情和持仓核对 Scan、Monitor 与 Review。Scan 计数距模式按钮 8px。三种模式的 Search 左右间距均为 2:1，Review 实测底线 129px、左右分别留 32px 和 16px。三种模式均通过 `/` 聚焦并输入，输入时保留灰色底线。Scan 和 Review 保留导航上方留白。Monitor 的 Holdings 标题下移 5px，展开时分界在表头顶部下方 120px，与图表齐平，折叠时隐藏。
+- Monitor 使用 APPN.US 核对 540px 面板。报价与 Daily 股票代码中心对齐，Market Cap 与 Daily 指标底部对齐，周期控件上下各留 5.75px。滑轨与 Reset 中心线重合，策略和 Send 仍距分界 6.5px。真实持仓验证了卖出和 EMA 选项的位置及卖出比例选择。
+- 拖动确认 Buy Market 总额更新，Buy Stop 显示总额和 Risk。样本的 Regular High/Low 齐全，缺价分支及实际重新授权未覆盖。TypeScript 构建通过。浏览器仅放行读取和模式切换，结束时恢复原模式。
+
+## 2026-12-15 · 名单宽度
+
+- List 在本机隔离 Chrome 用合成持仓和会话状态核对。盘外、开盘字段为空、量比就绪和收盘时，List 均为 711 px。展开长明细后为 870 px，切换盘中列时保持该宽度。覆盖 Scan 和 Review 按内容分配、分隔条手动加宽与双击恢复、1200px 窗口横向滚动。未覆盖真实开收盘事件和真实账户数据。
+
+## 2026-12-15 · Schwab 网页重新授权
+
+- 本机 14 项 Python 定向测试、TypeScript 构建和 Holdings 前端用例通过。授权协议测试使用临时凭证和本机 HTTP，覆盖同源校验、回调校验、会话过期、并发提交只兑换一次、拒绝兑换重定向和 CLI 授权。
+- 正式 Torque 已在 8888 重启并恢复 Monitor 与 Longbridge 连接。确认服务返回新表单和脚本，拒绝缺少 Origin 及跨站的授权请求。实际 Chrome 登录、Safari 粘贴和 Keychain 写入待下次真实授权验证。
+
+## 2026-12-13 · 名单标题悬停
+
+- 本机 Safari 确认 Monitor Focus 分组标题和 Holdings 标题的悬停底色贴齐面板左缘，右端使用共用 12px 内距和半圆。两个标题均可折叠并重新展开。Scan 和 Review 复用同一标题样式，本轮浏览器核对限于 Monitor。
+
+## 2026-12-13 · Review 名单精简
+
+- 本机 Safari 使用真实 Review 名单，确认 Trades 和 Focus 直接显示分组。Trades 折角随行悬停出现，点击原位置可展开 Buy / Sell。TypeScript 构建通过。本轮验证限于 Review 前端。
+
+## 2026-12-12 · Monitor 收盘换窗与 Scan 价格线
+
+- 本机隔离实例读取真实 Longbridge 5m 与 Massive Daily。用可控交易时钟验证切股恰逢 5m 收盘、同时间戳官方修正，以及移出 Monitor 后加入时浏览器接收递增版本。原生 Safari 验证按住拖动时保留历史画面，松手后同版换窗且时间锚点偏移低于 1 CSS px，回到最右端显示最新 K 线。双图分别就绪时，已就绪的日图价格线可操作。
+- Safari 在真实 Scan 日图上画线并拖动改价。保存成功后选中股票、Discover Tab 和 workspace 文件保持原状。定向验证覆盖 Focus 进出后的报价起点、持仓线独立检测和统一七天期限。测试写入临时 Alert 库。
+- TypeScript 构建、76 项前端与 100 项 Python 定向用例通过。正式 Torque 按原 Review 模式重启并刷新页面，Alert SQLite 已统一，Longbridge 为 CONNECTED，Scan 日图与 Monitor 5m 首窗各返回 256 根。以隔离库保存的真实图上价格验证旧表升级保留价格和期限。本轮覆盖本机行情接续与图表渲染，实盘推送时延、声音听辨及 Studio Display 5K 帧耗时未测。
+
+## 2026-12-12 · 256 根预热与 Safari 历史拖动
+
+- 在原生 Safari 的本机隔离实例读取真实 Massive、Longbridge、Review 和只读账户快照。Scan、Monitor、Review 分别预热 152、18、151 个可选标的，另外两个模式各留一个入口。按键和鼠标热切样本为 4–16 ms，换周期为 4–14 ms，切模式为 15–37 ms。样本记录 0 个空白帧。提前打开尚未准备好的长 5m，样本耗时 1.15 秒，旧图保持显示。
+- Safari 按帧执行 9 次连续拖动，跨越多个 Review 5m 窗口。浏览器分段读齐 38,962 根，图表在该样本内提交 512–768 根，单次提交 3–7 ms。117 个拖动帧的最大间隔为 21 ms。切走后回到 256 根，再选中该股恢复记忆的 5m。点击较早的真实成交能定位到对应窗口。
+- 最终换窗锚点用正式服务的真实 1h 窗口回归验证。430 根宽视口只多读一段，未启动全区间读取。按住拖动期间只前插早期行情，释放后缩回 768 根，逻辑视口位置保持一致。1280×720 是临时显示环境，常用 Studio Display 5K 的物理显示未重新测量。
+- 正式 Torque 后台已恢复运行，Longbridge 状态为 `CONNECTED`。三模式的首窗、相邻历史窗和完整序列指标对照一致。启动后的 Massive 例行任务更新了本机拆股文件。TypeScript 构建、76 项前端与 59 项 Python 定向测试通过。
+
+## 2026-12-12 · 切股耗时分解与预构建试验
+
+- 本机应用内浏览器验证 Section 折角为黑色 5 px，Review Trades 与 Monitor Holdings 的 Symbol 折角为 4 px、向右移 3 px。Review 两笔真实成交分别显示 `Dec 8 11:47` 和 `Nov 24 10:51`，时间列起点一致。TypeScript 构建与 76 项前端测试通过。
+- 隔离实例使用真实 Massive、Longbridge 和 Review 行情。下表是从按键到两图都具备数据后的首个可绘制帧中位数。Scan 只有日图。冷切每种模式 5 次，预读列只统计实际命中，Review 样本为 1h。正式后台未重启，当前 `/v1/chart?timeframe=1d` 返回 400。Safari 网页 App 和实时推送负载未单独测量。
+
+| 模式 | 冷切 | 命中日图预读 | 命中双图预读试验 |
+| --- | ---: | ---: | ---: |
+| Scan | 79 ms | 10 ms（3 次） | — |
+| Review | 179 ms | 30 ms（5 次） | 18 ms（5 次） |
+| Monitor | 81 ms | 28 ms（5 次） | 10 ms（3 次） |
+
+- Review 和 Monitor 双图预读命中的 8 次 1h 切换样本没有空白帧。Review 同一只约 3.9 万根 5m 的缓存命中样本有两次，分别为 152 ms 和 177 ms。仅序列 `setData` 占 75–91 ms。使用两只真实股票预先构建两张 5m 盘中图后，独立测试页 5 次交换图表到可绘制帧为 9–13 ms。
+- 当前 Scan 三个名单共 154 股、84,891 根日 K。读取完整有指标数据的未压缩 JSON 共 31.2 MB，Discover 的 95 股占 19.0 MB。序列读取共 5.8 秒，Node V8 一次性解析用时 79 ms，解析后的额外堆占用约 37 MB。Review 当前范围有 7,548,189 根盘中 K 线，涵盖 151 股的四个周期。
+- 单进程抽样时，SQLite 读取及 Bar 构造、指标计算、JSON 编码的中位数依次为日图 2.4 / 10.3 / 1.9 ms，Review 1h 为 16 / 58 / 11 ms，Review 长 5m 为 92 / 706 / 135 ms。双图预读和预构建仅在临时验证实例试验。
+
+## 2026-12-12 · 三模式图表切股与名单对齐
+
+- 本机在应用内浏览器使用真实 Massive 日线、Longbridge 历史缓存、Review 成交和 Focus 快照，以及当前账户的只读快照验证。Review、Scan 和 Monitor 命中预读后分别在按键处理中装入 607、607 和 1000 根日 K，用时 18.5、12.1 和 15.2 ms，计时截至向图表提交数据。
+- 三个模式键盘选股时隐藏名单指针和悬停层。Review Page Down 展开目标周。Review Trades、Focus 和 Monitor Holdings 的折角与文字轨道对齐，Trades 明细的成交时间间隔为 12 px。Scan 手动放大到 5.5 px 后切 Review 恢复 5 px，Review 切 tab 恢复原视口位置和间距。
+- 冷选同一组四个 Review 标的，终端测得既有服务的首张 Daily 消息中位数为 383 ms，修改后的隔离实例为 146 ms。`GET /v1/chart?timeframe=1d` 只返回 Daily，同一数据上下文的版本能让后续 WebSocket 选择只补所需盘中周期。
+- TypeScript 构建、76 项前端与 59 项 Python 定向用例通过。本轮未重启正式服务、连接额外券商会话或做订单操作，未单独测 Safari 网页 App。
+
+## 2026-12-09 · 迁移后 Longbridge、Schwab 与代理
+
+- 本机 macOS 的 Torque 首页和 `/health` 均返回 200，Massive 为 Ready。Longbridge Quote 为 `DISCONNECTED`，历史任务报告 `401003 token expired`。用 SDK 5.0.0 在默认 CN 接入点对当前 Focus 的 APPN.US 做单次只读报价，两个配置账号均返回同一错误。待更新两个 Access Token 后验证行情恢复。
+- 直连、Clash SOCKS5 `7898` 和 HTTP CONNECT `7899` 均收到 Longbridge CN/Global 的 HTTPS 和 Quote 网关响应，以及 Schwab API 的 HTTPS 响应。代理路径测试未携带凭证。
+- 运行中的 `/v1/schwab` 显示认证 `valid`、REST 和 Streaming 均为 `connected`，账户与订单快照于北京时间 22:17:59 刷新。券商验证仅覆盖只读连接和快照，未提交、修改或撤销订单。
+
 ## 2026-12-07 · Torque 名称与图标
 
 - macOS 本机服务从 `/Users/cyno/torque` 启动。健康接口返回 `running`，真实 Longbridge Quote 状态为 `CONNECTED`，并收到报价推送。
@@ -231,9 +345,9 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 环境：本机macOS、现有TypeScript项目，仅调整Schwab明细DOM和CSS。Buy/Sold保留平级与原缩进，移除背景、加入树线和空心/实心圆点；类型与较小灰色日期独立排列，数字列保持原位置。TypeScript build、Schwab原生数据及共用持仓布局定向用例、git diff --check通过。未改后端或FIFO；未进行截图、真实交易写入或全量测试，实际视觉由本人确认。
 
-## 2026-11-17：Trade 策略按钮与票据对齐
+## 2026-11-17：Trade 策略按钮
 
-环境：本机 macOS，仅修改 CSS 及对应 UI 规范。未选策略使用浅蓝/浅红背景和白字，Send 与策略按钮共用 11px/600 字体及 30px 高度/行高；首尾标签通过内边距向内部直线侧校正，票据由按钮组自然撑宽，数量/预估不参与自然测宽，滑杆两端按胶囊直线边缘对齐。git diff --check 通过，改动范围核对仅含样式和文档；未修改后端或 TypeScript，未运行交易/行情测试、截图或浏览器视觉验证，实际观感由本人查看。
+环境：本机 macOS，仅修改 CSS 及对应 UI 规范。未选策略使用浅蓝/浅红背景和白字，Send 与策略按钮共用 11px/600 字体及 30px 高度/行高，首尾标签通过内边距向内部直线侧校正。git diff --check 通过，实际观感由本人查看。
 
 ## 2026-11-17：Schwab 卖出策略与 Stop 数量/延迟
 
@@ -278,7 +392,7 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 - 正式页面真实样本的Daily/Intraday柱值分别等于其turnover；读数为Dollar Vol $2.52M与$367.67K，tooltip保留股数，5D Avg按金额计算。公开图表API核对金额柱，没有引用close估算。
 - Trade双图宽度均为733.03px，拖动图表组/List分隔条后均为693.03px；Monitor仍等宽，Scan只显示单图，旧双图中间把手和键盘焦点已删除。未改变卡片、头部或交易票据样式。
-- R同时恢复两图5px间距及最新位置；F预览后R清除预览状态，松开F不会还原旧视图。搜索输入R不触发重置；按钮复用同一方法重置本图。普通探查指针实测crosshair，按钮仍为pointer；可编辑线继续由原生primitive cursor覆盖，没有发起真实拖价。
+- R 同时重置两图，F 预览期间重置后，松开 F 保持已重置的视图。搜索输入 R 不触发重置。普通探查使用十字指针，按钮使用点击指针。未发起真实拖价。
 - 本轮不改变Intraday常规价格比例、独立纵轴缩放或平移。量能报警、等级和排序继续使用原volume；没有迁移实时金额报警。未覆盖Regular实时换桶、全部周期、实际交易操作或所有股票，历史/缓存验证不作为实时金额报警鲁棒性证据。
 
 ## 2026-10-29：Daily setup 统一线性比例尺
@@ -286,9 +400,8 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 环境：本机 macOS、TypeScript 5.9.3、Lightweight Charts 5.2.0、隔离 Chrome；真实 `runtime/massive/daily.sqlite3`，截至 2026-10-28。临时 127.0.0.1:18766 服务使用正式 Workbench/HTTP/Scan 读取和正式 UI 模块，workspace/Alert 库为现有文件的临时副本；未启动券商、账户或行情下载后台，未读取凭证、修改正式名单或发送交易请求。没有生成模拟行情。
 
 - `npm run build --prefix ui`、定向 `node --test ui/tests/chart.test.mjs`（6 项）及 `git diff --check` 通过。现有 Chart 事件用例同步固定范围契约和公开 API 替身；本轮新图形验证使用真实数据及真实图表库，没有新增 Mock 行情。
-- JBDI / YMAT / BNC / BKYI / DXC 的最近五根已完成收盘中位数分别为 2.36 / 2.12 / 5.34 / 2.85 / 16.09。577px 主图中锚点坐标为距顶部 192px；默认 5px 间距下，相对锚点 1% 的坐标差均为 5px（浮点误差小于 1e-10）。各股按住 F 后一年 OHLC 均处于范围内，松开精确恢复逻辑视口和间距；BKYI 因交易记录稀疏，一年预览的间距允许大于默认值。
-- 真实滚轮缩放从 5px 到 5.5px，纵向 1% 同步为 5.5px；水平/垂直拖动、窗口尺寸变化及主图/成交量分区高度变化后比例与锚点保持正确。修正初次创建时 pane DOM 尚未出现导致 ResizeObserver 未绑定的问题；分区调整后成交量文字位置同步更新。
-- Reset 恢复 5px 和最新位置；F 期间禁止缩放、删除键和图表编辑起手，松开/失焦/换股正确退出，输入框 F 不触发；消耗 pointerup 的图表手势后仍可进入预览。历史 2026-10-27 的 F/Reset 保持日期和数据截止日，不跳到最新 Scan 日。JBDI 顶部裁切提示有实际像素，已目视检查常规图、全貌及正式 Scan 列表；浏览器无脚本错误。
+- JBDI、YMAT、BNC、BKYI 和 DXC 的最近五根已完成收盘中位数分别为 2.36、2.12、5.34、2.85 和 16.09。分区调整后成交量文字位置与窗格同步。
+- 历史 2026-10-27 的 F 和 Reset 保持所选日期及数据截止日。输入框 F 保持文本输入，图表拖动结束后可进入预览。
 - 完整需求独立维护于 Chart UI 的 Daily setup scale，相关 UI、行为、职责、快捷键入口同步；旧 Daily 独立纵轴缩放、报价撑大范围及 Go to latest 保留 zoom 的要求已替换。vendor、后端行情/指标/订阅未改。
 - 验收后已移除临时验证页、关闭 18766 临时服务，并按常规命令启动正式 Scan（127.0.0.1:8765）供用户试用。只读确认 mode=scan、日期=2026-10-28、真实数据、Massive 准备未运行；正式后台恢复其正常行情/账户刷新。这次启动不作为 SDK 闭合边界或交易验收证据。
 - 未覆盖真实 SDK 开收盘边界、券商交易、全部 Intraday 周期、移动端或所有股票。用户后续通过真实 Scan 连刷约 20 只股票评估视觉力度；本轮没有扩大为全量测试。
@@ -301,19 +414,6 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 本机 CSS 静态检查：Buy/Sell 高度从 35px 改为现有 Send 的 30px；Buy 上下区域为 18/12px，Sell 行高同步 30px。保留横向 padding、字体、宽度与平移，35px 按钮所在行和其他模块位置不变。git diff --check 通过。纯 CSS 调整，按用户要求不截图、不扩大测试，未改 TypeScript 或交易逻辑。
 
-## 2026-10-29：交易区水平视觉对齐
-
-本机 CSS 静态检查：Qty、预估和 Buy/Sell 共用 translateX(-15px)，按现有 30px Send 胶囊的半径对齐右侧矩形本体；不改变宽度、行距或垂直位置，Auto/Send、报价不参与平移。保留用户已调整的 row-gap:12px、字号与按钮大小。git diff --check 通过；本轮无 TypeScript/后端改动，按用户要求不做截图或扩大测试，最终视觉由用户手动查看。
-
-## 2026-10-29：交易区间距从固定按钮向上展开
-
-环境：本机 macOS，现有正式服务与真实 GTLB，美东 10 月 28 日约 23:34–23:37。仅修改两条布局 CSS 与相关文档；保留用户手调的字号、按钮大小，未改 TypeScript 或交易逻辑，未重启服务或发送真实交易。
-
-- 原布局四行自顶部排列，row-gap 增大会增加总高度、把按钮推到容器裁切区。现在只有 Qty、预估、按钮三行进入 grid，使用 align-content:end；报价和反馈独立绝对定位。
-- 临时分别将同一 CSS 的 row-gap 设为 6/8/12px，通过实际浏览器重载测量。Qty 顶部为 82/78/70px，预估顶部为 122/120/116px；按钮始终为 162–197px，Send 底部始终为 194.5px，报价始终为顶部 20px、右边缘 836px。默认已恢复为原来的 6px。
-- 在 12px 间距下实际拖动数量从 344 到 520，预估正常更新；浏览/激活状态切换未移动按钮和报价。截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-bottom-anchor.png`。
-- 本轮只做布局浏览器检查及 git diff --check，不重复未改动的 TypeScript 构建或账户/交易用例。未验证任意极大间距、所有窗口尺寸及实体输入硬件。
-
 ## 2026-10-29：数量轴恢复原生拖动与交易细节
 
 环境：本机 macOS、TypeScript 5.9.3，现有正式 8765 服务及真实 GTLB 数据，美东 10 月 28 日约 23:08–23:14。只改前端，未重启后端、修改交易网关或发送真实订单/改单/撤单。
@@ -321,7 +421,6 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 - 删除上一轮数量轴的显式指针捕获、全局隐藏光标 CSS 和自定义拖动生命周期，恢复浏览器原生 range；普通指针始终显示，仅借原生 :active 冻结拖动中的数量步长与范围。本机浏览器在改动前能拖动，未复现用户实体触控板的失败，因此不将指针捕获认定为已证实的硬件故障原因；删除这层干预以恢复最直接的原生路径。
 - `npm run build --prefix ui` 通过；Trade 与 Schwab 数据定向 UI 用例 24 项通过。原光标状态用例删除，改为验证原生 input 更新数量与预估金额、报价变化期间不改变拖动范围、释放后刷新步长仍保留数量。
 - 实际浏览器连续拖动 Market 数量 364→670→150，右端选择 821、键盘左移为 820；Buy Stop 从 344 拖至 520，预估总额同步；Sell 从全部 400 拖到 200，再从右端选回 400。均未点击 Send。本轮没有实体鼠标/触控板硬件验收，不用自动化拖动冒充该覆盖。
-- 百分比未发现其他模块覆盖，原嵌套行内文本盒为 29.5px 高、带半像素定位；移除外层 span 后独立块级文本盒为 34px 高，报价起点改为整数 10px。截图及元素命中检查中百分比完整可见，最上层为自身，不声称已复现用户端的裁切原因。
 - 实际 GTLB 取消按钮为 16×16px，SVG 为 14×14px，四边间距均为 1px，保留原交叉线粗细。截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-native-qty.png`。相关唯一 UI/Chart/Trade 与开发文档已同步，未运行全项目测试。
 
 ## 2026-10-26：Home / End 未读导航快捷键
@@ -356,7 +455,7 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 环境：macOS、Python 3.13.1、TypeScript 5.9.3；本机已有真实 Massive 截面/名单与 SQLite、现有 8765 服务。仅本次相关验证，不运行全项目测试。
 
 - TypeScript build 及 git diff --check 通过。6 个定向 UI 用例通过：Scan 删除/左右入选、两模式组内移动与 Command 置顶的按键分流、机器释放禁止、重复置顶不跳、保存成功/失败选择、末尾不循环、跨 section 展开与搜索仍选中目标。
-- 17 个相关后端用例通过。真实截面测试仅编辑临时 workspace 副本：同日 Refresh 与新日首次分类的 statuses/orders 一致，清除 Pin/人工 Tag/section/Discover/排序，Focus 恢复自动淘汰，Hidden 不延期；同日 carried 不伪装成新日。重复 Refresh 幂等，Ready 数据不重新 build，准备失败保留人工名单。单只入选继续与 Alert 共用重新匹配，Hidden 释放和机器禁止释放沿用既有规则。
+- 17 个相关后端用例通过。真实截面测试仅编辑临时 workspace 副本：同日 Refresh 与新日首次分类的 statuses/orders 一致，清除 Pin/人工 Tag/section/Discover/排序，Focus 恢复自动淘汰，Hidden 不延期；同日 carried 不伪装成新日。重复 Refresh 幂等，Ready 数据不重新 build，准备失败保留人工名单。覆盖单只入选重新匹配、Hidden 释放与机器排除禁止释放。
 - 正式服务页面仅做显示/导航检查：Monitor Page Down 到下一组首只，在末组不循环；Scan 不再显示勾选框/Move to，显示单只 Add to Focus，Page Up 展开折叠 Bounce-20 并选中 PDSB。检查后恢复 Monitor，未提交正式名单移动、置顶、删除或 Refresh，也未更改真实 Alert。
 - 原 Monitor 服务按原配置重启加载后端改动，确认 Quote CONNECTED、27 个完整行情 symbol、Massive Ready；不新增测试券商连接或扩大订阅范围。重启前已存在的 TJGC 历史缺失不属于本次改动，不以启动时 errors 为空宣称解决该问题。
 - 未覆盖：真实账户上的名单修改/Alert 删除、所有键盘硬件、全天运行及其他模块全流程。真实数据副本验证不冒充正式名单实操；样式仅做当前页面检查。
@@ -489,7 +588,7 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 环境：本机 macOS、Python 3.13、TypeScript、正式 localhost:8765 与 Codex 浏览器。主验证使用 2026-10-08 的 12,592 行真实 Massive 截面、152 个现有名单成员与当前保存规则；正式服务按原参数重启，PID 61244。验证限定名单分类、相关接口和页面，不创建真实 Alert 或交易，不新增定时任务。
 
-- 92 项定向 Python 用例、12 项 Scan UI 用例及 TypeScript build 通过。覆盖当日立即恢复、非候选退出、Setup 只分组、负面优先级、未知特征保留原机器排除、已知不成立的 AND 条件、Hidden 七自然日边界与到期成员继承、人工负面 Tag 拒绝、手动与 Alert 共用 Focus 入选，以及现有 HTTP/WS 和文件监听。接口与原生监听用例在授权的本机环境运行，不把沙箱内的权限失败当作业务结果。
+- 92 项定向 Python 用例、12 项 Scan UI 用例及 TypeScript build 通过。覆盖当日立即恢复、非候选退出、Setup 只分组、负面优先级、未知特征保留原机器排除、已知不成立的 AND 条件、Hidden 七自然日边界与到期成员继承、人工负面 Tag 拒绝、Focus 入选，以及现有 HTTP/WS 和文件监听。接口与原生监听用例在授权的本机环境运行，不把沙箱内的权限失败当作业务结果。
 - 对真实输入做13项定向核对及临时名单副本操作：分类幂等、Focus/未到期 Hidden 不变、仅 Hidden 有屏蔽日期、Discover 全部属于当天候选、负面优先级、未知特征保留，以及机器排除转 Hidden、Hidden 跳过规则、候选提前释放与 Discover 屏蔽/释放。未构造市场特征或运行 Scan Mock/模拟器。
 - 正式启动保存结果与本轮真实输入预期完全一致。23只机器排除确认恢复：13只回 Discover，10只不在当天候选池而退出名单。移除的复核分类6只：5只回 Discover（4只有 Setup），1只退出；没有自动入选 Focus。PSKY 的负面特征不足，保留原 Extended，未用缺失值冒充恢复。最终后端 Focus45、Discover32、Excluded64，其中 Broken8、Extended10、Under-5033、Hidden13。
 - 真实接口拒绝机器排除手动移回 Discover和人工负面 Tag，均返回400且不写名单。保存原规则再次重评，名单逐字节不变。页面 Monitor 仅有 Focus 与独立 Holdings；人工 Tag 编辑仅显示现有四个 Setup。Scan 只有四个 Excluded section，机器 section 无 Release，Hidden 保留 Release。
@@ -573,12 +672,12 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 
 未覆盖：持续运行时真实纽约跨日/七日定时刷新（用定向用例覆盖计划）、公开接口实际失败/schema变更、历史Scan/Review的浏览器完整验收、Regular时段bid/ask布局和移动端。失败/缺失路径只用临时缓存的相关用例验证，没有故障注入、通知或交易操作。
 
-## 2026-10-06：Alert 需求与统一 Focus 入选文档
+## 2026-10-06：Alert 需求文档
 
 环境：本机项目工作树；本轮仅修改 Markdown 与 AGENTS.md，不修改 Python/TypeScript、运行数据或凭证，不启动/重启服务，不调用真实行情或账户接口。
 
 - 对照本轮用户修订、longbridge/realtime.py、workspace.py、list_rules.py、workbench.py、现有 List/Chart/UI/开发文档，建立独立 alert.md 和 data_service/alerts/AGENTS.md，并同步总入口及局部维护约束。新需求和新入选规则均明确标为已确认待实现。
-- 核对 Regular-only、鼠标水平线价格、到达算触发、无停机补报、symbol 共用身份、Scan Discover/全部 Excluded 创建先入 Focus，以及手动/Alert 共用清理来源 Tag、重新匹配与组首插入规则；清除旧入口中禁止开发 Alert 的过时约束。
+- 核对 Regular-only、鼠标水平线价格、到达算触发、无停机补报与 symbol 共用身份。
 - 进行文档差异、相对链接/锚点与入口一致性检查。未修改 TypeScript，未运行 npm build 或产品测试；这些文档检查不是运行功能验收。
 
 未覆盖：Alert Engine、SQLite、名单入选代码改动、图表交互、真实行情触发、macOS 通知权限/投递/声音、任何平台运行兼容性。后续开发须分别取得必要证据，既有记录不能冒充本轮 live 结果。
@@ -697,28 +796,55 @@ TypeScript 构建、23 项交易前端定向用例和 `git diff --check` 通过�
 - 正式 Charts 窗口已刷新加载构建并恢复刷新前BTGO选择；未重启真实服务或修改正式Alert。临时页已关闭，验证服务按时结束并清除临时库。
 - 需求和职责同步 alert.md、chart-ui.md、ui.md、development.md、behavior.md；相对链接/锚点及 `git diff --check` 通过。未修改 vendor。未重新覆盖真实Regular触发、macOS通知、全部周期/价格轴缩放/pane resize或macOS27；离线UI证据不替代这些验收。
 
-## 2026-10-29 — Trade 顶栏报价与 Buy 四分区微调
-
-环境：本机现有 localhost:8765 正式页面与真实 Regular 报价；本轮只调整 CSS/静态标签，执行构建及局部浏览器核对，不重跑全量用例、不重启服务。
-
-- `npm run build --prefix ui` 与 `git diff --check` 通过。Ask/Bid 和左上价格均为28px，矩形顶部19.5px、行高34px完全一致；中间双行价差为26px高，垂直居中。Qty/预览/按钮的顶部仍分别为86/124/162px。TEAM真实三位数报价220.18/219.68在固定区域完整显示，时钟/归位位于同一顶栏的报价左侧，没有重叠。
-- Buy/Sell标题14px加粗，stop/market小写11px正常字重，文字距中界线两侧各6px。分别激活两种买入方式后，另一方式下方区域保留原浅灰，两个全高度点击目标仍生效。
-- Auto原SVG容器中心与按钮一致，路径边界中心约偏左0.214px、偏下0.381px；向右上各补偿0.5px后，路径中心相对按钮约为右0.286px、上0.119px。仅作视觉补偿，没有改变图标尺寸或按钮位置。
-- Console无error/warn。只切选既有symbol及草稿方式，没有点击Send/撤单，也没有拖动图上横线；不验证真实交易或新故障路径。截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-card-top-aligned.png`。
-
-## 2026-10-29 — Trade 报价与标尺视觉精简
-
-环境：本机现有正式 localhost:8765 页面、真实 Regular 报价；本轮仅改前端外观和刻度节点，不重启服务，不发送真实交易请求。
-
-- `npm run build --prefix ui`、`git diff --check` 通过；未扩大测试范围。页面核对黑蓝 Ask / 黑红 Bid、灰色差值与原百分比颜色；数量标签保持不变，所有小刻度节点已移除，恢复清晰细黑直线。
-- Buy 区域选中背景整体变深，当前方式白字、另一方式灰字，Stop/Market 切换正常；Buy/Sell 字重700，Stop/Market仍400。轨道左端598.40625px；胶囊曲线顶点580.90625px，加半径17.5px后的直线起点与轨道相同，Send右端仍870px。
-- 真实按住数量滑柄期间，range :active=true，body与range计算出的cursor均为none；释放后恢复default，数量可正常调整。只操作卡片按钮和数量轴，未拖动图上横线、未操作提醒或金融写入；console无error/warn。截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-card-refinement.png`。
-
-## 2026-10-29 — Trade 卡片对齐、点击区域与短暂反馈
+## 2026-10-29 — Trade 点击区域与短暂反馈
 
 环境：本机 macOS、项目 Node/TypeScript 与 Python 3.13，现有正式 localhost:8765 服务及真实 Regular 报价。只核对本轮卡片、草稿交互和反馈，不扩大为后端全量回归。
 
 - `npm run build --prefix ui`、Trade 定向 16 项前端用例与 `git diff --check` 通过。新增覆盖数量两端/不重叠刻度、Sell 末端真实数量、风险金额整数、已知离线不发送、连接中断结果未知、Accepted 两秒后消失且不被账户快照刷新延长、后续错误不被旧计时器清除。写请求全部使用内存 fetch 替身，没有真实下单、改单或撤单。
-- 真实页面核对：轨道宽 271.59375px，左端 598.40625px、右端 870px；Ask、总额、Buy/Sell 左端均相同，Send 胶囊右端与轨道相同。浏览/激活四行矩形完全一致；Ask/spread/Bid 两侧间隔均 8px，22px 的价差双行位于 26px 报价高度内。刻度从 0 至实际 maximum，自适应显示不重叠数字。Buy Stop 和 Buy Market 的上半部均可直接点击。卡片内 title 数量为零，console 无 error/warn。
 - 浏览器拖价核对误命中了相邻 SKYA Alert；随后依据本机 SQLite WAL 中的原记录，完整恢复为 2.97、triggered、generation=2 及原 updated_at/expires_at。服务按原命令重启，GET /health 与 GET /v1/alerts 已核对恢复后的真实状态。未改 Alert 实现；未继续在真实提醒相邻处拖价，双图/Auto 的规则由上述定向用例验证。
-- 最终效果截图：`/Users/cyno/.codex/visualizations/2026/10/26/01a17832-a589-7120-8e1f-ffe5c161d0de/trade-card-polish.png`。Accepted 与故障反馈通过替身和可控时钟验证，未用真实交易验证。
+- Accepted 与故障反馈通过替身和可控时钟验证，未用真实交易验证。
+
+
+## 2026-12-10 Review
+
+本机 macOS、Python 3.13 和内置浏览器。使用真实 Massive、Schwab 只读响应、既有 Focus 快照及独立临时运行目录。
+
+- Massive 的 AAPL 样本覆盖 2026-11-27 至 2026-12-08。核对 Daily、5m、15m、30m、整点 1h 分别为 8、588、196、98、53 根，半日市最后一根 5m 从 12:55 ET 开始。另验证 2024-12-10 的套餐边界和 CRCL 上市前空区间。成熟日核对 21:00 切换及周末沿用上个交易日。
+- Schwab 真实响应归档 158 条标记，对应 55 只股票。以 Orders 执行时间核对后使用 Transactions 的 `time`，156 条归档落在 Regular。Focus 从真实工作区得到 147 只股票。验证未提交券商交易操作。
+- 用真实数据验证 HTTP 和 WebSocket 的完整范围与版本命中。浏览器验证成交和 Focus 明细定位、tab 恢复选中和展开、盘中周期切换、搜索确认加入 Unclassified 及 Scan 共用名单导航。临时服务和数据库已清理。
+- `npm run build --prefix ui`、76 项前端用例、102 项后端定向用例和 `git diff --check` 通过。行情验证使用抽样区间，未覆盖全名单首次回填及正式服务的跨日持续运行。
+
+
+## 2026-12-10 Review 共用日线
+
+本机 macOS，以运行中的真实行情库和临时 Review SQLite 副本验证。Scan 发布完成日为 2026-12-09。
+
+- AAPL 尚无盘中覆盖时，首个 Review 图表响应已包含 606 根 Daily，范围为 2024-07-12 至 2026-12-09。AMC 的 Daily 从旧库的 24 根恢复为与 Scan 一致的 606 根。两股日线及指标逐项一致。
+- 在临时 Review 副本中，启动清除了已停用的派生日线，原始 5m、派生盘中数据和成交标记的条数一致。切换盘中周期时 WebSocket 复用已缓存的 Daily。
+- 浏览器确认 AAPL 日图在盘中未覆盖时可见。按住 F 绘图改变，释放后恢复至按键前的绘图。TypeScript 构建、76 项 UI 用例和 18 项后端定向用例通过。正式进程继续运行，临时验证服务已停止。
+
+
+## 2026-12-10 Review 盘中分页范围
+
+本机 macOS，实测 Massive Basic 的 AAPL 未复权 5m，范围为 2026-06-09 至 2026-12-09。请求按分钟错开正式进程，结果写入临时 Review SQLite。
+
+- 旧运行库已有 63 个 symbol 的覆盖区间，每段均为 34 个自然日。
+- 官方接口首个响应扫描 50,000 根底层分钟数据，包含 59 个 Regular 交易日并返回续页。三页完成后，应用写入 128 个 Regular 交易日、9,948 根原始 5m 和 893 根整点 1h。日图仍使用与 Scan 一致的 606 根已发布 Daily。
+- 本轮覆盖单股长区间分页、收盘过滤和复用旧覆盖。验证库已清理。正式多股回填由正常运行的后台任务执行。
+
+
+## 2026-12-10 Review 完整缺口取数
+
+本机 macOS，使用真实 Massive Basic 和临时 Review SQLite。AAPL 首次查询直接提交 2024-12-10 至 2026-12-09 的完整缺口。8 次请求覆盖 501 个 Regular 交易日，保存 38,898 根原始 5m。前七页均达到 50,000 根底层聚合上限，末页取回剩余 39,209 根底层聚合。
+
+用正式库副本核对已有覆盖。选定股票已保存尾部 23 个交易日，调度一次提交连续缺失的 478 个交易日。Python 编译与 diff 检查通过。
+
+## 2026-12-11 Review 分页续传与独立图表
+
+本机 macOS、Python 3.13、内置浏览器和独立临时运行目录。只读使用正式 Daily、拆股和成交归档。正式服务继续运行。
+
+- Massive Basic 实测 AAPL 2026-08-26 至 2026-12-10 的 75 个交易日。首个进程拉满 50,000 个底层分钟聚合，提交 4,602 根原始 5m 和游标。另一个进程只发续页请求，取回剩余 13,995 个底层聚合，完成 5,814 根原始 5m 和同量复权 5m，另生成 1,938 根 15m、969 根 30m、522 根 1h。
+- 另用同一真实样本检查 Massive 拒绝游标的路径。收到 HTTP 400 后按最后已保存的 5m 时间以 `limit=50000` 重叠请求，最终 5,814 根原始记录与直接续页结果完全一致。
+- 本机 WebSocket 分别收到 607 根 Daily 和 5,814 根 5m。日线与共用读入口逐项一致，版本命中后只发新周期。临时日线文件路径不可读时，已接入的 Scan 和 Review 都在原连接上取得错误状态与恢复数据，Review 盘中图可独立到达。临时 Review 库关闭时，后台错误被隔离，Scan 日图可读。
+- 内置浏览器用真实成交确认盘中等待时可先显示 Daily 并选成交日。切换周期且盘中补齐后，同一成交日仍处于联动状态。Page Down、方向键和周期切换正常，浏览器无控制台错误。
+- TypeScript 构建、76 项前端用例和 94 项后端定向用例通过。另有 4 项旧名单断言在仓库基线同样失败。本轮验证集中在单股跨进程续传、图表和名单，未覆盖正式服务跨日运行。

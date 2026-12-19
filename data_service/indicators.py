@@ -97,6 +97,15 @@ def series(rows: list[dict], sma_period: int = 50) -> dict:
     return {'series': result, 'ema': previous, 'tail': closes[-(sma_period - 1):], 'count': len(closes), 'sma_period': sma_period}
 
 
+def closed_series(rows, timeframe, calendar, previous_rows=None):
+    amounts = turnover_context(rows, timeframe)
+    for row in rows:
+        row['turnover_comparison'] = turnover_comparison(row, timeframe, calendar, amounts)
+    if previous_rows == rows:
+        return None
+    return {**series(rows, sma_period=50 if timeframe == '1d' else 65), 'turnover_context': amounts}
+
+
 def preview(base: dict, active: dict | None) -> dict:
     if active is None:
         return {}

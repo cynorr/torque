@@ -23,14 +23,14 @@ def parser():
     result.add_argument('--credentials', type=Path, default=DEFAULT_CREDENTIALS,
                         help='Backend credential JSON grouped by provider')
     result.add_argument('--runtime', type=Path, default=Path('runtime'))
-    result.add_argument('--mode', choices=('scan','monitor'), default='monitor')
+    result.add_argument('--mode', choices=('scan', 'monitor', 'review'), default='monitor')
     result.add_argument('--daily-db', type=Path, help='Read-only external daily SQLite; disables the built-in Massive pipeline')
     result.add_argument('--date', help='Completed trading date; scan defaults to upstream metadata.completed_date')
     result.add_argument('--force', action='store_true', help='Force the Massive splits/bars/features refresh; existing raw daily files are kept')
     result.add_argument('--mock-scan', action='store_true', help='Label the explicitly supplied daily data as synthetic')
     result.add_argument('--symbols', nargs='+', help='Optional SUBSET of current Focus tickers')
     result.add_argument('--region', choices=('cn', 'global'), default='cn')
-    result.add_argument('--port', type=int, default=8765)
+    result.add_argument('--port', type=int, default=8888)
     result.add_argument('--cors-origin', help='Optional exact origin of local frontend')
     result.add_argument('--duration', type=float, help='Stop serve after this many seconds (smoke tests)')
     return result
@@ -51,10 +51,22 @@ async def run(args, tickers):
             pipeline = MassivePipeline(paths, credentials=args.credentials)
         from .schwab import SchwabService
         workspace = Workspace(args.workspace, root=args.days)
+        review, review_error = None, None
+        if pipeline:
+            from .massive.history import MassiveDaily
+            try:
+                from .review import Review
+                review = Review(paths, MassiveDaily(args.daily_db, pipeline.calendar), workspace.root)
+            except Exception:
+                logging.getLogger(__name__).exception('Review initialization failed')
+                review_error = 'Review storage unavailable'
+        if args.mode == 'review' and not pipeline:
+            raise ValueError('Review requires the built-in Massive pipeline')
         service = Workbench(workspace, args.runtime, args.daily_db,
                             lambda allowed: LongbridgeClient(args.credentials, allowed, args.runtime, args.region),
                             mock=args.mock_scan, only=args.symbols,
-                            pipeline=pipeline, bars_path=paths.bars_db,
+                            pipeline=pipeline, bars_path=paths.bars_db, review=review, review_error=review_error,
+                            calendar=pipeline.calendar if pipeline else None,
                             schwab_factory=SchwabService,
                             additional_info=AdditionalInfo(paths.additional_info_dir,
                                                            enabled=not args.mock_scan and args.symbols is None))
@@ -62,11 +74,11 @@ async def run(args, tickers):
         try:
             if args.mock_scan and args.mode != 'scan':
                 raise ValueError('Use Scan mode for Scan Mock')
-            service.mode = args.mode
+            service.mode = 'scan' if args.mode == 'review' and review_error else args.mode
             workspace.start_watcher()
             server = await start_http(service, args.port, args.cors_origin)
             await service.start_background()
-            print(f'{args.mode.upper()}: http://127.0.0.1:{args.port}/', flush=True)
+            print(f'{service.mode.upper()}: http://127.0.0.1:{args.port}/', flush=True)
             if args.duration:
                 try:
                     await asyncio.wait_for(service.run(), args.duration)
@@ -141,7 +153,8 @@ def main(argv=None):
             return 0 if state['ready'] else 2
         if args.command == 'scan':
             from .calendar import TradingCalendar
-            from .scan import build_day, publish_day, latest_completed_date, workspace_scope
+            from .massive.history import latest_completed_date
+            from .scan import build_day, publish_day, workspace_scope
             args.date = args.date or latest_completed_date(args.daily_db)
             args.runtime.mkdir(parents=True, exist_ok=True)
             with (args.runtime / 'service.lock').open('a') as lock:

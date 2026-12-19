@@ -1,11 +1,11 @@
 # Schwab Local Trading Backend
 ## 后端设计与 API 规范
 
-**Torque 的后端网关设计与协议参考。当前产品和集成入口见 [Schwab账户与交易](schwab.md)。认证、内存状态、恢复、订单规范、风控和零写重试规则继续维护于本文；保留的 FastAPI/SSE 协议用于网关兼容及离线协议测试，正式服务使用现有 8765 HTTP/WebSocket，不启动 5678 独立服务。**
+**Torque 的后端网关设计与协议参考。当前产品和集成入口见 [Schwab账户与交易](schwab.md)。本文维护认证、内存状态、恢复、订单规范、风控和零写重试规则。FastAPI/SSE 协议用于网关兼容及离线协议测试。正式服务使用 Torque 同源 HTTP/WebSocket。**
 **语言：Python 3.12+**  
 **运行环境：macOS / Mac mini**  
 **主程序：`data_service/schwab_backend.py`；网关测试：`tests/test_schwab_backend.py`**  
-**正式服务：`127.0.0.1:8765`；启动和授权命令见 [Schwab账户与交易](schwab.md)**
+**正式服务地址见 [Torque 启动](../README.md#启动)，账户授权命令见 [Schwab账户与交易](schwab.md)**
 
 ---
 
@@ -252,31 +252,11 @@ OAuth 正常刷新由 Token Manager 统一处理，避免 REST 和 WebSocket 同
 
 ### 4.4 手动重新授权
 
-CLI：
+网页入口和 CLI 共用回调校验、授权码兑换和 macOS Keychain。回调地址沿用 Schwab Developer Portal 注册的 `https://127.0.0.1`，由用户从地址栏复制到 Torque 或 CLI。操作步骤见 [重新授权](schwab.md#重新授权)。
 
-```bash
-.venv/bin/python -m data_service.schwab_backend auth
-```
+网页入口仅接受 Monitor 的本机同源 JSON POST。Origin 必须与访问的回环主机及服务端口一致。后台固定用 Google Chrome 打开 Schwab 授权页，在内存保留最近一次生成的随机 `state`，有效期为 10 分钟。回调地址与 `state` 均通过校验后，先消耗会话，再发起一次兑换。兑换失败时重新发起授权。[OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2) · [OAuth 2.0 Security BCP](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1)
 
-流程：
-
-1. 生成 Schwab Authorization URL。
-2. 用户通过浏览器完成授权。
-3. 复制完整 Callback URL。
-4. 粘贴到 CLI。
-5. CLI 校验 OAuth `state` 并提取 Authorization Code。
-6. 请求新 Token。
-7. 保存至 Keychain。
-
-Callback URL 使用 Schwab Developer Portal 中注册的 HTTPS 地址。
-
-例如：
-
-```text
-https://127.0.0.1
-```
-
-不要求本机实际启动 HTTPS 服务监听该地址。
+网页提交即清空输入框，回调 URL 仅放在请求正文。响应、日志和浏览器存储均省略回调和凭证。网页只收到操作结果，Token 由后端保存到原 Keychain。
 
 ### 4.5 重新授权后自动恢复
 
@@ -285,6 +265,7 @@ https://127.0.0.1
 - 暂停需要 Schwab 认证的操作。
 - 保持本地 REST Server 运行。
 - 使用现有后台定时任务，每 5 秒检查一次 Keychain。
+- 网页兑换成功写入 Keychain 后立即唤醒同一个后台任务。
 - 检测到有效的新 Token 后，恢复初始化流程。
 - 重新连接 Schwab Streaming。
 
@@ -397,6 +378,8 @@ ping_timeout = 20
 6. REST 同步 Account 和 Orders。
 
 使用 `websockets` 自带的重连和退避能力，不自行开发网络检测系统。
+
+连接沿用系统代理。macOS 的 SOCKS 代理由 `websockets` 的原生 SOCKS 支持处理，`requirements.txt` 安装 `python-socks[asyncio]`。失败日志记录连接阶段、异常类型或命令的数字响应码。
 
 这些参数及重连方式由 `websockets` 官方文档支持。[websockets](https://websockets.readthedocs.io/en/latest/reference/asyncio/client.html?utm_source=chatgpt.com)
 
@@ -653,6 +636,8 @@ GET /api/v1/quotes/NVDA?refresh=true
 
 请求失败时返回错误，不伪装成刷新成功。
 
+Monitor 的 `GET /v1/trade/quote?symbol=…&refresh=1` 在 REST 成功后清除该 symbol 旧的 Streaming 报价。之后的 Streaming 增量以新 REST Bid/Ask 作为缺失一侧的备用值，并继续通过同源 WebSocket 推送。
+
 ### 7.8 建议价格
 
 不建立 `/price-guide` 接口。
@@ -688,7 +673,7 @@ Backend 始终使用客户端最终提交的价格。
 buy_market(symbol, qty)
 sell_market(symbol, qty)
 buy_breakout(symbol, qty, buy_stop, sell_stop)
-replace_stop(order_id, new_stop, new_qty=None, *, duration=None, release_time=None)
+replace_equity_stop(order_id, new_stop, new_qty=None, *, duration=None, release_time=None, released_child=False, pending_order=None)
 place_stop(symbol, qty, stop, *, duration="GOOD_TILL_CANCEL", release_time=None)
 cancel_order(order_id)
 ```
@@ -717,6 +702,7 @@ SESSION = "NORMAL"
 | Breakout Parent | BUY STOP | DAY |
 | Breakout Child | SELL STOP | GOOD_TILL_CANCEL |
 | Replace Stop | SELL STOP | 默认保留原值；ATR/EMA 固定流程可更新 |
+| Replace Breakout Leg | BUY STOP 或 SELL STOP | 保留原值 |
 | Position Stop | SELL STOP | ATR 为 GOOD_TILL_CANCEL；EMA 为 DAY + releaseTime |
 
 所有订单均为 `NORMAL` Session。
@@ -839,7 +825,7 @@ sell_market 底层仍只检查持仓并发送一次 MARKET SELL。工作台的 S
 
 ### 10.6 显式复合流程
 
-仅工作台已明确选择的 Market/ATR/EMA 卖出策略可以组合固定底层函数。普通 replace_stop 不执行 Cancel + Place；EMA 接入层仅在明确不能替换时才使用撤旧新建。结果未知时停止，不自动重试或回滚。调用方不能传入任意交易步骤。
+工作台以固定函数组合已明确选择的交易操作。EMA 在明确不能替换时撤旧新建，未成交 Buy Stop 的买入价按 [母子单改单](#121-未成交-buy-stop-母子单) 处理。结果未知时停止，不自动重试或回滚。调用方不能传入任意交易步骤。
 
 ---
 
@@ -872,7 +858,7 @@ Child
 
 ## 12. Replace Stop
 
-允许普通 NORMAL、SINGLE、单腿 EQUITY SELL STOP，无子策略，状态为 WORKING、AWAITING_STOP_CONDITION、QUEUED、ACCEPTED、PENDING_ACTIVATION 或 AWAITING_RELEASE_TIME。后两者允许 editable=false 的原生替换申请；其余仍要求 editable=true。AWAITING_PARENT_ORDER、已成交/取消/替换完成或非标准触发条件拒绝。
+允许普通 NORMAL、SINGLE、单腿 EQUITY SELL STOP，无子策略，状态为 WORKING、AWAITING_STOP_CONDITION、QUEUED、ACCEPTED、PENDING_ACTIVATION 或 AWAITING_RELEASE_TIME。已成交买入母单的当前持仓保护子单，以及 PENDING_ACTIVATION 和 AWAITING_RELEASE_TIME，允许直接申请原生替换。其他普通 Stop 按原单的 editable 处理。
 
 1. GET 原订单并校验类型、状态、标准触发和原有效期。
 2. Stop 价格使用指定 Decimal；可选新数量为正整股，未指定则保留原数量。原数量优先读腿部、缺失读顶层，有限正整数才接受，不截断。
@@ -881,6 +867,13 @@ Child
 5. PUT 一次，201 + Location 提取新 ID，触发后台刷新并返回 verified:false。底层函数不自动撤单或重建。
 
 接入层额外刷新持仓/订单，检查新数量不超出可用持仓、目标低于新 Bid；普通修改不增加交易时段门禁。完整接入契约见 [Schwab账户与交易](schwab.md)。
+
+### 12.1 未成交 Buy Stop 母子单
+
+条件为零成交的活动 NORMAL EQUITY BUY STOP `TRIGGER` 母单及其唯一处于 `AWAITING_PARENT_ORDER` 的标准 `SINGLE` SELL STOP 子单。已替换、已撤销等不活跃的历史子单不参与改单。Send 时读取母单，校验原股票、股数、当前价格和风险。
+
+- 只改保护价时，`replace_equity_stop` 按活动子单 ID 原生 PUT。收到 201 后获取新子单 ID 并正常刷新订单。
+- 改买入价时，Schwab PUT 对包含子策略的替换请求返回 HTTP 400。接入层沿用现有撤单、确认和提交函数。DELETE 指向零成交母单，回读确认母单和当前保护子单均已撤销且无买入成交，再以最新 Bid/Ask 核对目标价，POST 一组完整的 `TRIGGER`。只改买入价时保留当前保护价，两腿都改时一次提交两个目标价。正常刷新使用新母单 ID。旧组撤销请求或重挂结果未知时禁止自动重发。业务操作见 [Schwab 交易区](schwab.md#交易区与图上操作)。
 
 ---
 
@@ -1050,7 +1043,7 @@ snake_case
 | 404 | `NOT_FOUND` | 资源不存在 |
 | 409 | `ORDER_CONFLICT` | 当前订单操作冲突 |
 | 422 | `VALIDATION_FAILED` | 参数类型或格式错误 |
-| 422 | `RISK_LIMIT_EXCEEDED` | 超过交易边界 |
+| 422 | `RISK_LIMIT_EXCEEDED` | 超过交易边界，`message` 标识具体校验原因 |
 | 502 | `SCHWAB_REJECTED` | Schwab 明确拒绝 |
 | 503 | `AUTH_REQUIRED` | 需要重新授权 |
 | 503 | `SCHWAB_UNAVAILABLE` | Schwab 服务不可用 |
@@ -1063,7 +1056,7 @@ snake_case
   "result": "error",
   "error": {
     "code": "RISK_LIMIT_EXCEEDED",
-    "message": "单笔交易金额超过限制",
+    "message": "单笔买入金额超过限制",
     "details": null
   }
 }
@@ -1238,6 +1231,7 @@ GET /api/v1/orders/{id}
 ```
 
 返回对象与 Orders 数组中的单项结构一致。
+
 
 ### 17.5 Quotes
 

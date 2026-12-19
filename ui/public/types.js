@@ -29,4 +29,4 @@ export function extendedQuote(quote) {
     const latest = quote?.latest;
     return latest && latest.trade_session !== 'Intraday' ? latest : undefined;
 }
-export const selectionRequest = (symbol, timeframe, request_id, mode, source) => ({ type: 'select', symbol, timeframe, request_id, mode, source });
+export const selectionRequest = (symbol, timeframe, request_id, mode, source, cached) => ({ type: 'select', symbol, timeframe, request_id, mode, source, ...cached });

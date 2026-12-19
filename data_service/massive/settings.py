@@ -1,5 +1,6 @@
-"""Massive candidate configuration, local paths and API credentials."""
+"""Scan and Review configuration and Massive credentials."""
 from dataclasses import dataclass
+from datetime import time
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,19 @@ class ScanConfig:
 
 
 def load_config(path=None):
-    return ScanConfig(**json.loads(Path(path or CONFIG_PATH).read_text()))
+    settings = json.loads(Path(path or CONFIG_PATH).read_text())
+    return ScanConfig(**{key: value for key, value in settings.items() if key not in ('massive', 'review')})
+
+
+def ready_time():
+    return time.fromisoformat(json.loads(CONFIG_PATH.read_text())['massive']['ready_at_et'])
+
+
+def post_event_days():
+    days = json.loads(CONFIG_PATH.read_text())['review']['post_event_days']
+    if type(days) is not int or days < 0:
+        raise ValueError('Review post-event days must be a nonnegative integer')
+    return days
 
 
 def directory_for_database(path):

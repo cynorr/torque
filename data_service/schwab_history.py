@@ -41,9 +41,8 @@ def aggregate(items):
     return sorted(groups.values(), key=lambda item: (item.at, item.order_id))
 
 
-def transaction_fills(transactions):
-    """Only VALID long equity buys/sells with an order ID. Ignore all option legs."""
-    items, seen = [], set()
+def equity_transactions(transactions):
+    seen = set()
     for row in transactions:
         oid = row.get('orderId')
         if not oid or row.get('type') != 'TRADE' or row.get('status') != 'VALID':
@@ -53,20 +52,43 @@ def transaction_fills(transactions):
             if key in seen:
                 continue
             seen.add(key)
-        at = fill_time(row.get('tradeDate') or row['time'])
+        at = fill_time(row.get('time') or row['tradeDate'])
         for leg in row.get('transferItems', []):
             instrument = leg.get('instrument', {})
             if instrument.get('assetType') != 'EQUITY' or not instrument.get('symbol'):
                 continue
-            quantity = Decimal(str(leg.get('amount') or 0))
-            if not quantity.is_finite():
-                continue
-            effect, price = leg.get('positionEffect'), positive(leg.get('price'))
-            side = ('BUY' if quantity > 0 and effect == 'OPENING' else
-                    'SELL' if quantity < 0 and effect == 'CLOSING' else None)
-            if side and price:
-                items.append(Fill(str(oid), instrument['symbol'], side, at, abs(quantity), abs(quantity) * price))
+            yield str(oid), instrument['symbol'], at, leg
+
+
+def transaction_fills(transactions):
+    """Only VALID long equity buys/sells with an order ID. Ignore all option legs."""
+    items = []
+    for order, symbol, at, leg in equity_transactions(transactions):
+        quantity = Decimal(str(leg.get('amount') or 0))
+        if not quantity.is_finite():
+            continue
+        effect, price = leg.get('positionEffect'), positive(leg.get('price'))
+        side = ('BUY' if quantity > 0 and effect == 'OPENING' else
+                'SELL' if quantity < 0 and effect == 'CLOSING' else None)
+        if side and price:
+            items.append(Fill(order, symbol, side, at, abs(quantity), abs(quantity) * price))
     return aggregate(items)
+
+
+def review_trades(transactions, start):
+    markers = {}
+    for order, ticker, at, leg in equity_transactions(transactions):
+        day = at.astimezone(ET).date()
+        if day < start:
+            continue
+        amount = Decimal(str(leg.get('amount') or 0))
+        if not amount.is_finite() or not amount:
+            continue
+        key = order, ticker + '.US', 'BUY' if amount > 0 else 'SELL'
+        previous = markers.get(key)
+        if previous is None or at > previous[0]:
+            markers[key] = at, day
+    return [(*key, at, day) for key, (at, day) in markers.items()]
 
 
 def order_fills(orders):

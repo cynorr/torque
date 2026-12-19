@@ -1,14 +1,14 @@
 # Torque
 
-个人美股工作台：Scan使用Massive日线筛选，Monitor使用Longbridge双图持续看盘，整合Schwab持仓、提醒和交易。两个模式共用Focus和UI；切页不停止行情与账户后台任务。单进程Python、SQLite、同源WebSocket。
+个人美股工作台。Scan 用 Massive 日线筛选，Monitor 用 Longbridge 看盘并整合 Schwab 持仓与交易，Review 用 Massive 历史双图查看成交和历史 Focus。三种模式共用单进程 Python、SQLite 和同源 WebSocket，后台任务持续运行。
 
 [Schwab 账户与交易](docs/schwab.md) · [开发准则](docs/development-principles.md) · [List 需求与设计](docs/list-design.md) · [List UI](docs/ui.md#list-ui) · [List 交互](docs/list-interactions.md) · [Alert 需求](docs/alert.md) · [Chart UI](docs/chart-ui.md) · [Schwab 账户数据](docs/schwab.md) · [Schwab 持仓 UI](docs/schwab.md) · [Logo / Icon](docs/ui.md#logo--icon) · [运行逻辑](docs/behavior.md) · [开发维护](docs/development.md) · [UI 总入口](docs/ui.md) · [验证记录](docs/validation.md) · **[Longbridge 数据要求](docs/longbridge-data.md)** · [Longbridge 多账号与访问台账](docs/longbridge-accounts.md) · **[Massive 数据要求](docs/massive-data.md)** · [共用数据契约](docs/upstream-daily-data.md)
 
-Alert 与统一移入 Focus 已实现；完整需求分别见 [Alert](docs/alert.md) 与 [List 入选规则](docs/list-design.md#统一移入-focus)，模块维护入口为 [data_service/alerts/AGENTS.md](data_service/alerts/AGENTS.md)。
+Scan 可原位画价格线，触发资格由当前 Focus 决定。Alert 的完整需求见 [Alert](docs/alert.md)，模块维护入口为 [data_service/alerts/AGENTS.md](data_service/alerts/AGENTS.md)。
 
 Intraday State（盘中状态）提供 Focus、活动 Entry 与真实余仓的 Regular 状态、量比、自动声音和 In Play自动聚集；独立需求见 [intraday-state.md](docs/intraday-state.md)，模块入口见 [AGENTS.md](data_service/intraday_state/AGENTS.md)。参数在 [config/intraday-state.json](config/intraday-state.json)，修改后重启后台。
 
-后端按职责直接组织：market.py / MarketService维护共用行情与调度；schwab.py / SchwabService维护原生账户、历史与交易流程；workbench.py组合Scan/Monitor业务。其余来源、缓存和指标保持现有独立模块，详见 [开发维护](docs/development.md#文件与依赖)。
+`workbench.py` 组合 Scan、Monitor 和 Review。`market.py` 维护实时行情，`schwab.py` 维护原生账户、历史与交易流程。详见 [开发维护](docs/development.md#文件与依赖)。
 
 ## 启动
 
@@ -23,10 +23,11 @@ python3 -m venv .venv
 | --- | --- | --- |
 | Monitor（默认） | `.venv/bin/python -m data_service serve` | Longbridge双图、Schwab持仓与交易；runtime/longbridge/bars.sqlite3 |
 | Scan | `.venv/bin/python -m data_service serve --mode scan` | 后台准备全市场 runtime/massive/daily.sqlite3 和最新完成日特征 |
+| Review | `.venv/bin/python -m data_service serve --mode review` | 历史成交、Focus、与 Scan 共用的日线及独立盘中历史。见 [Review](docs/review.md) |
 | Scan Mock | `.venv/bin/python -m data_service serve --mode scan --runtime runtime/scan-mock --mock-scan` | 独立合成日 K 和测试名单，MOCK 标记 |
 | Monitor 模拟器 | `./simulator/start.command --speed 30` | 临时库/名单，SIM 标记 |
 
-正式服务与 Scan Mock 在 http://127.0.0.1:8765/ 打开；模拟器在 http://127.0.0.1:18765/ 。命令同时启动后端和网页，不需另起前端。停止使用 Ctrl+C，关闭网页不停止后端。同一 runtime 只允许一个实例。Safari 网页 App 的名称与图标见 [Logo / Icon](docs/ui.md#品牌与平台实现)。
+正式服务与 Scan Mock 默认使用 [127.0.0.1:8888](http://127.0.0.1:8888/)。模拟器使用 [127.0.0.1:18765](http://127.0.0.1:18765/)。命令同时启动后端和网页，`--port` 可覆盖默认端口。前台运行用 Ctrl+C 停止，关闭网页后后台继续运行。同一 runtime 只允许一个实例。Safari 网页 App 的名称与图标见 [Logo / Icon](docs/ui.md#品牌与平台实现)。
 
 需要临时合成 Scan 数据时，先生成 Mock：
 
@@ -36,7 +37,7 @@ python3 -m venv .venv
 
 Mock 生成器要求目标目录没有现成 daily.sqlite3；重复试验用 `--output runtime/scan-mock-2`。包含48只合成证券、两天截面和短历史样本，名单独立于正式runtime。Scan Mock始终离线且仅开放Scan。完整离线实时模拟使用独立模拟器。
 
-正式服务启动后，后台执行一次 Massive 准备：检查原始 Daily 和 split → 构建拆股复权 SQLite → 生成最新日 Scan 特征；已经 Ready 则跳过。网络获取最多尝试四次，退避 2/5/10 秒，并受共享限速约束。本地构建失败直接报错，删除不完整的派生库，下次运行从原始文件重建。没有周期轮询，页面切换和 GET 不触发下载。
+正式服务启动及出现新的成熟交易日时，后台先准备 Scan，再补 Review 行情缺口。Review 按页保存进度，可在重启后续传。手动 Refresh 复用同一入口。切页、选图和 GET 仅读取数据。见 [Massive 数据要求](docs/massive-data.md)。
 
 手动运行同一任务（不启动 Longbridge 或 Schwab）：
 
@@ -51,7 +52,7 @@ Nasdaq Trader 目录更新独立于 Massive，仅保存官方 ETF 标记用于�
 
 默认代理为 `http://127.0.0.1:7899`，Massive 与 Additional Info 共用；`MARKET_PROXY` 覆盖地址，显式空值关闭代理。Massive凭证来自`MASSIVE_API_KEY`或本机`config/credentials.json`的massive.api_key，不输出到日志。Longbridge SDK 的接入不由此配置改变。
 
-数据统一放在 `runtime/massive/`、`runtime/longbridge/`、`runtime/additional-info/`，人工名单与偏好保持现有路径。Massive 原始 `daily/*.json` 累积保留且不加入 Git；`splits.json` 是唯一允许入 Git 的运行数据。split 每次完整获取两年窗口，替换窗口内记录并保留更早历史，校验成功后原子覆盖。Massive 采用拆股复权，成交量 HALF_UP 四舍五入为整数；Longbridge 负责Monitor完整行情与Scan最新报价（含Overnight），其数据口径与可重建缓存规则统一见 [Longbridge 数据要求](docs/longbridge-data.md)。两者共用指标与图表，数据互不干涉。
+行情按模式存于 `runtime/massive/`、`runtime/longbridge/` 和 `runtime/review/`，人工名单和偏好保留原有路径。Massive 原始 Daily 累积保存，`splits.json` 是唯一允许入 Git 的运行数据。来源与存储规则见 [共用 Bar 契约](docs/upstream-daily-data.md)。
 
 Scan 正常时仅显示日期下拉，不重复显示 Ready 日期和完成时间；处理中、失败或目标日未完成时显示阶段及目标日期。自动准备完成不切换页面、不抢走历史日期；手动 Refresh 补齐并打开最新可用日，已完成则直接打开。新日第一次生成只继承 Focus 和有效 Hidden，自动 Excluded 从当天候选重建。首份截面准备中可以先打开页面。
 
@@ -59,9 +60,60 @@ Scan 正常时仅显示日期下拉，不重复显示 Ready 日期和完成时�
 
 Longbridge读取`config/credentials.json`的longbridge分组，不输出凭证。默认官方.cn，`--region global`切换接入点。完整行情只请求/订阅当前Focus及Holdings；Scan/Monitor均覆盖完整三名单Quote，其余成员只订阅Quote，切模式复用主账号报价连接；K线查询和SDK candle按账号归属复用独立context。SDK开启Overnight，价格标签统一显示最后收到的最新报价并按来源着色；无新报价保留最后值，不写行情库。历史库不决定订阅范围。
 
+### macOS 登录自启动
+
+用一份用户级 LaunchAgent 托管 `torque`。登录 macOS 后启动，使用当前用户的钥匙串、仓库内的 Python 环境和默认端口 8888。进程退出后，`KeepAlive` 让 macOS 自动拉起。 [Apple launchd 指南](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
+
+首次安装前，在原来运行 Torque 的终端按 Ctrl+C，等 8888 释放，再粘贴下方命令。安装以仓库路径 `/Users/cyno/torque` 为准。
+
+```sh
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+cat > "$HOME/Library/LaunchAgents/torque.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>torque</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/cyno/torque/.venv/bin/python</string>
+        <string>-m</string>
+        <string>data_service</string>
+        <string>serve</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/cyno/torque</string>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/cyno/Library/Logs/torque.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/cyno/Library/Logs/torque.log</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$HOME/Library/LaunchAgents/torque.plist" &&
+    launchctl enable "gui/$(id -u)/torque" &&
+    launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/torque.plist"
+```
+
+| 操作 | 命令 |
+| --- | --- |
+| 状态 | `launchctl print "gui/$(id -u)/torque"` |
+| 改完代码重启 | `launchctl kill SIGINT "gui/$(id -u)/torque"` |
+| 临时停止 | `launchctl bootout "gui/$(id -u)/torque"` |
+| 启动 | `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/torque.plist"` |
+| 禁用自启并停止 | `launchctl disable "gui/$(id -u)/torque"`，已加载时再执行临时停止 |
+| 恢复自启 | `launchctl enable "gui/$(id -u)/torque"`，再执行启动 |
+
+日常重启用 `SIGINT`，让 Torque 先清理连接和后台任务，再由 macOS 拉起。进程卡死时可用 `launchctl kill SIGKILL "gui/$(id -u)/torque"` 强制退出，macOS 也会拉起。需要前台调试时先临时停止，前台进程退出后再启动 LaunchAgent。 [launchctl 手册](https://man.freebsd.org/cgi/man.cgi?manpath=macOS+27.0&query=launchctl&sektion=1)
+
+用 `curl -fsS http://127.0.0.1:8888/health` 确认网页服务已就绪。启动失败时查看 `tail -n 50 "$HOME/Library/Logs/torque.log"`。
+
 ## 配置与凭证
 
-`config/scan.json`只管理全局基础筛选与Top75排名；`config/intraday-state.json`管理盘中规则。Tag保存形态、原子条件与财报倒计时，不包含Price、ADR20或成交额门槛。名单与偏好属于`runtime/`，不放config。
+`config/scan.json` 管理基础筛选、排名、Massive 成熟时间和 Review 事件后覆盖天数。`config/intraday-state.json` 管理盘中规则。Tag 保存形态、原子条件和财报倒计时，Price、ADR20 与成交额门槛使用 Scan 配置。名单与偏好保存在 `runtime/`。
 
 Longbridge与Massive共用本机`config/credentials.json`，按以下字段分组：
 
@@ -99,7 +151,7 @@ Longbridge账号按列表顺序使用，主报价使用首项；K线选号、月
 
 日常开机启动服务即可准备最新日；服务已运行但最新日还没准备好时，点击 **Refresh**。四阶段均按最新成熟交易日判断，完成的步骤跳过，失败后再次点击从未完成步骤继续。已有完整产物不会重复下载或生成；正在查看历史日时，点击后打开最新可用日。
 
-目标日仍采用美东 **18:00** 门槛：之前使用上一交易日，之后才准备当天。周末和休市日沿用上一交易日，不重新拉 split 或构建派生产物。日期下拉中的日期都是已经生成的截面。准备失败时在日期和 Refresh 附近直接显示原因。
+Scan 和 Review 共用成熟时间。日期下拉列出已生成的 Scan 截面，准备失败时在日期与 Refresh 附近显示原因。见 [Massive 调度](docs/massive-data.md#成熟日与调度)。
 
 修改候选配置或证券目录后，需要主动重算。先停止 Python 后台服务（Ctrl+C），再用已有本地 SQLite 重算最新完成日：
 
@@ -128,11 +180,12 @@ Alert 声音由 Python 后台直接播放，使用 macOS 自带音频命令，�
 - 图表按住 **Command + Option** 左键创建，价格取鼠标水平线；点击横线选中后 **Backspace** 删除，上下拖动改价并重新激活。
 - Regular到达/穿越后价格线立即变灰，拖动重新激活；Symbol 未读波浪在任意方式选图或图表更新时清除，两者独立。Focus/Holdings未读导航保留Tag筛选。当前symbol可用 M 暂停当天的自动报警，手动线照常工作。快捷键见[List交互](docs/list-interactions.md#未读-alert-导航)。Scan Discover/Excluded 创建先按当前 Tag 规则加入 Focus。
 
-- 列表面板内切换Scan/Monitor；后台Monitor任务、订阅和Schwab刷新持续运行。两个SQLite来源共用读取/计算，不拼接历史。
+- 列表面板内切换 Scan、Monitor 和 Review，后台行情、账户和数据准备持续运行。
 - Scan：Discover/Focus/Excluded与日期、Refresh同排，36项形态/财报Filters、保存的Tags；RFL排序位于增长数据列头。按 [Massive 配置](docs/massive-data.md#独立配置与处理顺序) 初筛后，三组Top75 RFL排名取并集；Close严格大于$5。候选、当日人工Discover、Focus与有效Hidden均有完整特征及Growth使用的三种RFL数值，不为继承名单另行排名，详见 [计算范围](docs/massive-data.md#名单完整特征范围)。直接操作当前选中 symbol，快捷键与行为见 [List 交互](docs/list-interactions.md)。历史日期名单只读；Refresh 跳过已准备数据但重新分类名单。
 - Focus跨日保留，入选仍需人工确认；Surf/Bounce只负责分组。机器Excluded仅显示当天候选的In 14 Days/Broken/Extended/Under-50结果，不保存机器成员身份。Focus仍接受每日自动淘汰，非候选淘汰后退出当前名单。手动Hidden保留七个自然日；到期仅当天候选重新分类。新入section放队首。当日Pin/Unpin支持多只与拖动，不改 section，显式 Refresh 或新完成日清空；操作反馈见 List 交互。
-- 共用Daily日 K：所有图使用统一默认bar spacing；Daily按近期收盘锚点与统一线性百分比比例等比缩放，右上角重置本图，R重置全部可见图，按住F临时看一年全貌。EMA10/20、SMA50、OHLC/Range、ADR20/MDV20、成交额随十字线切换（tooltip保留股数）。常规可见历史长度随间距与面板宽度变化。Scan为所选日的closed数据；Monitor增加SDK活跃日 K。背景、显示与集中人工参数只在 [Chart UI / Daily setup scale](docs/chart-ui.md#daily-setup-scale) 维护。
+- 共用 Daily 日 K：所有图使用统一默认 bar spacing。Daily 按近期收盘锚点显示，纵向采用跨股票统一的固定百分比比例，横向独立缩放。右上角重置本图，R 重置全部可见图，按住 F 临时纵向适配当前可见价格。EMA10/20、SMA50、OHLC/Range、ADR20/MDV20、成交额随十字线切换，tooltip 保留股数。常规可见历史长度随间距与面板宽度变化。Scan 使用所选日的 closed 数据，Monitor 增加 SDK 活跃日 K。背景、显示与集中人工参数只在 [Chart UI / Daily setup scale](docs/chart-ui.md#daily-setup-scale) 维护。
 - Monitor：5m/15m/30m/整点1h、SMA65、盘中首根 K 线标记与双图交易日联动。官方closed修正SDK candle，整点1h从30m生成。同日重启复用已确认历史，ADR随Quote计算，分钟量比逐股独立就绪。见 [Longbridge 数据要求](docs/longbridge-data.md) 和 [Chart UI](docs/chart-ui.md)。
+- Review 按周浏览 Trades / Focus。Daily 和盘中图独立显示已下载历史。点击成交定位图表，Focus 在日图标出在列日期。见 [Review](docs/review.md)。
 - Search 和 section 的 + 共用内联输入；Scan候选查询只读本地库，Monitor使用主账号Longbridge context的static_info，确认后才保存。Scan全局搜索新股加入当日Discover置顶，普通重启保留，显式 Refresh 或新交易日清理；需要跨日关注时使用现有移入Focus操作。快捷键和新增位置见 [List 交互](docs/list-interactions.md)。
 - Monitor与Scan共享Focus分组、Tag/Filter、拖动、Shift+上下排序与折叠。Tag 按钮再次点击取消选择，空选择显示全部。行内图标展示规则计算的 Tag。Monitor显示Focus与独立Holdings，Scan显示三名单。
 - Monitor的Holdings只使用Schwab原生账户，一个symbol一行，支持Days、Sold%、NEW、逐笔FIFO历史链、Entry/Stop和Sold Today；券商当前持仓盈亏不依赖历史推导。数据、刷新与UI唯一规范见 [Schwab账户与交易](docs/schwab.md)。
@@ -157,12 +210,12 @@ reconcile是有界真实近期窗口初始化，verify不联网。live验收需�
 | --- | --- |
 | GET /health | 当前模式、Quote连接、待处理任务/错误 |
 | GET /v1/scan | 当前名单、日期、偏好、模式及适用的实时报价状态 |
-| POST /v1/mode | `{"mode":"scan"}` 或 `{"mode":"monitor"}` |
+| POST /v1/mode | 按 `mode` 切换 `scan`、`monitor` 或 `review` |
 | POST /v1/scan | 选择日期`{"date":"D"}`；补齐并打开最新可用日`{"generate":true}`；指定日重算只用 CLI |
 | POST /v1/preferences | 同步保存完整Tag/显示偏好 |
 | GET /v1/filter-catalog | 唯一36字段目录 |
 | POST /v1/list | 查询、新增、删除、拖动、当日置顶/取消/置顶区调序；两模式共用三列表/主 section 移动 |
-| GET /v1/chart?symbol=PAYS.US&timeframe=1h | 只读图表；Scan只含Daily |
+| GET /v1/chart?symbol=PAYS.US&timeframe=1h | 只读图表。`limit` 选择短窗，`timeframe=1d` 只读 Daily |
 | GET /v1/universe、/v1/quotes、/v1/bars、/v1/readiness | Monitor诊断 |
 | GET /v1/schwab | 原生账户、订单、持仓和历史派生；只读已成功快照 |
 | WS /v1/stream | 唯一图表/名单更新通道 |
@@ -175,4 +228,4 @@ UI构建产物和Lightweight Charts已随仓库提供，正常启动无需npm/CD
 
 Monitor整合Schwab原生持仓、订单、历史与交易区。双图可拖动订单参考价和真实止损，由Send明确提交；后台账户和行情不随Scan切换停止。字段、策略、认证和交易写入边界只在 [Schwab账户与交易](docs/schwab.md) 维护。
 
-凭证沿用原 macOS Keychain，重新授权运行 `.venv/bin/python -m data_service.schwab_backend auth`。[后端网关设计](docs/schwab-backend.md) 维护认证、内存、恢复、协议和风控；网关定向测试为 `tests/test_schwab_backend.py`，集成测试为 `tests/test_schwab.py`。Mock、模拟器和 --symbols 不开放真实交易。
+凭证沿用原 macOS Keychain。失效时从 Monitor 的 Holdings 点击 **Re-authorize**，首次设置参见 [Schwab 重新授权](docs/schwab.md#重新授权)。[后端网关设计](docs/schwab-backend.md) 维护认证、内存、恢复、协议和风控。网关与集成定向测试分别在 `tests/test_schwab_backend.py` 和 `tests/test_schwab.py`。Mock、模拟器和 --symbols 不开放真实交易。

@@ -1,7 +1,10 @@
 import { attentionState } from './attention.js';
 import { installPalette } from './palette.js';
-import { $, money, mdvText, nyTime, scanProgress, selectionRequest } from './types.js';
+import { $, dayKey, money, mdvText, nyTime, scanProgress, selectionRequest } from './types.js';
 import { Panel, linkTradingDay } from './chart.js';
+import { ChartHistory } from './chart-history.js';
+import { ChartViewport } from './chart-viewport.js';
+import { CHART_WINDOW_BARS } from './chart-settings.js';
 import { Watchlist } from './list.js';
 import { initLayout } from './layout.js';
 import { ScanControls } from './scan.js';
@@ -11,10 +14,17 @@ import { SchwabHoldings } from './schwab-holdings.js';
 import { AlertController } from './alerts.js';
 import { AdditionalInfoDisplay, acceptsAdditional } from './additional-info.js';
 import { setWarning, warningButton, warningCapsule } from './warnings.js';
+import { ReviewList, reviewProgress } from './review.js';
+import { ReviewCharts } from './review-charts.js';
 installPalette();
 const layout = initLayout();
 const daily = new Panel('daily', true), intraday = new Panel('intraday', false);
-const dayLink = linkTradingDay(daily, intraday);
+const history = new ChartHistory();
+const dailyWindow = new ChartViewport(daily, history, chartWindowChanged);
+const intradayWindow = new ChartViewport(intraday, history, chartWindowChanged);
+const dayLink = linkTradingDay(daily, intraday, () => { if (appMode === 'review')
+    review.clearEvent(); }, (panel, time) => { if (appMode !== 'scan')
+    void (panel === daily ? dailyWindow : intradayWindow).seek(time, undefined, dayKey(time)); });
 const additional = new AdditionalInfoDisplay();
 const dailyWarning = warningButton($('daily-warning'), 'Daily data warning');
 const intradayWarning = warningButton($('intraday-warning'), 'Intraday data warning');
@@ -28,19 +38,33 @@ let readyKey = '', readySince = 0, lastStage = '';
 let selectionSource = 'watchlist', holdingKey = '';
 const watchlist = new Watchlist(next => select(next, 'watchlist', ''), applyList, toggleAutoPause, layout.setWatchlistWidth);
 let appMode = 'monitor', scanDate = '', modePending = false;
-const trade = new TradeController([daily, intraday], () => appMode);
-const schwab = new SchwabHoldings((next, key) => select(next, 'holdings', key), () => appMode === 'monitor' && selectionSource === 'holdings', id => void trade.cancel(id), width => { if (appMode === 'monitor')
-    layout.setHoldingsWidth(width); }, toggleAutoPause);
+const modes = ['scan', 'monitor', 'review'];
+const intradayPeriods = ['1h', '30m', '15m', '5m'];
+const modeLists = new Map();
+const modeSelections = new Map();
+const entryLoads = new Set();
+let intradaySymbol = '';
+const review = new ReviewList((next, position) => select(next, 'review', '', position), () => ({
+    daily: daily.position(), intraday: intraday.position(),
+}), () => watchlist.render(), applyList, layout.setWatchlistWidth);
+const reviewCharts = new ReviewCharts(dailyWindow, intradayWindow, dayLink, review);
+const trade = new TradeController([daily, intraday], () => modePending || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode);
+const intradayReset = $('intraday-latest');
+function resetIntraday() {
+    intraday.resetLatest();
+    void trade.refreshQuote(true);
+}
+$('daily-latest').addEventListener('click', () => daily.resetLatest());
+intradayReset.addEventListener('click', resetIntraday);
+const schwab = new SchwabHoldings((next, key) => select(next, 'holdings', key), () => appMode === 'monitor' && selectionSource === 'holdings', id => { if (!modePending)
+    void trade.cancel(id); }, layout.setHoldingsWidth, toggleAutoPause);
 const scan = new ScanControls(applyList, () => { watchlist.render(); const rows = scan.visible(watchlist.tickers); if (selectionSource === 'watchlist' && !rows.some(row => row.symbol === symbol))
     select(rows[0]?.symbol ?? ''); });
 watchlist.scan = scan;
-const alerts = new AlertController([daily, intraday], () => symbol, () => appMode, async (selected) => {
-    if (appMode === 'scan' && scan.activeList !== 'focus')
-        await scan.showList();
-    applyList(await (await fetch('/v1/scan')).json());
-    if (selected)
-        select(selected);
-}, value => {
+const alerts = new AlertController([daily, intraday], panel => {
+    const ready = panel === daily ? dailyWindow.ready : appMode === 'monitor' && intradayWindow.ready;
+    return !modePending && ready ? symbol : '';
+}, () => appMode, value => {
     watchlist.attention = schwab.attention = attentionState(value);
     watchlist.render();
     schwab.render();
@@ -50,9 +74,21 @@ function showConnection() {
     warningCapsule($('connection-warning'), appDisconnected ? 'App disconnected' :
         quoteHealth === 'DISCONNECTED' ? 'Longbridge disconnected' : '');
 }
-function applyList(data) {
+function applyList(data, preview = false) {
     const nextMode = data.app_mode ?? 'monitor';
-    const changed = nextMode !== appMode || (nextMode === 'scan' && data.date !== scanDate);
+    const reviewState = nextMode === 'review' ? data.review : undefined;
+    const modeChanged = nextMode !== appMode;
+    const previousContext = modeLists.get(appMode);
+    const changed = modeChanged || (nextMode === 'scan' && data.date !== scanDate) ||
+        (!!previousContext && listId(previousContext) !== listId(data)) ||
+        (!!reviewState && reviewState.session !== review.data?.session);
+    if (appMode === 'review' && nextMode !== 'review')
+        review.remember();
+    if (changed)
+        history.stopPreload();
+    const entry = changed ? entryFor(nextMode, data) : undefined;
+    if (!preview)
+        storeList(nextMode, data);
     appMode = nextMode;
     scanDate = data.date ?? '';
     quoteHealth = data.quote_health ?? null;
@@ -60,22 +96,33 @@ function applyList(data) {
     if (changed)
         intraday.showPriceDayMarkers(false);
     $('intraday-panel').hidden = $('chart-gap').hidden = appMode === 'scan';
+    $('daily-state').hidden = $('intraday-state').hidden = appMode !== 'monitor';
+    intradayReset.title = appMode === 'monitor' ? 'Reset view & refresh Bid/Ask' : 'Reset view & go to latest';
+    intradayReset.setAttribute('aria-label', 'Intraday: ' + intradayReset.title);
     layout.setMode(appMode);
+    if (modeChanged)
+        daily.resetLatest(false);
     document.querySelectorAll('[data-app-mode]').forEach(button => {
         button.classList.toggle('active', button.dataset.appMode === appMode);
-        button.hidden = button.dataset.appMode === 'monitor' && data.mock === true;
-        button.disabled = modePending || data.mode === 'simulation';
+        const reviewError = button.dataset.appMode === 'review' ? data.review_error : undefined;
+        button.hidden = (button.dataset.appMode === 'monitor' && data.mock === true) ||
+            (button.dataset.appMode === 'review' && !data.review_available && !reviewError);
+        button.disabled = modePending || data.mode === 'simulation' || !!reviewError;
+        if (button.dataset.appMode === 'review')
+            button.title = reviewError ?? '';
     });
     $('mock-data').hidden = !data.mock;
-    $('symbol-count').hidden = appMode === 'monitor';
-    const progress = $('scan-progress'), status = appMode === 'scan' && data.massive ? scanProgress(data.massive) : null;
+    $('symbol-count').hidden = appMode !== 'scan';
+    const progress = $('scan-progress');
+    const status = reviewState ? reviewProgress(reviewState) : appMode === 'scan' && data.massive ? scanProgress(data.massive) : null;
     progress.hidden = !status?.text;
     if (progress.textContent !== (status?.text ?? ''))
         progress.textContent = status?.text ?? '';
     warningCapsule($('scan-warning'), status?.warning ?? '');
     setWarning(earningsWarning, appMode === 'scan' && data.earnings_warning ? 'Earnings data may be stale' : '');
-    $('scan-divider').dataset.running = String(!!status?.running);
+    $('list-divider').dataset.running = String(!!status?.running);
     scan.update(data);
+    watchlist.useReview(reviewState ? review : undefined);
     if (changed) {
         symbol = '';
         watchlist.selected = '';
@@ -84,10 +131,36 @@ function applyList(data) {
         schwab.selected = '';
         ++epoch;
     }
-    trade.update(data.schwab ?? null);
+    trade.update(preview ? null : data.schwab ?? null);
     watchlist.quoteWarnings = schwab.quoteWarnings = appDisconnected ? {} : data.quote_warnings ?? {};
     schwab.update(data.schwab ?? null, data.current_regular_session === true, data.intraday);
-    watchlist.update(data, selectionSource === 'watchlist');
+    if (reviewState) {
+        $('workspace-error').textContent = '';
+        $('simulation').hidden = true;
+        review.update(reviewState);
+        if (changed)
+            review.restore();
+        else if (review.selected !== symbol)
+            select(review.selected, 'review');
+        else {
+            watchlist.render();
+            renderSelection();
+        }
+        if (!preview)
+            warmCharts();
+        return;
+    }
+    watchlist.update(data, !entry && selectionSource === 'watchlist', !entry);
+    if (entry) {
+        const valid = entry.source === 'holdings' ? schwab.has(entry.symbol) : scan.visible(data.board).some(row => row.symbol === entry.symbol);
+        if (valid)
+            select(entry.symbol, entry.source, entry.symbol);
+        else {
+            const first = scan.visible(data.board)[0];
+            if (first)
+                select(first.symbol, 'watchlist');
+        }
+    }
     if (selectionSource === 'holdings' && !schwab.has(holdingKey)) {
         const first = schwab.first();
         if (first)
@@ -101,8 +174,14 @@ function applyList(data) {
     }
     if (changed && !symbol)
         select('');
+    if (!preview) {
+        trade.setSymbol(symbol);
+        warmCharts();
+    }
 }
 function state(text, kind = '') {
+    if (appMode !== 'monitor')
+        return;
     for (const id of ['daily', 'intraday']) {
         const node = $(id + '-state');
         node.textContent = text;
@@ -114,11 +193,8 @@ function showState(view) {
     setWarning(dailyWarning, warnings?.['1d']);
     const timeframe = view.timeframe === '1h' ? '30m' : view.timeframe;
     setWarning(intradayWarning, warnings?.[timeframe]);
-    if (appMode === 'scan') {
-        $('daily-state').textContent = view.date ?? '';
-        $('intraday-state').textContent = '';
+    if (appMode !== 'monitor')
         return;
-    }
     const key = view.run_id + '/' + symbol;
     if (key !== readyKey || lastStage !== view.status.stage) {
         readyKey = key;
@@ -144,69 +220,233 @@ function showDailyMdv(value) {
     $('daily-mdv-value').textContent = unit ? formatted.slice(0, -1) : formatted;
     $('daily-mdv-unit').textContent = unit;
 }
-function activeTimeframe() {
-    return intradayTimeframes.get(symbol) ?? '1h';
+function activeTimeframe() { return rememberedTimeframe(appMode, symbol); }
+function rememberedTimeframe(mode, ticker, tab = review.tab) {
+    if (mode === 'scan')
+        return '1d';
+    return intradayTimeframes.get(timeframeKey(mode, ticker, tab)) ?? '1h';
+}
+function timeframeKey(mode = appMode, ticker = symbol, tab = review.tab) {
+    return mode === 'review' ? tab + '/' + ticker : ticker;
+}
+function listId(data) { return data.history_id ?? data.run_id ?? data.review?.session ?? ''; }
+function storeList(mode, data) {
+    modeLists.set(mode, data);
+    history.use(mode, listId(data));
+    history.invalidate(mode, data.daily_revision, data.review?.chart_revisions);
+}
+function entryFor(mode, data) {
+    if (mode === 'review' && data.review) {
+        const ticker = review.entry(data.review);
+        return ticker ? { symbol: ticker, source: 'review' } : undefined;
+    }
+    const remembered = modeSelections.get(mode);
+    const list = mode === 'scan' ? data.preferences?.activeList ?? 'discover' : 'focus';
+    const holdings = new Set(data.holding_symbols ?? []);
+    const members = data.board.filter(row => row.status === list && !holdings.has(row.symbol));
+    if (remembered?.source === 'holdings' && data.schwab?.rows.some(row => row.symbol === remembered.symbol))
+        return remembered;
+    const ticker = members.find(row => row.symbol === remembered?.symbol) ?? members[0];
+    if (ticker)
+        return { symbol: ticker.symbol, source: 'watchlist' };
+    const holding = data.schwab?.rows[0];
+    return holding ? { symbol: holding.symbol, source: 'holdings' } : undefined;
+}
+function chartTarget(mode, data, ticker, timeframe, only = false) {
+    return { mode, symbol: ticker, timeframe, historyId: listId(data), only };
+}
+function modePeriods(mode, data) {
+    const periods = new Map();
+    if (mode === 'review' && data.review) {
+        const other = review.tab === 'trades' ? 'focus' : 'trades';
+        for (const tab of [other, review.tab]) {
+            for (const row of data.review[tab])
+                periods.set(row.symbol, rememberedTimeframe(mode, row.symbol, tab));
+        }
+        for (const ticker of data.review.unclassified)
+            periods.set(ticker, rememberedTimeframe(mode, ticker));
+    }
+    else {
+        const holdings = new Set(data.holding_symbols ?? []);
+        for (const row of data.board)
+            if (!holdings.has(row.symbol))
+                periods.set(row.symbol, rememberedTimeframe(mode, row.symbol));
+        for (const row of data.schwab?.rows ?? [])
+            periods.set(row.symbol, rememberedTimeframe(mode, row.symbol));
+    }
+    return periods;
+}
+function loadEntries(current) {
+    for (const mode of modes) {
+        if (mode === appMode || modeLists.has(mode) || entryLoads.has(mode) || current.mode === 'simulation' ||
+            (mode === 'monitor' && current.mock) || (mode === 'review' && !current.review_available))
+            continue;
+        entryLoads.add(mode);
+        void fetch('/v1/scan?mode=' + mode).then(async (response) => {
+            if (!response.ok)
+                return;
+            const data = await response.json();
+            if (mode === appMode || modeLists.has(mode))
+                return;
+            storeList(mode, data);
+            warmCharts();
+        }).catch(() => { }).finally(() => entryLoads.delete(mode));
+    }
+}
+function warmCharts() {
+    const data = modeLists.get(appMode);
+    if (!data || modePending || document.hidden || appDisconnected || dailyWindow.loading || intradayWindow.loading ||
+        socket?.readyState !== WebSocket.OPEN)
+        return;
+    loadEntries(data);
+    const targets = [];
+    const periods = modePeriods(appMode, data);
+    history.retain(appMode, periods, symbol);
+    const neighbors = selectionSource === 'holdings' ? schwab.nearbySymbols() : watchlist.nearbySymbols();
+    for (const ticker of neighbors) {
+        const timeframe = periods.get(ticker);
+        if (timeframe)
+            targets.push(chartTarget(appMode, data, ticker, timeframe));
+    }
+    for (const [mode, list] of modeLists) {
+        if (mode === appMode)
+            continue;
+        const entry = entryFor(mode, list);
+        const timeframe = entry && rememberedTimeframe(mode, entry.symbol);
+        history.retain(mode, entry && timeframe ? new Map([[entry.symbol, timeframe]]) : new Map());
+        if (entry && timeframe)
+            targets.push(chartTarget(mode, list, entry.symbol, timeframe));
+    }
+    if (symbol && dailyWindow.ready && intradayWindow.ready && appMode !== 'scan') {
+        for (const timeframe of intradayPeriods)
+            if (timeframe !== activeTimeframe())
+                targets.push(chartTarget(appMode, data, symbol, timeframe, true));
+    }
+    for (const [ticker, timeframe] of periods)
+        if (ticker !== symbol)
+            targets.push(chartTarget(appMode, data, ticker, timeframe));
+    history.warm(targets, target => {
+        if (target.mode === appMode && target.symbol === symbol)
+            renderSelection();
+    });
+}
+function showClock(time) {
+    document.querySelectorAll('.clock').forEach(node => node.textContent = nyTime.format(new Date(time * 1000)) + ' ET');
+}
+function showSummary(summary) {
+    document.querySelectorAll('.adr').forEach(node => node.textContent = summary?.adr20 == null ? '—' : summary.adr20.toFixed(2) + '%');
+    showDailyMdv(summary?.mdv20);
+}
+function chartWindowChanged() {
+    if (appMode === 'review' && symbol)
+        reviewCharts.draw(symbol, activeTimeframe());
+    else
+        dayLink.restore();
+}
+function renderSelection() {
+    const timeframe = activeTimeframe();
+    const snapshot = history.get(appMode, symbol);
+    const dayChanged = dailyWindow.receive(snapshot?.charts['1d']);
+    const intraChanged = intradayWindow.receive(snapshot?.charts[timeframe]);
+    if (dailyWindow.ready) {
+        document.querySelectorAll('.symbol').forEach(node => node.textContent = symbol.replace('.US', '') || '—');
+        showSummary(snapshot?.summary);
+    }
+    if (intradayWindow.ready)
+        intradaySymbol = symbol;
+    if (appMode === 'review' && symbol) {
+        if (intradayWindow.ready)
+            $('intraday-panel').querySelector('.last-price').textContent = money(snapshot?.charts[timeframe]?.bars?.at(-1)?.close);
+        const dailyError = snapshot?.warnings['1d'] ?? review.data?.daily_error ?? undefined;
+        const intradayError = snapshot?.warnings[timeframe] ?? review.data?.errors[symbol];
+        setWarning(dailyWarning, dailyError);
+        setWarning(intradayWarning, intradayError);
+        $('daily-empty').textContent = dailyError ? 'History unavailable' : dailyWindow.ready ? 'No Daily history' : 'Waiting for Daily data';
+        $('intraday-empty').textContent = intradayError ? 'History unavailable' : 'Waiting for intraday history';
+    }
+    if (dayChanged || intraChanged || appMode === 'review')
+        chartWindowChanged();
 }
 function apply(view) {
     const timeframe = activeTimeframe();
-    if (view.symbol !== symbol || view.timeframe !== timeframe || (view.app_mode && view.app_mode !== appMode))
+    if (modePending || view.symbol !== symbol || view.timeframe !== timeframe || (view.app_mode && view.app_mode !== appMode))
         return;
-    currentView = view;
-    daily.render(view.charts['1d']);
-    daily.setQuotePrice(view.quote, appMode !== 'scan');
-    if (appMode !== 'scan') {
-        intraday.render(view.charts[timeframe]);
-        intraday.setQuotePrice(view.quote, true);
-        dayLink.restore();
+    const data = modeLists.get(appMode);
+    if (!data || !history.receive(appMode, view))
+        return;
+    renderSelection();
+    if (view.charts['1d']?.bars !== undefined || view.charts[timeframe]?.bars !== undefined)
+        warmCharts();
+    if (appMode === 'review') {
+        showClock(view.server_time);
+        return;
     }
-    const quote = appMode === 'scan' ? null : view.quote.latest;
-    document.querySelectorAll('.last-price').forEach(node => node.textContent = money(quote?.last_price));
-    document.querySelectorAll('.clock').forEach(node => node.textContent = nyTime.format(new Date(view.server_time * 1000)) + ' ET');
+    currentView = view;
+    if (dailyWindow.ready)
+        daily.setQuotePrice(view.quote, appMode !== 'scan');
+    if (appMode !== 'scan' && intradayWindow.ready)
+        intraday.setQuotePrice(view.quote, true);
+    const quote = appMode === 'scan' || !intradayWindow.ready ? null : view.quote.latest;
+    if (intradayWindow.ready)
+        document.querySelectorAll('.last-price').forEach(node => node.textContent = money(quote?.last_price));
+    showClock(view.server_time);
     const bid = quote?.bid_price, ask = quote?.ask_price;
     document.querySelectorAll('.spread').forEach(node => { node.hidden = !bid && !ask; const sell = node.querySelector('.bid'), buy = node.querySelector('.ask'); sell.hidden = !bid; buy.hidden = !ask; sell.textContent = `Sell ${money(bid)}`; buy.textContent = `Buy ${money(ask)}`; });
-    document.querySelectorAll('.adr').forEach(node => node.textContent = view.summary.adr20 == null ? '—' : view.summary.adr20.toFixed(2) + '%');
-    showDailyMdv(view.summary.mdv20);
     $('simulation').hidden = view.mode !== 'simulation';
     showState(view);
+    trade.setSymbol(symbol);
     trade.view(view);
     alerts.redraw();
     void alerts.read(view.symbol);
 }
-function select(next, source = selectionSource, key = holdingKey) {
-    void alerts.read(next);
-    if (next !== symbol)
+function select(next, source = selectionSource, key = holdingKey, position) {
+    if (appMode !== 'review' && !modePending)
+        void alerts.read(next);
+    if (next !== symbol || source !== selectionSource || position)
         dayLink.clear();
     symbol = next;
-    trade.setSymbol(next);
+    if (next)
+        modeSelections.set(appMode, { symbol: next, source });
     alerts.changeSymbol();
     selectionSource = source;
     holdingKey = source === 'holdings' ? key : '';
     const timeframe = activeTimeframe();
     ++epoch;
     currentView = null;
-    daily.reset(appMode + '/' + scanDate + '/' + symbol + '/1d');
-    intraday.reset(symbol + '/' + timeframe);
-    document.querySelectorAll('.symbol').forEach(node => node.textContent = symbol.replace('.US', '') || '—');
+    const data = modeLists.get(appMode);
+    const context = appMode + '/' + (data ? listId(data) : scanDate) + '/' + symbol + '/';
+    const target = (period) => data && symbol ? chartTarget(appMode, data, symbol, period, true) : undefined;
+    dailyWindow.setTarget(target('1d'), context + '1d');
+    intradayWindow.setTarget(appMode === 'scan' ? undefined : target(timeframe), context + timeframe);
+    if (source === 'review')
+        reviewCharts.select(position);
+    sendSelection();
     additional.update(null);
-    document.querySelectorAll('.last-price,.adr').forEach(node => node.textContent = '—');
-    showDailyMdv();
+    document.querySelectorAll('.last-price').forEach(node => node.textContent =
+        !intradayWindow.ready && intradaySymbol ? intradaySymbol.replace('.US', '') : '—');
     document.querySelectorAll('.spread').forEach(node => node.hidden = true);
     setWarning(dailyWarning);
     setWarning(intradayWarning);
     document.querySelectorAll('[data-tf]').forEach(button => { button.classList.toggle('active', button.dataset.tf === timeframe); button.setAttribute('aria-pressed', String(button.dataset.tf === timeframe)); });
+    for (const id of ['daily', 'intraday'])
+        $(id + '-empty').textContent = symbol ? 'Loading' : 'No symbol selected';
+    renderSelection();
+    trade.setSymbol(next);
+    state(symbol ? 'Loading' : '');
     watchlist.selected = source === 'watchlist' ? symbol : '';
-    watchlist.keyboardEnabled = source === 'watchlist';
+    watchlist.keyboardEnabled = source !== 'holdings';
     schwab.selected = source === 'holdings' ? holdingKey : '';
     schwab.render();
     watchlist.render();
-    for (const id of ['daily', 'intraday'])
-        $(id + '-empty').textContent = symbol ? 'Loading' : 'No symbol selected';
-    state(symbol ? 'Loading' : '');
-    sendSelection();
+    warmCharts();
 }
 function sendSelection() {
-    if (symbol && socket?.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify(selectionRequest(symbol, activeTimeframe(), epoch, appMode, selectionSource)));
+    if (!modePending && symbol && socket?.readyState === WebSocket.OPEN) {
+        const timeframe = activeTimeframe();
+        const data = modeLists.get(appMode);
+        const selection = selectionRequest(symbol, timeframe, epoch, appMode, selectionSource, history.known(appMode, symbol, timeframe, data?.run_id));
+        socket.send(JSON.stringify({ ...selection, limit: CHART_WINDOW_BARS }));
+    }
 }
 function connect() {
     clearTimeout(reconnectTimer);
@@ -222,11 +462,12 @@ function connect() {
             const data = JSON.parse(event.data);
             if (data.type === 'list') {
                 appDisconnected = false;
-                applyList(data);
+                if (!modePending)
+                    applyList(data);
                 return;
             }
             if (data.type === 'schwab_quote') {
-                if (appMode === 'monitor' && data.mode === appMode && data.symbol === symbol && data.request_id === epoch && data.source === selectionSource)
+                if (!modePending && appMode === 'monitor' && data.mode === appMode && data.symbol === symbol && data.request_id === epoch && data.source === selectionSource)
                     trade.updateQuote(data.quote);
                 return;
             }
@@ -237,7 +478,8 @@ function connect() {
                 return;
             }
             if (data.type === 'alerts') {
-                alerts.update(data);
+                if (appMode !== 'review')
+                    alerts.update(data);
                 return;
             }
             const view = data;
@@ -251,6 +493,10 @@ function connect() {
     current.onclose = () => {
         if (socket !== current)
             return;
+        history.stopPreload();
+        for (const mode of modes)
+            if (mode !== appMode)
+                modeLists.delete(mode);
         if (!appDisconnected) {
             appDisconnected = true;
             showConnection();
@@ -260,7 +506,7 @@ function connect() {
         }
         if (currentView)
             showState(currentView);
-        else
+        else if (appMode !== 'review')
             state('Loading');
         reconnectTimer = window.setTimeout(connect, reconnectDelay);
         reconnectDelay = Math.min(reconnectDelay * 2, 10000);
@@ -271,12 +517,17 @@ document.querySelectorAll('[data-tf]').forEach(button => button.addEventListener
     const timeframe = button.dataset.tf;
     if (!symbol || timeframe === activeTimeframe())
         return;
-    intradayTimeframes.set(symbol, timeframe);
+    intradayTimeframes.set(timeframeKey(), timeframe);
     select(symbol);
 }));
 const workspace = $('workspace');
+let mousePosition;
 function restoreRowHover(event) {
-    if (event.pointerType === 'mouse' && workspace.classList.contains('keyboard-row-nav'))
+    if (event.pointerType !== 'mouse')
+        return;
+    const moved = event.clientX !== mousePosition?.[0] || event.clientY !== mousePosition?.[1];
+    mousePosition = [event.clientX, event.clientY];
+    if (moved || event.type === 'pointerdown')
         workspace.classList.remove('keyboard-row-nav');
 }
 document.addEventListener('pointermove', restoreRowHover, { passive: true });
@@ -285,8 +536,6 @@ document.addEventListener('keydown', event => {
     if (event.ctrlKey || event.altKey || event.shiftKey || event.isComposing ||
         event.target.closest('input,textarea,select,[contenteditable]'))
         return;
-    if (!event.metaKey && event.defaultPrevented && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
-        workspace.classList.add('keyboard-row-nav');
     if (!event.metaKey && event.code === 'KeyD' && appMode === 'monitor') {
         event.preventDefault();
         if (!event.repeat)
@@ -305,10 +554,12 @@ document.addEventListener('keydown', event => {
         if (!event.repeat) {
             daily.resetLatest();
             if (appMode !== 'scan')
-                intraday.resetLatest();
+                resetIntraday();
         }
         return;
     }
+    if (appMode === 'review')
+        return;
     const key = event.metaKey ? event.key.toLowerCase()
         : event.key === 'Home' ? 'u' : event.key === 'End' ? 'g' : '';
     if (!event.metaKey && key)
@@ -328,34 +579,50 @@ document.addEventListener('keyup', event => {
 });
 window.addEventListener('blur', () => intraday.showPriceDayMarkers(false));
 document.querySelectorAll('[data-app-mode]').forEach(button => button.addEventListener('click', async () => {
-    if (button.dataset.appMode === appMode || modePending)
+    const mode = button.dataset.appMode;
+    if (mode === appMode || modePending)
         return;
+    const previous = modeLists.get(appMode);
+    const preview = modeLists.get(mode);
+    const entry = preview && entryFor(mode, preview);
     modePending = true;
+    history.stopPreload();
     document.querySelectorAll('[data-app-mode]').forEach(node => { node.disabled = true; });
+    if (preview && entry && history.has(chartTarget(mode, preview, entry.symbol, rememberedTimeframe(mode, entry.symbol))))
+        applyList({ ...preview, editable: false, trading_enabled: false }, true);
     try {
-        applyList(await post('mode', { mode: button.dataset.appMode }));
+        const data = await post('mode', { mode });
+        modePending = false;
+        applyList(data);
+        sendSelection();
     }
     catch (error) {
-        $('list-notice').textContent = error.message;
-    }
-    finally {
         modePending = false;
-        document.querySelectorAll('[data-app-mode]').forEach(node => { node.disabled = false; });
+        if (previous)
+            applyList(previous);
+        $('list-notice').textContent = error.message;
     }
 }));
 setInterval(() => {
     additional.tick();
     schwab.tick();
+    warmCharts();
+    if (appMode === 'review')
+        showClock(Date.now() / 1000);
     if (socket?.readyState === WebSocket.OPEN && Date.now() - lastMessage > 15000)
         socket.close();
     if (currentView && socket?.readyState === WebSocket.OPEN)
         showState(currentView);
 }, 1000);
 document.addEventListener('visibilitychange', () => {
-    if (document.hidden)
+    if (document.hidden) {
         intraday.showPriceDayMarkers(false);
-    else if (symbol && socket?.readyState === WebSocket.OPEN)
+        history.stopPreload();
+    }
+    else if (symbol && socket?.readyState === WebSocket.OPEN) {
         sendSelection();
+        warmCharts();
+    }
 });
 select('');
 connect();

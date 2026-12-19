@@ -1,22 +1,27 @@
-import type { AutoscaleInfo, ISeriesPrimitive, IPrimitivePaneRenderer, IPrimitivePaneView, SeriesAttachedParameter, UTCTimestamp } from 'lightweight-charts';
+import type { AutoscaleInfo, HandleScaleOptions, ISeriesPrimitive, IPrimitivePaneRenderer, IPrimitivePaneView, SeriesAttachedParameter } from 'lightweight-charts';
 import type { Panel } from './chart.js';
+import type { CandleView } from './chart-candles.js';
 import { $, type Row } from './types.js';
-import { palette } from './palette.js';
-import { BAR_SPACING, DAILY_ANCHOR_BARS, DAILY_ANCHOR_POSITION, DAILY_PERCENT_BAR_SPACING, DAILY_PRICE_SCALE_MIN_WIDTH } from './chart-settings.js';
+import { DAILY_ANCHOR_BARS, DAILY_ANCHOR_POSITION, DAILY_OVERFLOW_OPACITY, DAILY_PERCENT_PX,
+    DAILY_PRICE_SCALE_MIN_WIDTH, NATIVE_PRICE_MARGINS } from './chart-settings.js';
 
-// Daily's coordinate policy and clipping marks use public chart APIs only.
+const FIXED_PRICE_SCALE = {
+    autoScale: true, mode: 0 as const, minimumWidth: DAILY_PRICE_SCALE_MIN_WIDTH, scaleMargins: { top: 0, bottom: 0 },
+};
+
+// Daily price scale and candle overflow share the price pane's coordinates.
 export class DailyChartView implements ISeriesPrimitive {
     private anchor?: number;
-    private rows: Row[] = [];
     private previewing = false;
     private pointerHeld = false;
     private requestUpdate = () => {};
+    private readonly card: HTMLElement;
+    private readonly header: HTMLCanvasElement;
 
-    constructor(private panel: Panel) {
-        panel.chart.applyOptions({
-            rightPriceScale: { autoScale: true, mode: 0, minimumWidth: DAILY_PRICE_SCALE_MIN_WIDTH, scaleMargins: { top: 0, bottom: 0 } },
-            handleScale: { axisPressedMouseMove: { price: false, time: true }, axisDoubleClickReset: { price: false, time: false } },
-        });
+    constructor(private panel: Panel, private candleView: CandleView, private handleScale: HandleScaleOptions) {
+        this.card = $(panel.id + '-panel');
+        this.header = $(panel.id + '-overflow') as HTMLCanvasElement;
+        panel.chart.priceScale('right').applyOptions(FIXED_PRICE_SCALE);
         const autoscale = panel.candles.options().autoscaleInfoProvider;
         panel.candles.applyOptions({ autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
             const range = this.previewing ? null : this.fixedRange();
@@ -26,16 +31,12 @@ export class DailyChartView implements ISeriesPrimitive {
         for (const line of Object.values(panel.lines))
             line.applyOptions({ autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => this.previewing ? original() : null });
         panel.candles.attachPrimitive(this);
-        panel.chart.timeScale().subscribeVisibleLogicalRangeChange(() => this.sync());
+        const volumeViews: IPrimitivePaneView[] = [{ zOrder: () => 'bottom', renderer: () => this.volumeOverflow }];
+        panel.chart.panes()[1].attachPrimitive({ paneViews: () => volumeViews });
         const host = $(panel.id + '-chart');
-        host.addEventListener('pointerdown', () => { if (!this.previewing) this.pointerHeld = true; }, true);
+        host.addEventListener('pointerdown', () => { this.pointerHeld = true; }, true);
         window.addEventListener('pointerup', () => { this.pointerHeld = false; }, true);
         window.addEventListener('pointercancel', () => { this.pointerHeld = false; }, true);
-        for (const type of ['pointerdown', 'mousedown', 'touchstart', 'touchmove', 'wheel', 'click', 'dblclick']) {
-            host.addEventListener(type, event => {
-                if (this.previewing) { event.preventDefault(); event.stopImmediatePropagation(); }
-            }, { capture: true, passive: false });
-        }
         document.addEventListener('keydown', event => {
             if (event.isComposing || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
             if (this.previewing && ['Backspace', 'Delete'].includes(event.key)) {
@@ -49,23 +50,22 @@ export class DailyChartView implements ISeriesPrimitive {
         window.addEventListener('blur', () => { this.pointerHeld = false; this.restore(); });
         document.addEventListener('visibilitychange', () => { if (document.hidden) this.restore(); });
     }
+    get isPreviewing() { return this.previewing; }
     attached(parameter: SeriesAttachedParameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => {}; }
-    update(closed: Row[], active: Row | null) {
+    update(closed: Row[]) {
         const closes = closed.slice(-DAILY_ANCHOR_BARS).map(row => row.close).sort((a, b) => a - b);
         const middle = Math.floor(closes.length / 2);
         this.anchor = closes.length ? (closes[middle] + closes[Math.floor((closes.length - 1) / 2)]) / 2 : undefined;
-        this.rows = [...closed, ...(active ? [active] : [])];
         this.sync();
     }
     private fixedRange() {
         if (this.anchor === undefined) return null;
         const height = this.panel.chart.panes()[0].getHeight() - 1;
         if (height <= 0) return null;
-        const spacing = this.panel.chart.timeScale().options().barSpacing;
-        const span = this.anchor * .01 * height / (spacing * DAILY_PERCENT_BAR_SPACING);
-        const from = this.anchor - span * DAILY_ANCHOR_POSITION, to = from + span;
-        return { minValue: from, maxValue: to };
+        const span = this.anchor * .01 * height / DAILY_PERCENT_PX;
+        const from = this.anchor - span * DAILY_ANCHOR_POSITION;
+        return { minValue: from, maxValue: from + span };
     }
     sync() {
         // Keep native autoScale on to disable vertical panning, but supply only our fixed range.
@@ -74,48 +74,56 @@ export class DailyChartView implements ISeriesPrimitive {
     reset() {
         this.restore();
         this.anchor = undefined;
-        this.rows = [];
         this.requestUpdate();
     }
-    resetLatest() {
-        this.restore();
-        const scale = this.panel.chart.timeScale();
-        scale.applyOptions({ barSpacing: BAR_SPACING });
-        scale.scrollToPosition(1, false);
-        this.sync();
-    }
     private preview() {
-        if (this.previewing || !this.rows.length) return;
+        if (this.previewing || (!this.panel.rows.length && !this.panel.active)) return;
         this.previewing = true;
-        this.panel.chart.applyOptions({ handleScale: false, handleScroll: false });
-        this.panel.chart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: { top: .07, bottom: .05 } });
+        this.panel.chart.applyOptions({ handleScale: false });
+        this.panel.chart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: NATIVE_PRICE_MARGINS });
         this.requestUpdate();
     }
     restore() {
         if (!this.previewing) return;
         this.previewing = false;
-        this.panel.chart.applyOptions({
-            handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { price: false, time: true }, axisDoubleClickReset: { price: false, time: false } },
-            handleScroll: true,
-            rightPriceScale: { autoScale: true, scaleMargins: { top: 0, bottom: 0 } },
-        });
-        this.sync();
+        this.panel.chart.applyOptions({ handleScale: this.handleScale });
+        this.panel.chart.priceScale('right').applyOptions(FIXED_PRICE_SCALE);
         this.requestUpdate();
     }
-    private renderer: IPrimitivePaneRenderer = { draw: target => target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-        if (this.previewing) return;
-        const scale = this.panel.chart.timeScale(), width = scale.options().barSpacing;
-        context.fillStyle = palette.tagNeutral;
-        for (const row of this.rows) {
-            const x = scale.timeToCoordinate(row.time as UTCTimestamp);
-            if (x == null || x + width / 2 < 0 || x - width / 2 > mediaSize.width) continue;
-            const high = this.panel.candles.priceToCoordinate(Math.max(row.high, row.open, row.close));
-            const low = this.panel.candles.priceToCoordinate(Math.min(row.low, row.open, row.close));
-            const left = Math.max(0, x - width / 2), right = Math.min(mediaSize.width, x + width / 2);
-            if (high != null && high < 0) context.fillRect(left, 0, right - left, 2);
-            if (low != null && low > mediaSize.height - 1) context.fillRect(left, mediaSize.height - 2, right - left, 2);
-        }
+    private overflowVisible() {
+        return !this.previewing && this.anchor !== undefined && (this.panel.rows.length > 0 || this.panel.active !== null);
+    }
+    private paintOverflow(context: CanvasRenderingContext2D, horizontalRatio: number, verticalRatio: number, originY: number) {
+        context.globalAlpha = DAILY_OVERFLOW_OPACITY;
+        this.candleView.paint(context, horizontalRatio, verticalRatio, price => this.panel.candles.priceToCoordinate(price), originY);
+    }
+    private headerOverflow: IPrimitivePaneRenderer = { draw: target => target.useBitmapCoordinateSpace(scope => {
+        const canvas = this.header, context = canvas.getContext('2d');
+        if (!context) return;
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        if (!this.overflowVisible()) return;
+        const origin = this.panel.chart.panes()[0].getHTMLElement()?.getBoundingClientRect();
+        if (!origin) return;
+        const card = this.card.getBoundingClientRect();
+        const height = origin.top - card.top;
+        const bitmapHeight = Math.round(height * scope.verticalPixelRatio);
+        if (bitmapHeight <= 0) return;
+        if (canvas.width !== scope.bitmapSize.width) canvas.width = scope.bitmapSize.width;
+        if (canvas.height !== bitmapHeight) canvas.height = bitmapHeight;
+        canvas.style.left = `${origin.left - card.left}px`;
+        canvas.style.width = `${scope.mediaSize.width}px`;
+        canvas.style.height = `${height}px`;
+        this.paintOverflow(context, scope.horizontalPixelRatio, scope.verticalPixelRatio, bitmapHeight);
     }) };
-    private view: IPrimitivePaneView = { zOrder: () => 'top', renderer: () => this.renderer };
+    private volumeOverflow: IPrimitivePaneRenderer = { draw: target => target.useBitmapCoordinateSpace(scope => {
+        if (!this.overflowVisible()) return;
+        const [price, volume] = this.panel.chart.panes();
+        const priceBounds = price.getHTMLElement()?.getBoundingClientRect();
+        const volumeBounds = volume.getHTMLElement()?.getBoundingClientRect();
+        if (!priceBounds || !volumeBounds) return;
+        const originY = Math.round((priceBounds.top - volumeBounds.top) * scope.verticalPixelRatio);
+        this.paintOverflow(scope.context, scope.horizontalPixelRatio, scope.verticalPixelRatio, originY);
+    }) };
+    private view: IPrimitivePaneView = { renderer: () => this.headerOverflow };
     paneViews() { return [this.view]; }
 }

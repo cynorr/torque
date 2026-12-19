@@ -254,9 +254,9 @@ def test_split_failure_blocks_adjusted_publication_without_repeating_daily(tmp_p
     calls = []
     async def fail(url):
         calls.append(url)
-        raise RuntimeError('private response')
+        raise pipeline.RequestFailure('Massive network request failed', retryable=True)
     app = MassivePipeline(paths, calendar)
-    monkeypatch.setattr(app, '_fetch_json', fail)
+    monkeypatch.setattr(app, '_request_json', fail)
     assert asyncio.run(app.run()) is None
     state = app.state()
     assert len(calls) == 4 and all('/stocks/v1/splits' in url for url in calls)
@@ -272,7 +272,7 @@ def test_input_read_failure_is_reported_by_bars_stage(tmp_path, monkeypatch):
     def unreadable(*args):
         calls.append(True)
         raise OSError('private input path')
-    monkeypatch.setattr(build, 'input_revision', unreadable)
+    monkeypatch.setattr(build, 'file_fingerprint', unreadable)
     app = MassivePipeline(paths, calendar)
     calls.clear()
     assert asyncio.run(app.run()) is None
@@ -343,7 +343,7 @@ def test_force_refreshes_splits_but_preserves_raw_and_workspace(tmp_path, monkey
     assert raw == {p.name: p.read_bytes() for p in paths.daily_dir.glob('*.json')}
 
 
-def test_missing_directory_stops_before_massive_requests_and_keeps_previous_scan(tmp_path, monkeypatch):
+def test_missing_directory_only_blocks_features_and_keeps_previous_scan(tmp_path, monkeypatch):
     paths, calendar = inputs(tmp_path)
     fixed_dates(monkeypatch, calendar)
     app = MassivePipeline(paths, calendar)
@@ -351,9 +351,13 @@ def test_missing_directory_stops_before_massive_requests_and_keeps_previous_scan
     previous = (paths.days / str(TARGET) / 'scan.json').read_bytes()
     paths.symbol_directory.unlink()
     paths.splits_file.unlink()
-    monkeypatch.setattr(app, '_fetch_json', lambda url: pytest.fail('Directory errors must not spend Massive bandwidth'))
+    async def fetch(url):
+        assert '/stocks/v1/splits?' in url
+        return {'status': 'OK', 'results': []}
+    monkeypatch.setattr(app, '_fetch_json', fetch)
     assert asyncio.run(app.run(force=True)) is None
     assert app.state()['features']['status'] == 'error'
     assert 'pull_symbol_directory' in app.state()['features']['error']
-    assert not app.state()['ready'] and app.session is None
+    assert app.state()['bars']['status'] == 'ready'
+    assert not app.state()['ready']
     assert (paths.days / str(TARGET) / 'scan.json').read_bytes() == previous

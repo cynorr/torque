@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..calendar import ET
 from ..storage import atomic_json
+from .settings import ready_time
 
 BASE_URL = 'https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks'
 HISTORY_YEARS = 2
@@ -24,7 +25,7 @@ def shift_year(day, years):
 
 def mature_date(now=None):
     value = datetime.now(ET) if now is None else datetime.fromtimestamp(now, ET)
-    return value.date() - timedelta(days=value.hour < 18)
+    return value.date() - timedelta(days=value.time() < ready_time())
 
 
 def target_date(calendar, now=None):
@@ -37,7 +38,7 @@ def target_date(calendar, now=None):
 
 def check_number(value, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError(f'Invalid daily {name}')
+        raise ValueError(f'Invalid Massive {name}')
 
 
 def check_data(data, day):
@@ -84,13 +85,14 @@ def read_day(path, day):
 async def update(directory, target, calendar, fetch_json):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    existing = [date.fromisoformat(path.stem) for path in directory.glob('????-??-??.json')]
-    if existing and max(existing) > target:
-        raise ValueError('Local daily data is later than the mature trading date')
+    existing = [day for path in directory.glob('????-??-??.json') if (day := date.fromisoformat(path.stem)) <= target]
     start = shift_year(target, -HISTORY_YEARS)
     if existing:
         start = max(start, max(existing) - timedelta(days=REPAIR_DAYS))
-    for day in reversed(calendar.days(start, target)):
+    days = calendar.days(start, target)
+    if not days or days[-1] != target:
+        raise ValueError('Massive Daily target is not a trading date')
+    for day in reversed(days):
         path = directory / f'{day.isoformat()}.json'
         if path.exists():
             await asyncio.to_thread(read_day, path, day)
@@ -99,5 +101,4 @@ async def update(directory, target, calendar, fetch_json):
         if not await asyncio.to_thread(check_data, data, day):
             raise ValueError('Massive returned no data for an expected trading date')
         await asyncio.to_thread(atomic_json, path, data)
-    await asyncio.to_thread(read_day, directory / f'{target.isoformat()}.json', target)
     return target.isoformat()

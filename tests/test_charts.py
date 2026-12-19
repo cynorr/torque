@@ -77,6 +77,9 @@ def test_sdk_rollover_and_history_overlay_share_one_revisioned_view(store, cal):
     cache.apply_candle('PAYS.US', '5m', {**first, 'volume': 1})
     late = cache.chart('PAYS.US', '5m', now[0], official['revision'])
     assert late['revision'] == official['revision'] and 'bars' not in late
+    cache.remove('PAYS.US')
+    readded = cache.chart('PAYS.US', '5m', now[0], official['revision'])
+    assert readded['revision'] > official['revision'] and readded['bars'] == official['bars']
     assert cache.closed('PAYS.US', '5m')[1][0]['volume'] == 500
 
 
@@ -175,7 +178,7 @@ def test_http_ws_snapshot_switch_origin_and_reconnect(tmp_path, cal):
         try:
             async with ClientSession() as client:
                 async with client.get(base + '/') as response:
-                    assert response.status == 200 and '<title>Charts</title>' in await response.text()
+                    assert response.status == 200 and '<title>Torque</title>' in await response.text()
                 async with client.get(base + '/v1/chart?symbol=NO.US') as response:
                     assert response.status == 400
                 async with client.get(base + '/v1/chart?symbol=PAYS.US&timeframe=5m') as response:

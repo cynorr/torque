@@ -9,6 +9,7 @@ import pytest
 
 from data_service import scan
 from data_service.calendar import TradingCalendar
+from data_service.massive.history import day_start
 from data_service.massive.settings import load_config
 from data_service.preferences import validate_preferences
 from data_service.storage import BAR_SCHEMA, atomic_json
@@ -102,7 +103,7 @@ def test_enrich_completes_saved_rfl_and_missing_features_once_and_preserves_rank
 
 def test_enrich_does_not_use_previous_day_as_current_feature(tmp_path):
     path, calendar, now = small_source(tmp_path, [('TODAY.US', 10., 10., 10., 1)])
-    previous_stamp = scan.day_start(calendar, '2026-09-30')
+    previous_stamp = day_start(calendar, '2026-09-30')
     with sqlite3.connect(path) as db:
         db.execute('INSERT INTO bars VALUES (?,?,?,?,?,?,?,?,?)',
                    ('GONE.US', '1d', previous_stamp, 10., 11., 9., 10., 1_000_000, None))
@@ -207,7 +208,7 @@ def test_invalid_non_candidate_is_still_rejected(tmp_path):
 def test_range_anomaly_logged_once_across_stages(tmp_path):
     path = build_mock(tmp_path, count=12)
     calendar = TradingCalendar(date(2026, 9, 30))
-    stamp = scan.day_start(calendar, '2026-09-30')
+    stamp = day_start(calendar, '2026-09-30')
     with sqlite3.connect(path) as db:
         db.execute("UPDATE bars SET close=high*1.05 WHERE symbol='NVDA.US' AND ts=?", (stamp,))
     log = tmp_path / 'invalid_ohlc.jsonl'
@@ -220,7 +221,7 @@ def test_range_anomaly_logged_once_across_stages(tmp_path):
 def test_refresh_uses_completed_metadata_and_selects_new_day(tmp_path):
     path = build_mock(tmp_path, count=12)
     calendar = TradingCalendar(date(2026, 10, 1))
-    stamp = scan.day_start(calendar, '2026-10-01')
+    stamp = day_start(calendar, '2026-10-01')
     previous = tmp_path / 'days' / '2026-09-30' / 'workspace.json'
     before = previous.read_bytes()
     with sqlite3.connect(path) as db:

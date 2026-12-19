@@ -9,7 +9,10 @@ from urllib.parse import urlsplit
 
 from aiohttp import web, WSMsgType
 
+from .chart_window import window_view
+
 UI_ROOT = Path(__file__).resolve().parents[1] / 'ui' / 'public'
+SCHWAB_AUTH_PATH = '/v1/schwab/auth'
 log = logging.getLogger(__name__)
 
 
@@ -26,7 +29,7 @@ def create_app(service, cors_origin=None):
             log.warning('Request failed: %s', exc)
             response = web.json_response({'error': 'Request failed; please try again'}, status=503)
         response.headers['Cache-Control'] = 'no-store'
-        if cors_origin and request.headers.get('Origin') == cors_origin:
+        if request.path != SCHWAB_AUTH_PATH and cors_origin and request.headers.get('Origin') == cors_origin:
             response.headers['Access-Control-Allow-Origin'] = cors_origin
         return response
 
@@ -40,12 +43,24 @@ def create_app(service, cors_origin=None):
 
     async def api(request):
         query = {k: request.query.getall(k) for k in request.query}
-        return web.json_response(await service.api(request.path, query), dumps=lambda v: json.dumps(v, allow_nan=False))
+        size = page = 0
+        at = None
+        if request.path == '/v1/chart' and 'limit' in query:
+            size = int(query['limit'][0])
+            page = int(query.get('page', ['0'])[0])
+            at = int(query['at'][0]) if 'at' in query else None
+            if size <= 0 or page < 0:
+                raise ValueError('Invalid chart window')
+        result = await service.api(request.path, query)
+        return web.json_response(window_view(result, size, page, at), dumps=lambda v: json.dumps(v, allow_nan=False))
 
-    async def list_action(request):
+    def check_origin(request):
         origin = request.headers.get('Origin')
         if origin and origin != cors_origin and urlsplit(origin).netloc != request.host:
             raise web.HTTPForbidden(text='Origin not allowed')
+
+    async def list_action(request):
+        check_origin(request)
         if request.content_type != 'application/json':
             raise web.HTTPUnsupportedMediaType()
         payload = await request.json()
@@ -56,33 +71,97 @@ def create_app(service, cors_origin=None):
         return web.json_response(result)
 
     async def socket(request):
-        origin = request.headers.get('Origin')
-        if origin and origin != cors_origin and urlsplit(origin).netloc != request.host:
-            raise web.HTTPForbidden(text='Origin not allowed')
+        check_origin(request)
         # Local-only stream: avoid aiohttp detached compression tasks on disconnect.
         ws = web.WebSocketResponse(heartbeat=10, max_msg_size=8192, compress=False)
         await ws.prepare(request)
         sockets.add(ws)
         symbol, tf = service.focus
+        if service.mode == 'review':
+            symbol = ''
         source = 'watchlist'
         request_id = 0
+        window_size = 0
         revisions = {}
-        context = service.run_id
-        alert_changed = asyncio.Event()
+        def chart_context():
+            return service.review.session if service.mode == 'review' else service.run_id
+
+        context = revision_context = chart_context()
+        updated = asyncio.Event()
         alert_engine = getattr(service, 'alerts', None)
         if alert_engine:
-            alert_engine.watchers.add(alert_changed)
+            alert_engine.watchers.add(updated)
+
+        review_loads = {}
+
+        def cancel_review_loads():
+            for _, task in review_loads.values():
+                task.cancel()
+            review_loads.clear()
+
+        async def review_message(review, selection, period, revision):
+            selected, timeframe, selected_id, size = selection
+            part = await review.chart(selected, period, revision)
+            message = {'type': 'view', 'request_id': selected_id,
+                       **review.view_payload(selected, timeframe, {period: part})}
+            return await asyncio.to_thread(json.dumps, window_view(message, size), allow_nan=False)
+
+        async def wait_for_update():
+            try:
+                await asyncio.wait_for(updated.wait(), 0.2)
+            except TimeoutError:
+                pass
 
         async def publish():
-            nonlocal revisions, context
+            nonlocal revisions, context, revision_context
             last_board = 0
             last_alerts = None
             last_additional = None
+            last_review_board = last_review_selection = None
             try:
                 while not ws.closed:
-                    alert_changed.clear()
-                    if context != service.run_id:
-                        context, revisions = service.run_id, {}
+                    updated.clear()
+                    current_context = chart_context()
+                    if context != current_context:
+                        context = current_context
+                        if revision_context != context:
+                            revisions = {}
+                            revision_context = context
+                        last_review_board = last_review_selection = None
+                        cancel_review_loads()
+                    if service.mode == 'review':
+                        review = service.review
+                        now = asyncio.get_running_loop().time()
+                        board_revision = review.revision, review.daily.revision
+                        if last_review_board != board_revision:
+                            last_review_board, last_board = board_revision, now
+                            await ws.send_json({'type': 'list', **service.list_state()})
+                        elif now - last_board >= 5:
+                            await ws.send_json({'type': 'ping'})
+                            last_board = now
+                        selection = symbol, tf, request_id, window_size
+                        if selection != last_review_selection:
+                            cancel_review_loads()
+                            last_review_selection = selection
+                        if service.mode == 'review' and source == 'review' and symbol in review.symbols:
+                            for period, revision in review.chart_versions(symbol, tf).items():
+                                if service.mode != 'review' or selection != (symbol, tf, request_id, window_size):
+                                    break
+                                if revisions.get(period) == revision:
+                                    continue
+                                pending = review_loads.get(period)
+                                if pending is None or pending[0] != revision:
+                                    if pending is not None:
+                                        pending[1].cancel()
+                                    task = asyncio.create_task(review_message(review, selection, period, revision))
+                                    task.add_done_callback(lambda _: updated.set())
+                                    review_loads[period] = revision, task
+                                elif pending[1].done():
+                                    review_loads.pop(period)
+                                    revisions[period] = revision
+                                    await ws.send_str(pending[1].result())
+                        await wait_for_update()
+                        continue
                     if asyncio.get_running_loop().time() - last_board >= 1:
                         await ws.send_json({'type': 'list', **service.list_state()})
                         last_board = asyncio.get_running_loop().time()
@@ -92,7 +171,7 @@ def create_app(service, cors_origin=None):
                         if signature != last_alerts:
                             await ws.send_json({'type': 'alerts', **alerts})
                             last_alerts = signature
-                    if symbol in service.symbols:
+                    if source != 'review' and symbol in service.symbols:
                         if service.mode == 'monitor' and getattr(service, 'schwab', None):
                             await ws.send_json({'type': 'schwab_quote', 'symbol': symbol, 'request_id': request_id,
                                                 'mode': service.mode, 'source': source, 'quote': service.schwab.quote(symbol)})
@@ -107,18 +186,17 @@ def create_app(service, cors_origin=None):
                         view = service.view(symbol, tf, revisions, source=source)
                         revisions = {period: chart['revision'] for period, chart in view['charts'].items()}
                         message = {'type': 'view', 'request_id': request_id, **view}
-                        await ws.send_json(message, dumps=lambda v: json.dumps(v, allow_nan=False))
+                        await ws.send_json(window_view(message, window_size), dumps=lambda v: json.dumps(v, allow_nan=False))
                     else:
                         revisions = {}
-                    try:
-                        await asyncio.wait_for(alert_changed.wait(), 0.2)
-                    except TimeoutError:
-                        pass
+                    await wait_for_update()
             except (ConnectionError, RuntimeError):
                 await ws.close()
             except Exception:
                 log.exception('Chart stream failed')
                 await ws.close(code=1011)
+            finally:
+                cancel_review_loads()
 
         sender = asyncio.create_task(publish())
         try:
@@ -130,21 +208,28 @@ def create_app(service, cors_origin=None):
                             raise ValueError('Expected select message')
                         new_symbol, new_tf = payload['symbol'], payload['timeframe']
                         new_source = payload.get('source', 'watchlist')
-                        if new_source not in ('watchlist', 'holdings'):
+                        if new_source not in ('watchlist', 'holdings', 'review') or (new_source == 'review') != (service.mode == 'review'):
                             raise ValueError('Unknown selection source')
-                        if payload.get('mode') and payload['mode'] != (service.mode if service.mode in ('scan', 'monitor') else 'monitor'):
+                        if payload.get('mode') and payload['mode'] != ('monitor' if service.mode == 'simulation' else service.mode):
                             raise ValueError('Selection belongs to a previous mode')
                         new_id = int(payload['request_id'])
+                        new_size = int(payload.get('limit', 0))
+                        if new_size < 0:
+                            raise ValueError('Invalid chart window')
                         service.select(new_symbol, new_tf, source=new_source)
                         symbol, tf, source, request_id = new_symbol, new_tf, new_source, new_id
-                        revisions = {}
+                        window_size = new_size
+                        cached = payload.get('revisions', {})
+                        revision_context = chart_context()
+                        revisions = cached if payload.get('run_id') == revision_context and isinstance(cached, dict) else {}
+                        updated.set()
                     except (ValueError, TypeError, KeyError, AttributeError) as exc:
                         await ws.send_json({'type': 'error', 'error': str(exc)})
                 elif msg.type == WSMsgType.ERROR:
                     break
         finally:
             if alert_engine:
-                alert_engine.watchers.discard(alert_changed)
+                alert_engine.watchers.discard(updated)
             sockets.discard(ws)
             sender.cancel()
             await asyncio.gather(sender, return_exceptions=True)
@@ -152,6 +237,38 @@ def create_app(service, cors_origin=None):
 
     async def index(request):
         return web.FileResponse(UI_ROOT / 'index.html')
+
+    async def schwab_auth(request):
+        from .schwab_backend import BackendError
+
+        address = request.transport.get_extra_info('sockname') if request.transport else None
+        if (not address or request.host not in (f'127.0.0.1:{address[1]}', f'localhost:{address[1]}')
+                or request.headers.get('Origin') != f'http://{request.host}'):
+            return web.json_response({'error': 'Open Torque on this Mac to re-authorize'}, status=403)
+        if request.content_type != 'application/json':
+            return web.json_response({'error': 'Expected a JSON authorization request'}, status=415)
+        try:
+            payload = json.loads(await request.read())
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            raise ValueError('Invalid authorization request')
+
+        schwab = getattr(service, 'schwab', None)
+        if not schwab or service.mode != 'monitor':
+            return web.json_response({'error': 'Choose Monitor mode'}, status=409)
+        runtime = schwab.runtime
+        try:
+            if payload.get('action') == 'start':
+                await runtime.tokens.start_reauthorization()
+            elif payload.get('action') == 'complete' and isinstance(payload.get('callback'), str):
+                await runtime.tokens.complete_reauthorization(payload['callback'])
+                runtime.refresh_requested.set()
+            else:
+                raise ValueError('Invalid authorization request')
+        except BackendError as error:
+            return web.json_response({'error': error.message}, status=error.status)
+        return web.json_response({'ok': True})
 
     async def trade_request(request):
         # Keep trading's strict access / validation / unknown-result contract.
@@ -172,7 +289,8 @@ def create_app(service, cors_origin=None):
                 symbol = request.query.get('symbol', '')
                 if symbol not in service.symbols:
                     raise ValueError('Choose a current Focus or account symbol')
-                value = await schwab.runtime.get_quote(symbol_value(symbol.removesuffix('.US')), refresh=True)
+                value = await schwab.runtime.get_quote(symbol_value(symbol.removesuffix('.US')), refresh=True,
+                                                       reset_stream_quote=request.query.get('refresh') == '1')
                 return web.json_response(value)
             operation = request.match_info.get('operation', 'cancel')
             payload = {}
@@ -188,14 +306,15 @@ def create_app(service, cors_origin=None):
             details = [{'location': list(item['loc']), 'message': item['msg']} for item in error.errors()]
             return web.json_response({'result': 'error', 'error': {'code': 'VALIDATION_FAILED', 'message': 'Invalid order parameters', 'details': details}}, status=422)
 
+    app.router.add_post(SCHWAB_AUTH_PATH, schwab_auth)
     app.router.add_get('/v1/trade/quote', trade_request)
     app.router.add_get('/v1/trade/orders', trade_request)
     app.router.add_post('/v1/trade/orders/{operation:market-buy|market-sell|breakout-buy|atr-stop|ema-stop}', trade_request)
-    app.router.add_put('/v1/trade/orders/{order_id}/{operation:stop}', trade_request)
+    app.router.add_put('/v1/trade/orders/{order_id}/{operation:stop|breakout}', trade_request)
     app.router.add_delete('/v1/trade/orders/{order_id}', trade_request)
     app.router.add_get('/v1/stream', socket)
     app.router.add_post('/v1/list', list_action)
-    app.router.add_post('/v1/{action:mode|scan|preferences|alerts|additional-info}', list_action)
+    app.router.add_post('/v1/{action:mode|scan|preferences|alerts|additional-info|review}', list_action)
     app.router.add_get('/v1/{resource}', api)
     app.router.add_get('/health', api)
     app.router.add_get('/', index)

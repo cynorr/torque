@@ -19,6 +19,8 @@ class StrategyBroker(Broker):
         self.reject_replace = False
         self.unknown_replace = False
         self.pending_cancel = False
+        self.after_cancel = None
+        self.after_replace = None
 
     async def __call__(self, request):
         if request.method == 'PUT' and self.reject_replace:
@@ -28,14 +30,23 @@ class StrategyBroker(Broker):
             self.requests.append(request)
             raise httpx.ReadTimeout('uncertain', request=request)
         result = await super().__call__(request)
+        if request.method == 'PUT' and result.status_code == 201 and self.after_replace:
+            return self.after_replace(request)
         if request.method == 'DELETE':
             oid = request.url.path.rsplit('/', 1)[1]
             for stop in self.order_list:
                 if str(stop['orderId']) == oid:
                     stop['status'] = 'PENDING_CANCEL' if self.pending_cancel else 'CANCELED'
+                    if not self.pending_cancel:
+                        for child in stop.get('childOrderStrategies', []):
+                            if child['status'] == 'AWAITING_PARENT_ORDER':
+                                child['status'] = 'CANCELED'
+                    if self.after_cancel:
+                        self.after_cancel(stop)
         if request.method == 'GET' and '/orders/' in request.url.path:
             oid = request.url.path.rsplit('/', 1)[1]
-            return httpx.Response(200, json=next(o for o in self.order_list if str(o['orderId']) == oid))
+            order = next((o for o in self.order_list if str(o['orderId']) == oid), None)
+            return httpx.Response(200, json=order) if order else httpx.Response(404, json={})
         return result
 
 
@@ -81,6 +92,61 @@ async def test_active_entry_child_does_not_reserve_current_holding(strategy):
     server.order_list = [parent]
     await trade.action('market-sell', {'symbol': 'NVDA', 'qty': 30})
     assert [m for m, _ in payloads(server)] == ['POST']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('changes, fills, writes', [
+    ({'buy_stop': '103'}, False, ['DELETE', 'POST']),
+    ({'sell_stop': '96', 'child_id': '124'}, False, ['PUT']),
+    ({'buy_stop': '103', 'sell_stop': '96', 'child_id': '124'}, False, ['DELETE', 'POST']),
+    ({'buy_stop': '103', 'sell_stop': '96', 'child_id': '124'}, True, ['DELETE']),
+])
+async def test_breakout_edit_reuses_child_id_or_cancels_before_recreating(strategy, changes, fills, writes):
+    trade, server = strategy
+    child = raw_order(124, status='AWAITING_PARENT_ORDER', stopPrice='95', editable=False)
+    parent = raw_order(123, orderStrategyType='TRIGGER', childOrderStrategies=[child],
+                       duration='DAY', stopPrice='102', editable=False)
+    parent['childOrderStrategies'].insert(0, raw_order(122, status='REPLACED', stopPrice='94'))
+    parent['orderLegCollection'][0]['instruction'] = 'BUY'
+    server.order_list = [parent]
+
+    def replace(request):
+        assert request.url.path.endswith('/orders/124')
+        body = json.loads(request.content)
+        assert body['orderStrategyType'] == 'SINGLE'
+        assert 'childOrderStrategies' not in body
+        assert body['stopPrice'] == changes['sell_stop']
+        child['status'] = 'REPLACED'
+        parent['childOrderStrategies'].append({**child, 'orderId': 202, 'status': 'AWAITING_PARENT_ORDER',
+                                              'stopPrice': body['stopPrice']})
+        return httpx.Response(201, headers={'Location': '/accounts/hash/orders/202'})
+
+    server.after_replace = replace
+    if fills:
+        server.after_cancel = lambda order: order.update(filledQuantity=1)
+        with pytest.raises(broker.BackendError) as caught:
+            await trade.action('breakout', changes, '123')
+        assert caught.value.code == 'ORDER_CONFLICT'
+        assert caught.value.details['cancel_requested'] == ['123']
+    else:
+        result = await trade.action('breakout', changes, '123')
+        if 'buy_stop' in changes:
+            assert result['replacements'] == [{'side': 'buy', 'old_order_id': '123', 'new_order_id': '456'}]
+            assert server.writes()[0].url.path.endswith('/orders/123')
+            submitted = json.loads(server.writes()[1].content)
+            assert submitted['orderStrategyType'] == 'TRIGGER'
+            assert submitted['orderLegCollection'][0]['quantity'] == 10
+            assert submitted['stopPrice'] == changes['buy_stop']
+            protection, = submitted['childOrderStrategies']
+            assert protection['stopPrice'] == changes.get('sell_stop', '95')
+            assert protection['duration'] == 'GOOD_TILL_CANCEL'
+            assert protection['orderLegCollection'][0]['quantity'] == 10
+        else:
+            assert result['replacements'] == [{'side': 'sell', 'old_order_id': '124', 'new_order_id': '202'}]
+            assert [item['orderId'] for item in parent['childOrderStrategies'] if item['status'] == 'AWAITING_PARENT_ORDER'] == [202]
+    assert [request.method for request in server.writes()] == writes
+    assert [int(req.url.path.rsplit('/', 1)[1]) for req in server.requests
+            if req.method == 'GET' and '/orders/' in req.url.path] == ([123, 123] if 'buy_stop' in changes else [123])
 
 
 @pytest.mark.asyncio

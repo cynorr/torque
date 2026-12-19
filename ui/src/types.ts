@@ -59,12 +59,15 @@ export type Point = {
     time: number;
     value: number;
 };
+export type AppMode = 'scan' | 'monitor' | 'review';
+export type SelectionSource = 'watchlist' | 'holdings' | 'review';
 export type ChartData = {
     revision: number;
     bars?: Row[];
     indicators?: Record<string, Point[]>;
     active: Row | null;
     indicator_preview: Record<string, Point>;
+    window?: { page: number; offset: number; total: number };
 };
 export type QuoteValue = {
     last_price: number;
@@ -110,13 +113,13 @@ export type View = {
     timeframe: string;
     server_time: number;
     run_id: string;
+    history_id?: string;
     mode?: string;
-    app_mode?: 'scan' | 'monitor';
+    app_mode?: AppMode;
     mock?: boolean;
-    date?: string;
     charts: Record<string, ChartData>;
     quote: Quote;
-    summary: {
+    summary?: {
         adr20: number | null;
         mdv20: number | null;
         samples: number;
@@ -133,5 +136,5 @@ export function extendedQuote(quote?: Quote) {
     return latest && latest.trade_session !== 'Intraday' ? latest : undefined;
 }
 
-export const selectionRequest = (symbol: string, timeframe: string, request_id: number, mode: 'scan' | 'monitor', source: 'watchlist' | 'holdings') =>
-    ({ type: 'select', symbol, timeframe, request_id, mode, source });
+export const selectionRequest = (symbol: string, timeframe: string, request_id: number, mode: AppMode, source: SelectionSource,
+    cached?: { run_id: string; revisions: Record<string, number> }) => ({ type: 'select', symbol, timeframe, request_id, mode, source, ...cached });

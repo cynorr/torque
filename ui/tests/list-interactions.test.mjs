@@ -86,18 +86,20 @@ test('next uses pre-action visible order, stays at the tail, clears empty and ne
 });
 
 test('Page navigation unfolds the next section and does not wrap', () => {
-    const list = listFixture(), choices = [];
-    const groups = ['A', 'B'].map(name => ({ dataset: { firstSymbol: name + '.US' },
-        querySelector: () => ({ dataset: { toggle: name } }) }));
+    const list = listFixture(), choices = [], commands = [];
+    const groups = ['A', 'B'].map(name => ({ dataset: { section: name, firstSymbol: name + '.US' },
+        querySelector: () => ({ dataset: { toggle: 'scan:' + name } }) }));
     list.rows = new Map(groups.map((group, i) => [[...['A.US', 'B.US']][i], { closest: () => group, focus() {}, scrollIntoView() {} }]));
-    list.collapsed.add('B'); list.render = () => {};
+    list.collapsed.add('scan:B'); list.render = () => {};
     list.onSelect = symbol => { list.selected = symbol; choices.push(symbol); };
-    globalThis.document = { getElementById: () => ({ querySelectorAll: () => groups }) };
+    globalThis.document = { getElementById: id => id === 'workspace' ? { classList: { add: value => commands.push(value) } } :
+        ({ querySelectorAll: () => groups }) };
     try {
-        list.jumpSection(-1); assert.deepEqual(choices, []);
-        list.jumpSection(1); assert.equal(list.collapsed.has('B'), false);
-        list.jumpSection(1); assert.deepEqual(choices, ['B.US']);
-        list.jumpSection(-1); assert.deepEqual(choices, ['B.US', 'A.US']);
+        list.handleKey(key('PageUp')); assert.deepEqual(choices, []);
+        list.handleKey(key('PageDown')); assert.equal(list.collapsed.has('scan:B'), false);
+        list.handleKey(key('PageDown')); assert.deepEqual(choices, ['B.US']);
+        list.handleKey(key('PageUp')); assert.deepEqual(choices, ['B.US', 'A.US']);
+        assert.deepEqual(commands, ['keyboard-row-nav', 'keyboard-row-nav']);
     } finally { delete globalThis.document; }
 });
 

@@ -1,20 +1,17 @@
 import { tagRole } from './tags.js';
+import { EXT_LIST_MIN_WIDTH, INTRADAY_LIST_COLUMNS } from './symbol-row.js';
 export function listColumns(scan, regular, intraday = false) {
     const symbol = { field: 'symbol', label: 'Symbol', width: 'minmax(84px,1.1fr)' };
     const price = { field: 'price', label: scan ? 'Price' : 'Last', width: 'minmax(62px,.7fr)' };
     const tags = { field: 'tags', label: '', width: 'minmax(80px,.45fr)' };
     const actions = { field: 'actions', label: '', width: '98px' };
-    const state = intraday ? [
-        { field: 'state-adr', label: 'ADR', width: '64px' },
-        { field: 'cum-vol', label: 'CumVol', width: '62px' },
-        { field: 'local-vol', label: 'LocalVol', width: '62px' },
-    ] : [];
+    const state = intraday ? INTRADAY_LIST_COLUMNS.map(({ field, label, minWidth }) => ({ field, label, width: `${minWidth}px` })) : [];
     if (scan)
         return [symbol, price, { field: 'adr', label: 'ADR20', width: 'minmax(64px,.7fr)' },
             { field: 'mdv', label: 'MDV20', width: 'minmax(68px,.8fr)' },
             { field: 'growth', label: '', width: 'minmax(144px,1.5fr)' }, ...state, tags, actions];
     return [symbol, price, { field: 'change', label: 'Chg%', width: 'minmax(64px,.7fr)' },
-        ...(!regular ? [{ field: 'ext', label: 'Ext', width: 'minmax(68px,.8fr)' }] : []), ...state, tags, actions];
+        ...(!regular ? [{ field: 'ext', label: 'Ext', width: `minmax(${EXT_LIST_MIN_WIDTH}px,.8fr)` }] : []), ...state, tags, actions];
 }
 export const rowTags = (row) => row.tags ?? [];
 export const potentialTags = (tags) => tags.filter(tag => tagRole(tag) === 'setup');

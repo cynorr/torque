@@ -1,29 +1,30 @@
 import { $ } from './types.js';
+import { listMinimumWidth } from './symbol-row.js';
 
 // One chart group and one list; every visible chart has the same width.
-const LIST_WIDTH_RATIO = 0.32;
-const LIST_MIN_WIDTH = 680;
-const CHART_MIN_WIDTH = 320;
-const DIVIDER_WIDTH = 12;
-const WORKSPACE_PADDING = 20;
+const LIST_WIDTH_ALLOWANCE = 16;
 
 export function initLayout() {
     const root = $('workspace');
+    const toolbars = Array.from(root.querySelectorAll<HTMLElement>('.list-heading, .scan-navigation, .list-tools, .holdings-heading'));
     let listRatio: number | null = null, watchlistWidth = 0, holdingsWidth = 0;
     function widths() {
-        const charts = Array.from(root.querySelectorAll<HTMLElement>('.chart-panel')).filter(panel => !panel.hidden);
-        const count = charts.length;
-        const chartMin = Math.max(CHART_MIN_WIDTH, ...charts.map(panel => Number(panel.dataset.minWidth ?? CHART_MIN_WIDTH)));
-        const listMin = Math.max(LIST_MIN_WIDTH, watchlistWidth, count > 1 ? holdingsWidth : 0);
+        const count = root.querySelectorAll('.chart-panel:not([hidden])').length;
+        const style = getComputedStyle(root);
+        const chartMin = parseFloat(style.getPropertyValue('--chart-panel-min-width'));
+        const gap = parseFloat(style.getPropertyValue('--panel-gap'));
+        const gutters = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + gap * count;
+        const toolbarWidth = Math.max(...toolbars.map(row => row.getClientRects().length ? listMinimumWidth(row) : 0));
+        const listMin = Math.max(toolbarWidth, watchlistWidth, root.dataset.mode === 'monitor' ? holdingsWidth : 0) + LIST_WIDTH_ALLOWANCE;
         const minimum = chartMin * count + listMin;
-        const available = Math.max(minimum, root.clientWidth - WORKSPACE_PADDING - DIVIDER_WIDTH * count);
-        const list = Math.max(listMin, Math.min(available * (listRatio ?? LIST_WIDTH_RATIO), available - chartMin * count));
-        return { count, chartMin, listMin, minimum, available, list };
+        const available = Math.max(minimum, root.parentElement!.clientWidth - gutters);
+        const list = listRatio === null ? listMin : Math.max(listMin, Math.min(available * listRatio, available - chartMin * count));
+        return { count, chartMin, listMin, minimum, available, list, gap, gutters };
     }
     function paint() {
-        const { count, minimum, available, list } = widths();
-        root.style.minWidth = `${minimum + WORKSPACE_PADDING + DIVIDER_WIDTH * count}px`;
-        root.style.gridTemplateColumns = [...Array(count).fill((available - list) / count), list].map(value => `${value}px`).join(` ${DIVIDER_WIDTH}px `);
+        const { count, minimum, available, list, gap, gutters } = widths();
+        root.style.minWidth = `${minimum + gutters}px`;
+        root.style.gridTemplateColumns = [...Array(count).fill((available - list) / count), list].map(value => `${value}px`).join(` ${gap}px `);
     }
     function resized(initial: ReturnType<typeof widths>, delta: number) {
         listRatio = Math.max(initial.listMin, Math.min(initial.list - delta, initial.available - initial.chartMin * initial.count)) / initial.available;
@@ -42,15 +43,15 @@ export function initLayout() {
     handle.addEventListener('dblclick', () => { listRatio = null; paint(); });
     handle.addEventListener('keydown', event => {
         if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-        event.preventDefault(); event.stopPropagation(); resized(widths(), event.key === 'ArrowRight' ? 12 : -12);
+        event.preventDefault(); event.stopPropagation();
+        const initial = widths();
+        resized(initial, event.key === 'ArrowRight' ? initial.gap : -initial.gap);
     });
     new ResizeObserver(() => paint()).observe(root);
     paint();
     return { setMode(mode: string) {
         if (root.dataset.mode === mode) return;
         root.dataset.mode = mode; listRatio = null;
-        $('intraday-panel').dataset.minWidth = String(mode === 'monitor' ? 540 : CHART_MIN_WIDTH);
-        handle.setAttribute('aria-label', 'Resize charts and watchlist');
         paint();
     }, setWatchlistWidth(width: number) {
         if (watchlistWidth === width) return;
@@ -59,6 +60,6 @@ export function initLayout() {
     }, setHoldingsWidth(width: number) {
         if (holdingsWidth === width) return;
         holdingsWidth = width;
-        if (widths().count > 1) paint();
+        if (root.dataset.mode === 'monitor') paint();
     } };
 }

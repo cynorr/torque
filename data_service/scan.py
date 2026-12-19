@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
 import time
 from copy import deepcopy
 from contextlib import closing
-from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -15,36 +13,16 @@ import pandas as pd
 from .calendar import ET
 from .features.screening import apply_filter, add_rank, mark_candidate
 from .features.snapshot import feature_row, feature_frame
-from .indicators import series, daily_summary, adr_mdv, return_from_low, turnover_context, turnover_comparison
-from .storage import atomic_json, read_bars, bar_row, ohlc_comparison, append_ohlc_log
+from .indicators import adr_mdv, return_from_low
+from .storage import atomic_json, connect_readonly, read_bars, ohlc_comparison, append_ohlc_log
 from .workspace import inherit_workspace, migrate_workspace, is_hidden, persistent_workspace
 from .preferences import INITIAL_PREFERENCES, validate_preferences
 from .list_rules import apply_rules
 from .massive.settings import load_config, directory_for_database
+from .massive.history import day_start
 from .additional_info.symbol_directory import read_directory
 
 log = logging.getLogger(__name__)
-
-
-def connect_daily(path):
-    db = sqlite3.connect(f'{Path(path).resolve().as_uri()}?mode=ro', uri=True)
-    db.row_factory = sqlite3.Row
-    return db
-
-
-def day_start(calendar, value):
-    grid = calendar.grid(date.fromisoformat(value), '1d')
-    if not grid:
-        raise ValueError('Choose a trading date')
-    return grid[0][0]
-
-
-def latest_completed_date(path):
-    with closing(connect_daily(path)) as db:
-        row = db.execute("SELECT value FROM metadata WHERE key='completed_date'").fetchone()
-    if not row:
-        raise ValueError('Upstream daily database must publish metadata.completed_date')
-    return row[0]
 
 
 def read_snapshot(days, value):
@@ -119,7 +97,7 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
     directory = read_directory(directory_path or directory_for_database(path))['symbols']
     rows = []
     window_starts = {}
-    with closing(connect_daily(path)) as db:
+    with closing(connect_readonly(path)) as db:
         symbols = [row[0] for row in db.execute("SELECT symbol FROM bars WHERE timeframe='1d' AND ts=? ORDER BY symbol", (cutoff,))]
         if not symbols:
             raise ValueError('No daily bars on the requested date')
@@ -179,7 +157,7 @@ def enrich_snapshot(path, snapshot, calendar, *, tracked_tickers=(), log_path=No
     feature_rows = []
     if pending:
         cutoff = day_start(calendar, result['date'])
-        with closing(connect_daily(path)) as db:
+        with closing(connect_readonly(path)) as db:
             for symbol in pending:
                 history = checked_history(db, symbol, cutoff, calendar, int(time.time()), 1000, log_path)
                 if history and history[-1].ts == cutoff:
@@ -206,16 +184,3 @@ def publish_day(days, snapshot):
     data = apply_rules(data, snapshot, preferences)
     atomic_json(workspace, persistent_workspace(data))
     atomic_json(folder / 'scan.json', snapshot)
-
-
-def daily_chart(path, symbol, value, calendar):
-    with closing(connect_daily(path)) as db:
-        bars = read_bars(db, symbol, '1d', end=day_start(calendar, value))
-    rows = [bar_row(bar) for bar in bars]
-    amounts = turnover_context(rows, '1d')
-    for row in rows:
-        row['turnover_comparison'] = turnover_comparison(row, '1d', calendar, amounts)
-    base = series(rows)
-    summary = daily_summary(bars, calendar, calendar.bar_end(day_start(calendar, value), '1d'))
-    return {'revision': 1, 'bars': rows, 'indicators': base['series'], 'active': None,
-            'indicator_preview': {}}, summary

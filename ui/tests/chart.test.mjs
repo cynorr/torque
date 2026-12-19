@@ -15,18 +15,21 @@ function node(id) {
 globalThis.document = { getElementById: node, addEventListener() {} };
 globalThis.ResizeObserver = class { observe() {} };
 
-function chart() {
+function chart(_host, chartOptions) {
     const series = [], panes = [0, 1].map(() => ({
         setStretchFactor() {}, getHeight: () => 240, getHTMLElement: () => null, attachPrimitive() {},
     }));
+    const timeOptions = { ...chartOptions.timeScale };
     const scale = {
         getVisibleRange: () => null, scrollPosition: () => 0, scrollToPosition() {},
         scrollToRealTime() {}, getVisibleLogicalRange: () => null,
-        options: () => ({ barSpacing: 5 }), subscribeVisibleLogicalRangeChange() {},
+        options: () => timeOptions, applyOptions: options => Object.assign(timeOptions, options), subscribeVisibleLogicalRangeChange() {},
     };
     return {
+        addCustomSeries(_view, options) { return this.addSeries('candle', options); },
         addSeries(kind, options) {
             const item = { kind, options: () => options, rows: [], priceLines: [], applyOptions(next) { Object.assign(options, next); }, coordinateToPrice: y => y / 10,
+                seriesType() { return kind === 'candle' ? 'Custom' : kind; },
                 attachPrimitive() {},
                 createPriceLine(options) {
                     const line = { options: { ...options }, applyOptions(next) { Object.assign(this.options, next); } };
@@ -48,7 +51,7 @@ function chart() {
             series.push(item);
             return item;
         },
-        panes: () => panes, priceScale: () => ({ width: () => 55 }), timeScale: () => scale,
+        panes: () => panes, priceScale: () => ({ width: () => 55, applyOptions() {} }), timeScale: () => scale,
         applyOptions() {},
         options: () => ({ crosshair: { mode: 0, vertLine: { visible: true }, horzLine: { visible: true } } }),
         subscribeCrosshairMove(handler) { this.crosshair = handler; }, subscribeClick() {},
@@ -67,7 +70,7 @@ function chart() {
 }
 globalThis.window = { addEventListener() {}, LightweightCharts: {
     createChart: chart, ColorType: { Solid: 0 }, CrosshairMode: { Normal: 0 }, LineStyle: { LargeDashed: 3 },
-    CandlestickSeries: 'candle', LineSeries: 'line', HistogramSeries: 'volume',
+    customSeriesDefaultOptions: {}, LineSeries: 'line', HistogramSeries: 'volume',
 } };
 const { Panel, linkTradingDay } = await import('../public/chart.js');
 
@@ -76,6 +79,46 @@ const first = at('2026-10-01T13:30:00Z'), latest = at('2026-10-02T13:30:00Z');
 const row = (time, volume) => ({ time, open: 10, high: 12, low: 9, close: 11, volume, turnover: volume == null ? null : volume * 10 });
 const snapshot = (bars, active = null) => ({ revision: 1, bars, active, indicators: {}, indicator_preview: {} });
 const readout = panel => [node(panel.id + '-turnover').textContent, node(panel.id + '-volume-comparison').textContent];
+
+test('Daily uses one fixed percentage scale across symbols and horizontal zoom', () => {
+    const panel = new Panel('fixed-scale', true);
+    const closed = row(first, 100);
+    panel.render(snapshot([closed], { ...row(latest, 100), close: 17 }));
+    const range = () => panel.candles.options().autoscaleInfoProvider(() => null).priceRange;
+    const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≈ ${expected}`);
+    const verifyScale = anchor => {
+        const { minValue, maxValue } = range();
+        const span = maxValue - minValue;
+        closeTo((anchor - minValue) / span, .75);
+        closeTo((panel.chart.panes()[0].getHeight() - 1) * .01 * anchor / span, 8);
+    };
+    verifyScale(closed.close);
+
+    const initial = range();
+    panel.chart.timeScale().applyOptions({ barSpacing: 6 });
+    assert.deepEqual(range(), initial);
+
+    const higher = { ...closed, open: 200, high: 240, low: 180, close: 220 };
+    panel.chart.panes()[0].getHeight = () => 1200;
+    panel.render(snapshot([higher]));
+    verifyScale(higher.close);
+    assert.ok(range().minValue < 0);
+});
+
+test('both panels restore the shared spacing on Reset and a new chart target', () => {
+    for (const daily of [true, false]) {
+        const panel = new Panel(daily ? 'daily-spacing' : 'intraday-spacing', daily);
+        const scale = panel.chart.timeScale();
+        assert.equal(scale.options().barSpacing, 4.5);
+        assert.equal(scale.options().minBarSpacing, 4.5);
+        scale.applyOptions({ barSpacing: 7 });
+        panel.resetLatest();
+        assert.equal(scale.options().barSpacing, 4.5);
+        scale.applyOptions({ barSpacing: 8 });
+        panel.reset('new-target', snapshot([row(first, 100)]));
+        assert.equal(scale.options().barSpacing, 4.5);
+    }
+});
 
 test('Scan price axis follows the latest quote source without changing candles', () => {
     const panel = new Panel('sessions', true);

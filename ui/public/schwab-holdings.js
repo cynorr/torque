@@ -1,9 +1,11 @@
 import { $, money } from './types.js';
-import { adjacentSymbol, extendedPercentText, listCells, listHeader, listMinimumWidth, revealSymbolRow, setListColumns, symbolRow, updateSymbolRow } from './symbol-row.js';
+import { adjacentSymbol, detailLabel, detailToggle, extendedPercentText, listCells, listHeader, listMinimumWidth, revealSymbolRow, setListColumns, symbolRow, updateSymbolRow, EXT_LIST_MIN_WIDTH, INTRADAY_LIST_COLUMNS } from './symbol-row.js';
 import { attentionState, autoAlertButton } from './attention.js';
 import { compareRank } from './intraday-state.js';
 import { numeric, openPercent, entryAmount, holdingTag, holdingDetails } from './schwab-data.js';
 import { warningCapsule } from './warnings.js';
+import { beginKeyboardNavigation } from './list-controls.js';
+import { post } from './api.js';
 export function orderedAccountRows(rows, sort, intraday) {
     const kind = { entry: 0, holding: 1, order: 2, sold: 3 };
     const value = (r) => sort === 'symbol' ? r.ticker : sort === 'percent' ? openPercent(r.position) : sort === 'holding_days' ? r.days_over_year ? Infinity : r.holding_days : numeric(sort in r ? r[sort] : r.position?.[sort]);
@@ -19,6 +21,8 @@ export function orderedAccountRows(rows, sort, intraday) {
         return sort === 'symbol' ? String(y).localeCompare(String(x)) : x == null ? y == null ? 0 : 1 : y == null ? -1 : Number(y) - Number(x);
     });
 }
+const extendedColumn = { field: 'extended_percent', label: 'Ext', width: 'max-content', minWidth: EXT_LIST_MIN_WIDTH };
+const intradayColumns = INTRADAY_LIST_COLUMNS.map(column => ({ ...column, width: 'max-content' }));
 const columns = [
     { field: 'symbol', label: 'Symbol', width: 'max-content' },
     { field: 'sold_percent', label: '', width: 'max-content' },
@@ -27,11 +31,9 @@ const columns = [
     { field: 'percent', label: 'P/L %', width: 'max-content' },
     { field: 'open_profit_loss', label: 'P/L', width: 'max-content' },
     { field: 'change_percent', label: 'Chg%', width: 'max-content' },
-    { field: 'extended_percent', label: 'Ext', width: 'max-content' },
+    extendedColumn,
     { field: 'day_profit_loss', label: 'P/L Day', width: 'max-content' },
-    { field: 'state-adr', label: 'ADR', width: 'max-content' },
-    { field: 'cum-vol', label: 'CumVol', width: 'max-content' },
-    { field: 'local-vol', label: 'LocalVol', width: 'max-content' },
+    ...intradayColumns,
     { field: 'actions', label: '', width: 'minmax(calc(var(--row-action-size) + var(--row-action-end-gap)), 1fr)' },
 ];
 export function holdingsColumns(regular, intraday) {
@@ -69,6 +71,11 @@ export class SchwabHoldings {
     grid = $('schwab-grid');
     body = $('schwab-rows');
     total = listCells($('schwab-total'), columns, true);
+    authButton = $('schwab-reauthorize');
+    authForm = $('schwab-auth');
+    authCallback = $('schwab-auth-callback');
+    authSubmit = $('schwab-auth-submit');
+    authError = $('schwab-auth-error');
     get stateVisible() { return this.regular && this.states.enabled; }
     ordered() { return orderedAccountRows(this.data?.rows ?? [], this.sort, this.regular && this.states.enabled ? this.states : { enabled: false, symbols: {} }); }
     constructor(select, active, cancel, width, toggleAutoPause) {
@@ -85,6 +92,14 @@ export class SchwabHoldings {
             localStorage.setItem('schwab-holdings-collapsed', String(this.collapsed));
         }
         catch { } this.render(); };
+        this.authButton.onclick = () => { void this.reauthorize(); };
+        this.authForm.onsubmit = event => {
+            event.preventDefault();
+            const callback = this.authCallback.value.trim();
+            this.authCallback.value = '';
+            if (callback)
+                void this.reauthorize(callback);
+        };
         this.total.symbol.textContent = 'Total';
         this.total.day_profit_loss.title = 'Schwab current-position day P/L; excludes realized sales';
         document.addEventListener('keydown', event => {
@@ -94,9 +109,10 @@ export class SchwabHoldings {
             if (!['ArrowUp', 'ArrowDown'].includes(event.key))
                 return;
             const next = adjacentSymbol(this.ordered().map(row => row.symbol), this.selected, event.key === 'ArrowDown' ? 1 : -1);
-            if (!next)
+            if (!next || next === this.selected)
                 return;
             event.preventDefault();
+            beginKeyboardNavigation();
             this.selectRow(next, true);
         });
     }
@@ -105,6 +121,13 @@ export class SchwabHoldings {
         return this.attention.eligible.has(symbol) && this.data?.rows.some(row => row.symbol === symbol && monitorsIntraday(row));
     }
     first() { const row = this.ordered()[0]; return row ? { symbol: row.symbol, key: row.symbol } : null; }
+    nearbySymbols() {
+        if (this.collapsed)
+            return [];
+        const order = this.ordered().map(row => row.symbol);
+        return [adjacentSymbol(order, this.selected, 1), adjacentSymbol(order, this.selected, -1)]
+            .filter((symbol) => !!symbol && symbol !== this.selected);
+    }
     jumpUnread() {
         const row = this.ordered().find(r => monitorsIntraday(r) && this.attention.unread.has(r.symbol));
         if (row) {
@@ -122,15 +145,50 @@ export class SchwabHoldings {
     }
     tick() {
         const accountTime = this.data?.account_updated_at, ordersTime = this.data?.orders_updated_at;
-        const health = this.data?.health;
-        const warning = health?.auth_status === 'auth_required' ? 'Schwab authorization required' :
-            this.data?.account_refresh_failed ? 'Schwab account or orders unavailable' : '';
-        const time = warning && ordersTime && (!accountTime || ordersTime < accountTime) ? ordersTime : accountTime;
+        const authRequired = this.data?.health.auth_status === 'auth_required';
+        const warning = !authRequired && this.data?.account_refresh_failed ? 'Schwab account or orders unavailable' : '';
+        const hasWarning = authRequired || !!warning;
+        const time = hasWarning && ordersTime && (!accountTime || ordersTime < accountTime) ? ordersTime : accountTime;
         const node = $('schwab-updated');
+        this.authButton.hidden = !authRequired;
+        if (!authRequired)
+            this.clearAuthForm();
         warningCapsule($('schwab-warning'), warning);
-        node.hidden = !warning && !!time && Date.now() - Date.parse(time) < 60_000;
+        node.hidden = !hasWarning && !!time && Date.now() - Date.parse(time) < 60_000;
         node.textContent = time ? new Date(time).toLocaleTimeString('en-GB', { hour12: false }) : 'Loading…';
         node.title = `Schwab account ${accountTime ?? 'not initialized'} · orders ${ordersTime ?? 'not initialized'}`;
+    }
+    clearAuthForm() {
+        this.authForm.hidden = true;
+        this.authCallback.value = '';
+        this.authError.textContent = '';
+    }
+    async reauthorize(callback) {
+        if (this.authButton.hidden || this.authButton.disabled)
+            return;
+        const starting = callback === undefined;
+        if (starting)
+            this.clearAuthForm();
+        else
+            this.authError.textContent = '';
+        this.authButton.disabled = this.authSubmit.disabled = this.authCallback.readOnly = true;
+        try {
+            await post('schwab/auth', starting ? { action: 'start' } : { action: 'complete', callback });
+            if (starting && !this.authButton.hidden) {
+                this.authForm.hidden = false;
+                this.authCallback.focus();
+            }
+            else
+                this.clearAuthForm();
+        }
+        catch (error) {
+            if (!this.authButton.hidden) {
+                this.authError.textContent = error instanceof Error ? error.message : 'Authorization request failed';
+            }
+        }
+        finally {
+            this.authButton.disabled = this.authSubmit.disabled = this.authCallback.readOnly = false;
+        }
     }
     selectRow(symbol, scroll = false) {
         this.select(symbol, symbol);
@@ -146,8 +204,11 @@ export class SchwabHoldings {
             return;
         this.visibleFields = new Set(visible.map(({ field }) => field));
         setListColumns(this.grid, visible, this.stateVisible ? 'cum-vol' : 'actions');
-        listHeader($('schwab-head'), visible, (cell, { field, label }) => {
+        listHeader($('schwab-head'), visible, (cell, column) => {
+            const { field, label } = column;
             cell.setAttribute('role', 'columnheader');
+            if ('minWidth' in column)
+                cell.style.minWidth = `${column.minWidth}px`;
             if (['state-adr', 'cum-vol', 'local-vol', 'actions'].includes(field))
                 return;
             const button = document.createElement('button');
@@ -162,17 +223,31 @@ export class SchwabHoldings {
             this.showFields(cells);
         for (const { cells } of this.details.values())
             this.showFields(cells);
-        this.minimumWidth = 0;
         this.widthSignature = '';
     }
     measureWidth() {
         if (this.collapsed)
             return;
-        const signature = Array.from(this.grid.querySelectorAll('[data-field]:not([hidden])'), cell => `${cell.textContent?.length ?? 0}${cell.querySelector('.warning-icon:not([hidden])') ? '!' : ''}`).join(',');
+        const cells = this.grid.querySelectorAll('[data-field]:not([hidden])');
+        const signature = `${this.states.enabled}:${Array.from(cells, cell => `${cell.textContent?.length ?? 0}${cell.querySelector('.warning-icon:not([hidden])') ? '!' : ''}`).join(',')}`;
         if (signature === this.widthSignature)
             return;
         this.widthSignature = signature;
-        this.minimumWidth = Math.max(this.minimumWidth, listMinimumWidth(this.grid));
+        const header = $('schwab-head');
+        const gap = parseFloat(getComputedStyle(this.grid).columnGap);
+        const sessionColumns = [[extendedColumn], this.states.enabled ? intradayColumns : []];
+        const width = listMinimumWidth(this.grid, this.grid, () => {
+            let visibleWidth = 0;
+            const sessionWidths = sessionColumns.map(group => group.reduce((sum, { field, minWidth }) => {
+                const cell = header.querySelector(`[data-field="${field}"]`);
+                const track = (cell?.getBoundingClientRect().width ?? minWidth) + gap;
+                if (cell)
+                    visibleWidth += track;
+                return sum + track;
+            }, 0));
+            return Math.max(...sessionWidths) - visibleWidth;
+        });
+        this.minimumWidth = Math.max(this.minimumWidth, width);
         this.width(this.minimumWidth);
     }
     mainRow(item) {
@@ -183,7 +258,7 @@ export class SchwabHoldings {
         row.dataset.holding = item.symbol;
         this.showFields(cells);
         const toggle = document.createElement('button');
-        toggle.className = 'holdings-trades';
+        toggle.className = 'symbol-disclosure';
         toggle.type = 'button';
         toggle.onclick = event => { event.stopPropagation(); this.expanded.has(item.symbol) ? this.expanded.delete(item.symbol) : this.expanded.add(item.symbol); this.render(); };
         const tag = document.createElement('small');
@@ -209,17 +284,7 @@ export class SchwabHoldings {
             this.showFields(cells);
             entry = { row, cells };
             this.details.set(key, entry);
-            const label = cells.symbol;
-            label.className = 'holding-detail-label';
-            const stem = document.createElement('span');
-            stem.className = 'holding-detail-outgoing';
-            stem.setAttribute('aria-hidden', 'true');
-            const node = document.createElement('span');
-            node.className = 'holding-detail-node';
-            node.setAttribute('aria-hidden', 'true');
-            const kind = document.createElement('span');
-            kind.dataset.part = 'kind';
-            label.append(stem, node, kind);
+            detailLabel(cells.symbol, '');
             for (const [part, field] of Object.entries(detailFields))
                 cells[field].dataset.part = part;
             const cancel = document.createElement('button');
@@ -264,6 +329,7 @@ export class SchwabHoldings {
     }
     render() {
         $('schwab-holdings').hidden = !this.data;
+        this.tick();
         if (!this.data) {
             this.minimumWidth = 0;
             this.widthSignature = '';
@@ -273,13 +339,11 @@ export class SchwabHoldings {
         this.renderColumns();
         $('schwab-content').hidden = this.collapsed;
         $('schwab-toggle').setAttribute('aria-expanded', String(!this.collapsed));
-        $('schwab-arrow').textContent = this.collapsed ? '▸' : '▾';
         $('schwab-count').textContent = String(this.data.rows.length);
         const account = this.data.account, buyingPower = numeric(account?.stock_buying_power), funds = numeric(account?.available_funds);
         $('schwab-account').textContent = integer(numeric(account?.liquidation_value));
         $('schwab-account').title = ['Schwab liquidationValue', buyingPower != null && 'Stock BP ' + money(buyingPower),
             funds != null && 'Available ' + money(funds)].filter(Boolean).join(' · ');
-        this.tick();
         if (this.regular && this.sort === 'extended_percent')
             this.sort = '';
         $('schwab-head').querySelectorAll('[data-field]').forEach(cell => {
@@ -294,11 +358,8 @@ export class SchwabHoldings {
             const { row, cells } = this.mainRow(item), detail = holdingDetails(item);
             row.dataset.holdingKind = item.kind;
             row.classList.toggle('holding-closed', item.kind === 'sold');
-            const toggle = cells.symbol.querySelector('.holdings-trades');
-            toggle.hidden = !detail.length;
-            toggle.textContent = this.expanded.has(item.symbol) ? '▾' : '▸';
-            toggle.setAttribute('aria-label', `Toggle ${item.ticker} details`);
-            toggle.setAttribute('aria-expanded', String(this.expanded.has(item.symbol)));
+            const toggle = cells.symbol.querySelector('.symbol-disclosure');
+            detailToggle(toggle, item.ticker, this.expanded.has(item.symbol), !!detail.length);
             const tag = row.querySelector('.holding-tag'), nextTag = holdingTag(item);
             if (tag.textContent !== nextTag)
                 tag.textContent = nextTag;

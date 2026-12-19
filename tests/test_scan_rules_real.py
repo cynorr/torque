@@ -8,10 +8,11 @@ import pytest
 
 from data_service.calendar import TradingCalendar
 from data_service.indicators import adr_mdv, daily_summary
+from data_service.massive.history import day_start, latest_completed_date
 from data_service.massive.settings import load_config
 from data_service.preferences import CATALOG, validate_preferences
-from data_service.scan import build_day, connect_daily, day_start, latest_completed_date, workspace_scope
-from data_service.storage import read_bars
+from data_service.scan import build_day, workspace_scope
+from data_service.storage import connect_readonly, read_bars
 
 RUNTIME = Path(__file__).resolve().parents[1] / 'runtime'
 
@@ -33,7 +34,7 @@ def test_shared_mdv_and_adr_use_real_completed_turnover(real_scan):
     cutoff = day_start(calendar, snapshot['date'])
     symbols = [r['symbol'] for r in snapshot['rows'] if r['candidate']][:5]
     assert symbols
-    with closing(connect_daily(path)) as db:
+    with closing(connect_readonly(path)) as db:
         for symbol in symbols:
             bars = read_bars(db, symbol, '1d', end=cutoff, limit=20)
             amounts = sorted(b.turnover for b in bars)

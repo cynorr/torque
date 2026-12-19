@@ -1,6 +1,6 @@
 # List 交互
 
-更新：2026-10-30。
+更新于 2026-12-16。
 
 ## 背景与设计哲学
 
@@ -14,10 +14,10 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 | 范围 | 按键 | 动作 |
 | --- | --- | --- |
-| Scan / Monitor（含 Holdings） | ↑ / ↓ | 按当前名单可见的 Symbol 主行选上一只／下一只，跳过折叠组和订单明细，不循环 |
-| Daily（Scan / Monitor） | 按住 F / 松开 | 纵向适配可见日 K／恢复常规价格比例，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale) |
-| Scan / Monitor | R | Reset view & go to latest，同时重置全部可见图表；输入/IME及修饰键除外，不按指针位置分流 |
-| Scan / Monitor | Page Up / Page Down | 跳到前／后一个非空 section 的第一只，不循环 |
+| Scan / Monitor（含 Holdings） / Review | ↑ / ↓ | 按当前名单可见的 Symbol 主行选上一只／下一只，跳过折叠组和订单明细，不循环 |
+| Daily（Scan / Monitor / Review） | 按住 F / 松开 | 纵向适配可见日 K，支持横向平移／在当前位置恢复常规价格比例，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale) |
+| Scan / Monitor / Review | R | Reset view & go to latest，同时重置全部可见图表；输入/IME及修饰键除外，不按指针位置分流 |
+| Scan / Monitor Focus / Review | Page Up / Page Down | 展开前／后一个非空 section 并定位第一只，不循环 |
 | Scan / Monitor | End / Command + G | 查看完整Focus中按当前排列最上方的未读Alert symbol |
 | Monitor | Home / Command + U | 查看Holdings中按当前排列最上方的未读Alert symbol |
 | Scan / Monitor | Shift + ↑ / ↓ | 同 section 内向上／下移动一位，保留选中；边界不动 |
@@ -32,7 +32,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 | Scan · Focus | Shift + ← / → | 无操作 |
 
 - Page 导航只在当前 List 内进行，不切 Discover/Focus/Excluded。Pinned、In Play 参与 section 导航，空组跳过，目标折叠时展开。
-- 点击主行、↑ / ↓ 和 Page 导航让目标 Symbol 行获得键盘焦点，选中外观走整行轮廓。↑ / ↓ 选股后，各名单暂时清除鼠标悬停高亮，鼠标移动或按下时恢复。行内按钮可以单独用 Tab 聚焦。
+- 点击主行、↑ / ↓ 和 Page 导航让目标 Symbol 行获得键盘焦点，选中外观走整行轮廓。键盘切股后隐藏名单内的鼠标指针和悬停高亮，指针实际移动或鼠标按下时恢复。行内按钮可以单独用 Tab 聚焦。
 - Shift 移动复用原人工排序范围：Default order 的普通 setup section、Pinned；Scan RFL 排序时普通组不重排，机器 Excluded 普通组与 In Play 保持自动顺序。拖动及其原选择行为不变。
 - 已置顶再按置顶、未置顶再按取消，均无操作、不跳下一只。取消置顶回到真实 section；若当前满足 In Play，仍按现有聚集规则显示。
 - 输入框、搜索及可编辑内容保留文本编辑行为；历史 Scan 与受限会话不可修改名单，导航仍可用。
@@ -68,7 +68,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 - 无后项时选操作后当前可见名单的最后一只，不绕回开头；只剩一只则选该只，全空则清图。
 - 黑框、图表和滚动位置一起更新。保存期间不先跳首行再跳候补；期间主动选择其他 symbol 或切换 List/模式后，不抢回选择。
 - 操作未选中的行、失败和无实际变化不自动跳转。自动候补选图与其他选图方式一样，标记该symbol的Alert已读。
-- 组内移动、拖动、Filter、折叠、Refresh、外部更新、搜索新增与 Alert 引起的入选不接入此流程，保持既有行为。Search 仍选中搜索目标，Alert 创建后仍停留该 symbol。
+- 组内移动、拖动、Filter、折叠、Refresh、外部更新和搜索新增各自处理选择。Search 选中搜索目标。
 
 ## Refresh
 
@@ -78,8 +78,10 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 ## Search 与 Add
 
+Review 复用同一输入与确认流程。精确匹配已有股票时跳转到对应名单，新候选确认后加入 Unclassified。详见 [Review](review.md#名单与图表)。
+
 - List 模块的 Tag 新增与 section 新增只使用一套加号按钮样式：26×26px、21px 字号、圆形 hover 背景；Tag 与 section 加号距面板右边同为8px。
-- Search 与可编辑 Focus setup 组的 `+` 共用唯一行内输入，placeholder 始终为 `Search`，不使用新增弹窗。`/` 随时清空并开始搜索；Scan全局新股加入当日Discover置顶，Monitor仍加入Focus；Focus 组内 `+` 指定该 section 为新增目标。Esc 退出并恢复全名单。
+- 共用顶栏的 Search 与可编辑 Focus setup 组的 `+` 使用同一个输入框。`/` 随时清空并开始搜索；Scan全局新股加入当日Discover置顶，Monitor仍加入Focus；Focus 组内 `+` 指定该 section 为新增目标。Esc 退出并恢复全名单。
 - 即时筛选本地 ticker，仅显示匹配组，无空组或 No matches；没有本地结果时隐藏报价列头。搜索临时展示折叠组，选中结果只展开当前模式的对应组。
 - 没有精确本地 ticker 时，停输一秒发起精确查询：Scan 读本地 Daily，Monitor 经后端官方 static_info。查询不保存、不订阅；输入变化或退出后丢弃旧响应。
 - 有效新候选位于本地匹配前，显示蓝色 ticker、公司名和 Add。Enter 优先选择精确已有 ticker；已展示的新候选优先于局部匹配，否则选择首个本地匹配或发起/等待查询。确认新候选后沿用add保存、选图并退出；Scan全局Search新股进入Discover置顶并切到Discover、清除Tag显示筛选，section的+仍按显式目标加入。已有Discover可置顶并选中，已有Focus/Excluded只选择、不移动。

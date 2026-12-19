@@ -1,6 +1,6 @@
 # Massive 数据要求
 
-更新：2026-10-30。本文件是 Massive 下载、证券目录、候选资格、ADR/MDV、RFL、名单完整特征和构建策略的唯一要求入口。共用 Bar 表结构见 [upstream-daily-data.md](upstream-daily-data.md)，名单生命周期见 [list-design.md](list-design.md)，图表展示见 [ui.md](ui.md)。
+更新于 2026-12-10。本文件是 Massive 下载、证券目录、候选资格、ADR/MDV、RFL、名单完整特征和构建策略的唯一要求入口。共用 Bar 表结构见 [upstream-daily-data.md](upstream-daily-data.md)，名单生命周期见 [list-design.md](list-design.md)，图表展示见 [ui.md](ui.md)。
 
 ## 独立配置与处理顺序
 
@@ -36,7 +36,7 @@
 
 缓存是普通 JSON，使用 `.US` 标识；Nasdaq 使用 Symbol，其他交易所使用 ACT Symbol，不增加协议别名转换。只保存官方 ETF 布尔标记，不保存或提供 Security Name；公司资料由独立 [Additional Info](additional-info.md) 维护。下载 UTC 时间和文件创建时间仅供查看，不参与规则版本判断。少数供应商符号不匹配时，扫描不接纳未确认类别，不推测映射。
 
-Massive 准备和扫描只消费本地目录，GET 不触发更新。目录不存在或损坏时，新扫描失败并保留旧结果，提示先运行独立脚本。应在每日准备前更新目录，当前没有定时拉取任务。历史扫描重算也使用当前目录，不能将当前分类冒充历史某日的上市名录。
+Scan 特征阶段读取本地目录。目录不存在或损坏时，该阶段报告错误并保留旧截面，提示运行独立脚本。Daily 和 split 仍可准备。目录手动更新，历史扫描重算也使用当前目录。GET 仅读取。
 
 Grouped Daily 仍是一份全市场响应，ETF 筛选节省本地扫描计算；免费目录避免额外使用 Massive 证券资料接口和带宽。已经保存的原始 Daily 不删除或按筛选结果改写。
 
@@ -59,11 +59,11 @@ Grouped Daily 仍是一份全市场响应，ETF 筛选节省本地扫描计算�
 
 ## 原始数据与复权
 
-`runtime/massive/daily/YYYY-MM-DD.json` 保存 grouped Daily 的 `adjusted=false&include_otc=false` 原始响应，累积保留，有效已有文件不覆盖。首次按两年交易日获取；以后仅补最近 14 个自然日范围内缺失的文件。目标按 XNYS 和 ET18点门槛确定，不请求尚未成熟的当天数据。
+`runtime/massive/daily/YYYY-MM-DD.json` 保存 grouped Daily 的 `adjusted=false&include_otc=false` 原始响应，累积保留，有效已有文件不覆盖。首次按两年交易日获取；以后仅补最近 14 个自然日范围内缺失的文件。目标使用下文的统一成熟日。
 
 Grouped Daily 接受 `status=OK` 或 `DELAYED`；`DELAYED` 是延迟数据标记，不作为请求失败。下载和本地读取共用相同校验，仍必须为 `adjusted=false`，结果数量、交易日期、必要字段与数值校验保持不变；原始响应保留供应商状态，不改写为 OK。
 
-`runtime/massive/splits.json` 以 Daily 的同一成熟交易日为目标；本地覆盖包含目标日及向前两年窗口时跳过，周末/休市日不重复获取。需要获取时完整分页覆盖目标交易日向前两年窗口，替换该窗口记录并保留更早历史；核对覆盖、比例与唯一 ID 后才原子发布。不得根据候选列表缩减拆股覆盖。Massive 请求共享至少 15 秒的开始间隔；不在此轮增加类型/名称/IPO 查询。
+`runtime/massive/splits.json` 以 Daily 的同一成熟交易日为目标；本地覆盖包含目标日及向前两年窗口时跳过，周末/休市日不重复获取。需要获取时完整分页覆盖目标交易日向前两年窗口，替换该窗口记录并保留更早历史；核对覆盖、比例与唯一 ID 后才原子发布。不得根据候选列表缩减拆股覆盖。Scan 和 Review 共用这份拆股记录。
 
 在执行日前，价格及 VWAP 乘累计 `split_from/split_to`，成交量除该因子后用 Decimal ROUND_HALF_UP 转为 SQLite 非负整数。turnover 仅由可靠同根 VWAP × 未取整的复权量得到，否则 NULL；MDV使用此金额，不再采用 close×整数 volume。Daily 保留 Massive 的供应商时段口径，metadata 写 `session=massive_daily`，不宣称仅 regular。与 Longbridge 不拼接历史或交叉校验，读库/计算/显示不再二次复权。
 
@@ -77,6 +77,14 @@ Grouped Daily 接受 `status=OK` 或 `DELAYED`；`DELAYED` 是延迟数据标记
 
 metadata最终写completed_date、input_revision、split_adjusted、half_up、source、session及turnover口径。只有明确完成日是完成状态，不从MAX(ts)推断。
 
-正式启动、普通massive命令和页面Refresh共用Daily → split → bars → features；四阶段目标统一为最新成熟交易日，逐步跳过已完成产物，全部Ready直接跳过。失败后重试仅执行尚未完成或输入已变化的阶段。Daily/split网络获取保持既有有界重试；bars/features本地失败只报错，不自动重试。缺目录/坏配置先于Massive请求检查。Ready只核对完成日与既有行情input_revision；候选配置和目录在生成时读取。强制重算仅由CLI显式执行；`massive --force`重新获取split并生成特征，已有raw保留，SQLite按现有规则跳过/追加/重建。
+## 成熟日与调度
+
+Scan 和 Review 共用 `config/scan.json` 的 `massive.ready_at_et`，当前为纽约时间 21:00。到达门槛后按 XNYS 交易日历采用最新完成日。周末和休市日沿用上个交易日。
+
+正式服务启动、成熟交易日变化和手动 Refresh 共用一份准备任务，依次准备 Daily → split → bars → features。已完成的阶段跳过。日线发布后即可读取，证券目录与筛选配置在特征阶段检查。Scan 本轮结束且拆股就绪后，Review 继续补缺口。新成熟日和手动 Scan Refresh 优先于下一页 Review 请求。Review 优先级见 [Review](review.md)。普通 CLI 使用相同流程，`massive --force` 重新下载拆股并计算特征，保留原始 Daily。
+
+Massive 请求开始至少间隔 15 秒。网络错误、429 和 5xx 按 2/5/10 秒退避，至多四次，同时遵守请求间隔。其他请求或本地错误直接报告。Review 游标失效的恢复规则见 [Review](review.md#准备与存储)。
+
+Review 用 5m Custom Bars 查询完整待补区间，`limit=50000` 取 API 允许的最大底层 1m 聚合数量。连续日期查询中的盘前、盘后和供应商提供的夜盘也占用额度。`next_url` 决定是否继续，恰好满额的末页正常完成。续页共用同一请求间隔。见 [Massive Custom Bars](https://massive.com/docs/rest/stocks/aggregates/custom-bars) 与 [聚合计数说明](https://massive.com/blog/aggs-api-updates)。
 
 状态为runtime/pipeline-status.json的daily/splits/bars/features。失败显示错误；同日保留人工状态，新日只继承Focus和有效Hidden，机器Excluded不作为持久成员保存。切页、选图及GET均不下载。开发遵循 [开发准则](development-principles.md)，仅验证本次功能，优先用真实数据和现有服务。

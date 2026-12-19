@@ -4,16 +4,17 @@
 
 ## 路径与所有权
 
-- `runtime/massive/daily.sqlite3`：Massive 模块唯一写入，Scan 只读。
+- `runtime/massive/daily.sqlite3` 由 Massive 写入，Scan 和 Review 共用已完成的 Daily。
+- `runtime/review/review.sqlite3` 由 Review 写入，保存 Regular 5m 原始记录和派生盘中 Bar。见 [Review](review.md)。
 - `runtime/longbridge/bars.sqlite3`：Longbridge 唯一写入，只跟踪当前 Focus 与已接受 Holdings 的并集。
 - `--runtime` 修改整个运行根；显式 `--daily-db` 只读消费外部 SQLite 并禁用内置 Massive 获取。
 
-两个来源共用格式、读取、指标及图表，不拼接、交叉验证或互相补缺，不在读端二次复权。
+行情库共用格式、读取、指标和图表。复权由各自写端完成。
 
 ## 唯一共用表结构
 
 ```sql
-CREATE TABLE bars (
+CREATE TABLE IF NOT EXISTS bars (
     symbol TEXT NOT NULL,
     timeframe TEXT NOT NULL,
     ts INTEGER NOT NULL,
@@ -25,8 +26,9 @@ CREATE TABLE bars (
     turnover REAL,
     PRIMARY KEY (symbol, timeframe, ts)
 );
-CREATE INDEX bars_by_time ON bars(timeframe, ts, symbol);
 ```
+
+全市场 Daily SQLite 另有按周期和时间读取的 `bars_by_time` 索引。
 
 统一使用 `.US` 标识。保留 Massive ticker 原始标点，不猜类别股映射。Daily ts 为交易日 America/New_York 零点转换的整数 Unix 秒，DST 由时区处理。输出 volume 必须是实际 SQLite integer；OHLC 必须正数有限，volume 非负，时间及闭合边界有效。
 
@@ -38,4 +40,4 @@ CREATE INDEX bars_by_time ON bars(timeframe, ts, symbol);
 
 全市场完成日必须由 Massive 写端明确提交 `metadata.completed_date`，不得从 MAX(ts) 推断全市场 Ready。构建成功后写完成元数据。只用普通SQLite提交，不增加并发读快照或跨构建回滚；本地写入失败直接报错、删除派生库，下次从原始JSON重建。下游特征核对行情版本，候选配置在手动生成时读取。
 
-Scan 和 Monitor 复用 indicators.py 及 Daily 图表，页面选择决定来源。同日重算按既有人工名单维护，新日首次生成继承 Focus。历史迁移/验收事实见 [validation.md](validation.md)，不能作为本轮 live 证据。
+Scan、Monitor 和 Review 复用 indicators.py 与图表。Scan 和 Review 通过同一个 Massive 日线入口读取完成日。Review 按页保存盘中原始记录，完整区间发布后更新覆盖。见 [Review](review.md)。

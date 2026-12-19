@@ -7,7 +7,6 @@ import logging
 import math
 import sqlite3
 import time
-from collections import defaultdict
 from contextlib import closing
 from dataclasses import astuple
 from datetime import date
@@ -15,8 +14,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from .daily import read_day
-from .splits import read_existing
-from ..storage import BAR_SCHEMA, Bar, append_ohlc_log, ohlc_comparison
+from .splits import split_factor, split_factors, split_snapshot
+from ..storage import BAR_SCHEMA, Bar, append_ohlc_log, connect_readonly, ohlc_comparison
 
 LOGGER = logging.getLogger(__name__)
 
@@ -31,10 +30,15 @@ def file_fingerprint(path):
 
 
 def input_revision(paths, target):
+    manifest = {path.name: file_fingerprint(path) for path in daily_files(paths.daily_dir, target)}
+    return revision_for(manifest, paths.splits_file.read_bytes())
+
+
+def revision_for(manifest, split_bytes):
     digest = hashlib.sha256()
-    for path in daily_files(paths.daily_dir, target):
-        digest.update(f'{path.name}:{file_fingerprint(path)}\n'.encode())
-    digest.update(Path(paths.splits_file).read_bytes())
+    for name, fingerprint in manifest.items():
+        digest.update(f'{name}:{fingerprint}\n'.encode())
+    digest.update(split_bytes)
     digest.update(b'split_adjusted/half_up/v2')
     return digest.hexdigest()
 
@@ -49,17 +53,12 @@ def round_volume(value):
 
 
 def metadata(path):
-    with closing(sqlite3.connect(f'{Path(path).resolve().as_uri()}?mode=ro', uri=True)) as db:
+    with closing(connect_readonly(path)) as db:
         return dict(db.execute('SELECT key,value FROM metadata'))
 
 
 def adjusted_bar(row, day, stamp, factors, calendar, now):
-    factor = 1.0
-    for execution, ratio in factors.get(row['T'], ()):
-        if day.isoformat() < execution:
-            factor *= ratio
-    if not math.isfinite(factor) or factor <= 0:
-        raise ValueError('Cumulative split factor is invalid')
+    factor = split_factor(factors.get(row['T'], ()), day.isoformat())
     volume = row['v'] / factor
     turnover = None
     if row.get('vw') is not None and row['vw'] > 0:
@@ -94,21 +93,17 @@ def build(paths, target, calendar, *, now=None):
     files = daily_files(paths.daily_dir, target)
     if not files or files[-1].stem != target.isoformat():
         raise ValueError('Missing completed raw daily response')
-    snapshot = read_existing(paths.splits_file)
-    if snapshot is None or snapshot['end_date'] < target:
+    split_bytes = paths.splits_file.read_bytes()
+    snapshot = split_snapshot(split_bytes)
+    if snapshot['end_date'] < target:
         raise ValueError('Split coverage does not include the completed trading date')
-    factors = defaultdict(list)
-    for row in snapshot['results']:
-        factor = float(row['split_from']) / float(row['split_to'])
-        if not math.isfinite(factor) or factor <= 0:
-            raise ValueError('Invalid split adjustment factor')
-        factors[row['ticker']].append((row['execution_date'], factor))
+    factors = split_factors(snapshot)
     manifest = {path.name: file_fingerprint(path) for path in files}
     split_revision = hashlib.sha256(json.dumps(snapshot['results'], sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     values = {'completed_date': target.isoformat(), 'adjustment': 'split_adjusted',
               'volume_rounding': 'half_up', 'source': 'massive_grouped_daily',
               'session': 'massive_daily', 'turnover': 'vwap_times_unrounded_volume',
-              'input_revision': input_revision(paths, target),
+              'input_revision': revision_for(manifest, split_bytes),
               'raw_files': json.dumps(manifest, sort_keys=True, separators=(',', ':')),
               'split_revision': split_revision}
     output = Path(paths.daily_db)

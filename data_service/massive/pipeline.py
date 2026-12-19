@@ -1,4 +1,4 @@
-"""Prepare Massive raw data, adjusted bars, and Scan features once at startup."""
+"""Prepare Massive data and share the request cadence with Review."""
 from __future__ import annotations
 
 import asyncio
@@ -13,8 +13,7 @@ import aiohttp
 from ..calendar import TradingCalendar
 from ..config import DEFAULT_CREDENTIALS
 from . import daily, splits, build
-from .settings import load_config, read_massive_token
-from ..additional_info.symbol_directory import read_directory
+from .settings import read_massive_token
 from ..network import create_session, proxy_url
 from ..scan import build_day, publish_day, workspace_scope
 from ..storage import atomic_json
@@ -39,6 +38,10 @@ async def complete_thread(function, *args, **kwargs):
 
 class RequestFailure(Exception):
     """Safe request failure; carries no URL, request headers, or response body."""
+
+    def __init__(self, message, *, retryable=False, status=None):
+        super().__init__(message)
+        self.retryable, self.status = retryable, status
 
 
 class MassivePipeline:
@@ -66,7 +69,7 @@ class MassivePipeline:
         self._data['features'].update(date=None, input_revision=None)
         try:
             raw_dates = [date.fromisoformat(path.stem) for path in self.paths.daily_dir.glob('????-??-??.json')]
-            latest = max(raw_dates)
+            latest = max(day for day in raw_dates if day <= target)
             if latest != target:
                 raise ValueError('Daily target is not locally available')
             start = max(daily.shift_year(target, -2), latest - timedelta(days=daily.REPAIR_DAYS))
@@ -134,6 +137,18 @@ class MassivePipeline:
         return True
 
     async def _fetch_json(self, url):
+        for delay in (*RETRY_DELAYS, None):
+            try:
+                return await self._request_json(url)
+            except RequestFailure as failure:
+                if not failure.retryable or delay is None:
+                    raise
+                await asyncio.sleep(delay)
+
+    def request_delay(self):
+        return max(0.0, REQUEST_INTERVAL - (time.monotonic() - self._last_request))
+
+    async def _request_json(self, url):
         if self._token is None:
             try:
                 self._token = read_massive_token(self.credentials)
@@ -141,19 +156,20 @@ class MassivePipeline:
                 raise RequestFailure('Massive credentials unavailable or invalid') from None
         if self.session is None or self.session.closed:
             self.session = create_session(60)
-        delay = REQUEST_INTERVAL - (time.monotonic() - self._last_request)
+        delay = self.request_delay()
         if delay > 0:
             await asyncio.sleep(delay)
         self._last_request = time.monotonic()
         try:
             async with self.session.get(url, headers={'Authorization': f'Bearer {self._token}', 'Accept': 'application/json'},
-                                        proxy=proxy_url()) as response:
+                                        proxy=proxy_url(), allow_redirects=False) as response:
                 if response.status != 200:
-                    raise RequestFailure(f'Massive HTTP {response.status}')
+                    raise RequestFailure(f'Massive HTTP {response.status}', status=response.status,
+                                         retryable=response.status == 429 or response.status >= 500)
                 body = await response.read()
             return await asyncio.to_thread(json.loads, body)
         except (aiohttp.ClientError, TimeoutError):
-            raise RequestFailure('Massive network request failed') from None
+            raise RequestFailure('Massive network request failed', retryable=True) from None
         except (ValueError, UnicodeError):
             raise RequestFailure('Massive response is not valid JSON') from None
 
@@ -163,35 +179,22 @@ class MassivePipeline:
         if not self._save():
             stage.update(status='error', error=f'{name}: pipeline status could not be saved')
             return False, None
-        attempts = 1 if name in ('bars', 'features') else len(RETRY_DELAYS) + 1
-        for attempt in range(attempts):
-            try:
-                result = await operation()
-            except asyncio.CancelledError:
-                stage.update(status='idle', error=None)
-                self._save()
-                raise
-            except Exception as exc:
-                reason = str(exc) if isinstance(exc, (RequestFailure, ValueError, FileNotFoundError)) else f'{type(exc).__name__}: {name} failed'
-                stage['error'] = f'{name}: {reason}'
-                if attempt + 1 < attempts:
-                    self._save()
-                    try:
-                        await asyncio.sleep(RETRY_DELAYS[attempt])
-                    except asyncio.CancelledError:
-                        stage.update(status='idle', error=None)
-                        self._save()
-                        raise
-                    continue
-                stage['status'] = 'error'
-                self._save()
-                return False, None
-            stage.update(status='ready', updated_at=updated_at(), error=None)
+        try:
+            result = await operation()
+        except asyncio.CancelledError:
+            stage.update(status='idle', error=None)
             self._save()
-            return True, result
-        return False, None
+            raise
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, (RequestFailure, ValueError, FileNotFoundError)) else f'{type(exc).__name__}: {name} failed'
+            stage.update(status='error', error=f'{name}: {reason}')
+            self._save()
+            return False, None
+        stage.update(status='ready', updated_at=updated_at(), error=None)
+        self._save()
+        return True, result
 
-    async def run(self, force=False, on_publish=None):
+    async def run(self, force=False, on_publish=None, on_daily=None):
         if self._running:
             return None
         self._hydrate()
@@ -202,13 +205,6 @@ class MassivePipeline:
         target = date.fromisoformat(self._data['target_date'])
         snapshot = None
         try:
-            # The standalone directory pull is a prerequisite, never a Massive request.
-            try:
-                load_config()
-                read_directory(self.paths.symbol_directory)
-            except (ValueError, TypeError, OSError) as exc:
-                self._data['features'].update(status='error', error=f'features: {exc}')
-                return None
             if force:
                 for name in STAGES:
                     self._data[name].update(status='idle', error=None)
@@ -226,6 +222,8 @@ class MassivePipeline:
                 async def build_bars():
                     return await complete_thread(build.build, self.paths, target, self.calendar)
                 ok, result = await self._step('bars', build_bars)
+                if on_daily is not None:
+                    on_daily()
                 if not ok:
                     return None
                 self._data['bars']['input_revision'] = result['input_revision']

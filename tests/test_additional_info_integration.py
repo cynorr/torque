@@ -27,8 +27,8 @@ def workbench(tmp_path, monkeypatch):
     app = Workbench(Workspace(root=tmp_path / 'days'), tmp_path, tmp_path / 'daily.sqlite3',
                     no_broker, mock=True, additional_info=info)
     app.mode = 'scan'
-    monkeypatch.setattr('data_service.workbench.daily_chart', lambda *_: (
-        {'revision': 1, 'bars': [], 'indicators': {}}, {}))
+    monkeypatch.setattr('data_service.massive.history.read_daily_chart', lambda *_: (
+        {'bars': [], 'indicators': {}}, {}))
     return app
 
 

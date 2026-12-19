@@ -1,5 +1,6 @@
 """Alert business boundaries. Temporary databases; no broker or credentials."""
 import asyncio
+import sqlite3
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -198,7 +199,7 @@ def test_quote_pipeline_accepts_same_second_push_rejects_old_snapshot_and_resets
 
 
 @pytest.mark.parametrize('source', ['discover', 'under50'])
-def test_scan_and_manual_promotions_share_fresh_focus_classification(app_data, source):
+def test_scan_alert_keeps_membership_and_manual_focus_classification(app_data, source):
     async def scenario():
         app, brokers = make_app(app_data)
         try:
@@ -217,24 +218,51 @@ def test_scan_and_manual_promotions_share_fresh_focus_classification(app_data, s
             if source == 'under50':
                 assert state['section'] == 'under50'
             state.update(tags=['stale'], manual_section_date=app.workspace.date, section='second')
+            saved = app.workspace.path.read_bytes()
             result = await app.action('alerts', {'action':'create','symbol':row['symbol'],'price':12.345,'mode':'scan'})
+            assert app.workspace.path.read_bytes() == saved and state['tags'] == ['stale']
+            assert result['alerts'][0]['price_cents'] == 1235 and result['alerts'][0]['focus_only'] and not brokers
+            await app.list_action({'action':'move','target':'focus','ticker': ticker})
             selected = app.workspace.data['statuses'][ticker]
             assert selected['section'] == 'first' and selected['tags'] == matched
             assert 'manual_section_date' not in selected
             assert app.workspace.data['orders']['focus'][0] == ticker
-            assert result['alerts'][0]['price_cents'] == 1235 and not brokers
             app.workspace.move_ticker(ticker, 'second', 1)
             saved = app.workspace.path.read_bytes()
             await app.action('alerts', {'action':'create','symbol':row['symbol'],'price':15,'mode':'scan'})
             assert app.workspace.path.read_bytes() == saved
             app.workspace.hide_ticker(ticker)
-            assert not app.alerts.alerts
+            assert len(app.alerts.alerts) == 2
             await app.list_action({'action':'move','target':'focus','ticker': ticker})
             assert app.workspace.data['statuses'][ticker]['section'] == 'first'
             assert app.workspace.data['orders']['focus'][0] == ticker
         finally:
             await app.close()
     asyncio.run(scenario())
+
+
+def test_scan_alert_uses_a_fresh_baseline_on_focus_reentry(engine):
+    value, clock = engine
+    holdings = {'NVDA.US'}
+    value.maintain(set(), True, holdings=holdings)
+    scan = value.create('NVDA.US', 10, focus_only=True)
+    monitor = value.create('NVDA.US', 10)
+    assert scan['expires_at'] == monitor['expires_at'] == clock[0] + 7 * 24 * 3600
+    tick(value, 9)
+    tick(value, 11)
+    assert value.alerts[scan['id']]['state'] == 'active'
+    assert value.alerts[monitor['id']]['state'] == 'triggered'
+
+    value.maintain(holdings, True, holdings=holdings)
+    tick(value, 9)
+    assert value.alerts[scan['id']]['state'] == 'active'
+    value.maintain(set(), True, holdings=holdings)
+    tick(value, 11)
+    value.maintain(holdings, True, holdings=holdings)
+    tick(value, 12)
+    assert value.alerts[scan['id']]['state'] == 'active'
+    tick(value, 9)
+    assert value.alerts[scan['id']]['state'] == 'triggered'
 
 
 def test_alert_http_origin_and_independent_empty_selection_stream(app_data):
@@ -311,17 +339,17 @@ def test_reconnect_snapshot_establishes_baseline_before_next_live_cross(engine, 
         service.store.close()
 
 
-def test_focus_saved_alert_write_rejected_returns_explicit_partial_result(app_data):
+def test_scan_alert_write_failure_leaves_workspace_intact(app_data):
     async def scenario():
         app, _ = make_app(app_data)
         try:
             row = next(row for row in app.scan_board() if row['status'] == 'discover')
+            saved = app.workspace.path.read_bytes()
             app.alerts.db.execute('PRAGMA query_only=ON')
-            result = await app.action('alerts', {'action':'create','symbol':row['symbol'],'price':10,'mode':'scan'})
-            assert result['partial'] is True
-            assert result['error'] == 'Added to Focus; alert was not saved'
-            assert app.workspace.section(row['ticker']) == 'focus'
-            assert not result['alerts']
+            with pytest.raises(sqlite3.OperationalError):
+                await app.action('alerts', {'action':'create','symbol':row['symbol'],'price':10,'mode':'scan'})
+            assert app.workspace.path.read_bytes() == saved
+            assert not app.alerts.alerts
         finally:
             await app.close()
     asyncio.run(scenario())

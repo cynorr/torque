@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import secrets
+import subprocess
 import sys
 import time
 import webbrowser
@@ -23,7 +24,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictInt, field_validator
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 from websockets.asyncio.client import connect
@@ -122,26 +123,23 @@ class MarketRequest(StrictRequest):
         return symbol_value(value)
 
 
-class BreakoutRequest(MarketRequest):
-    buy_stop: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
-    sell_stop: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+def decimal_price_input(value: Any) -> Any:
+    if not isinstance(value, (str, Decimal)):
+        raise ValueError("价格必须是十进制字符串")
+    return value
 
-    @field_validator("buy_stop", "sell_stop", mode="before")
-    @classmethod
-    def decimal_input(cls, value: Any) -> Any:
-        if not isinstance(value, (str, Decimal)):
-            raise ValueError("价格必须是十进制字符串")
-        return value
+
+StopPrice = Annotated[Decimal, Field(gt=0, allow_inf_nan=False), BeforeValidator(decimal_price_input)]
+
+
+class BreakoutRequest(MarketRequest):
+    buy_stop: StopPrice
+    sell_stop: StopPrice
 
 
 class ReplaceRequest(StrictRequest):
-    new_stop: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+    new_stop: StopPrice
     qty: Annotated[StrictInt, Field(gt=0)] | None = None
-
-    @field_validator("new_stop", mode="before")
-    @classmethod
-    def decimal_input(cls, value: Any) -> Any:
-        return BreakoutRequest.decimal_input(value)
 
 
 def order_id_value(value: str | int) -> str:
@@ -200,6 +198,7 @@ class TokenManager:
         self.token_refresh_lock = asyncio.Lock()
         self.credentials: Credentials | None = None
         self.status = "auth_required"
+        self._reauthorization: tuple[str, float] | None = None
 
     def valid(self) -> bool:
         return (
@@ -258,6 +257,55 @@ class TokenManager:
                 self.status = "auth_required"
                 raise auth_required() from None
 
+    async def _reauthorization_secret(self) -> str:
+        try:
+            secret = await asyncio.to_thread(self.store.secret)
+        except Exception:
+            raise BackendError(503, "KEYCHAIN_UNAVAILABLE", "Could not read the macOS Keychain") from None
+        if not CLIENT_ID or not secret:
+            raise BackendError(409, "AUTH_SETUP_REQUIRED", "Run Schwab CLI auth for initial setup")
+        return secret
+
+    async def start_reauthorization(self) -> None:
+        async with self.token_refresh_lock:
+            if self.status != "auth_required":
+                raise BackendError(409, "ALREADY_AUTHORIZED", "Schwab authorization is active")
+            self._reauthorization = None
+            await self._reauthorization_secret()
+            state = secrets.token_urlsafe(32)
+            expires = time.monotonic() + 10 * 60
+            try:
+                await asyncio.to_thread(
+                    subprocess.run, ["/usr/bin/open", "-b", "com.google.Chrome", authorization_url(state)],
+                    check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            except (OSError, subprocess.SubprocessError):
+                raise BackendError(503, "CHROME_UNAVAILABLE", "Could not open Google Chrome") from None
+            self._reauthorization = state, expires
+
+    async def complete_reauthorization(self, callback: str) -> None:
+        async with self.token_refresh_lock:
+            session = self._reauthorization
+            if self.status != "auth_required" or not session or time.monotonic() >= session[1]:
+                self._reauthorization = None
+                raise BackendError(409, "AUTH_SESSION_INACTIVE", "Click Re-authorize to start a new session")
+            try:
+                code = callback_code(callback, session[0])
+            except ValueError:
+                raise BackendError(400, "INVALID_CALLBACK", "Paste the callback URL from this Chrome session") from None
+            self._reauthorization = None
+            secret = await self._reauthorization_secret()
+            try:
+                credentials = await exchange_authorization_code(self.http, code, secret)
+            except Exception:
+                raise BackendError(503, "AUTH_EXCHANGE_FAILED", "Authorization failed. Click Re-authorize to try again.") from None
+            try:
+                await asyncio.to_thread(self.store.save, credentials)
+            except Exception:
+                raise BackendError(503, "KEYCHAIN_UNAVAILABLE", "Could not save to the macOS Keychain") from None
+            self.credentials = credentials
+            self.status = "valid"
+
     @staticmethod
     def parse_tokens(response: httpx.Response, previous_refresh: str = "") -> Credentials:
         data = decode_response(response)
@@ -297,22 +345,40 @@ def authorization_url(state: str) -> str:
 def callback_code(callback: str, expected_state: str) -> str:
     parsed, expected = urlsplit(callback.strip()), urlsplit(CALLBACK_URL)
     # Browsers serialize an empty HTTPS path as '/'; both identify the root.
-    if (parsed.scheme, parsed.netloc, parsed.path or "/") != (
+    if parsed.fragment or (parsed.scheme, parsed.netloc, parsed.path or "/") != (
         expected.scheme,
         expected.netloc,
         expected.path or "/",
     ):
         raise ValueError("Callback URL 与配置不匹配")
-    query = parse_qs(parsed.query)
+    query = parse_qs(parsed.query, keep_blank_values=True)
     states, codes = query.get("state", []), query.get("code", [])
     if (
         len(states) != 1
+        or not states[0].isascii()
         or not secrets.compare_digest(states[0], expected_state)
         or len(codes) != 1
+        or not codes[0]
         or "error" in query
     ):
         raise ValueError("OAuth state 或 Authorization Code 无效")
     return codes[0]
+
+
+async def exchange_authorization_code(http: httpx.AsyncClient, code: str, secret: str) -> Credentials:
+    response = await http.post(
+        TOKEN_URL,
+        auth=(CLIENT_ID, secret),
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": CALLBACK_URL,
+        },
+        follow_redirects=False,
+    )
+    if response.status_code != 200:
+        raise ValueError("授权失败，请重新运行 auth；不自动重用 Authorization Code")
+    return TokenManager.parse_tokens(response)
 
 
 # 04 Schwab REST Client -------------------------------------------------------
@@ -479,7 +545,11 @@ class SchwabStream:
                     }
                 )
             )
-            await asyncio.wait_for(future, timeout=15)
+            try:
+                await asyncio.wait_for(future, timeout=15)
+            except StreamFailure as error:
+                reason = str(error) or type(error).__name__
+                raise StreamFailure(f"{service}/{command}: {reason}") from None
         finally:
             self.pending.pop(request_id, None)
 
@@ -507,10 +577,12 @@ class SchwabStream:
                 for response in message.get("response", []):
                     future = self.pending.get(str(response.get("requestid")))
                     if future is not None and not future.done():
-                        if response.get("content", {}).get("code") == 0:
+                        code = response.get("content", {}).get("code")
+                        if code == 0:
                             future.set_result(None)
                         else:
-                            future.set_exception(StreamFailure())
+                            result = f"code {code}" if isinstance(code, int) else "invalid response code"
+                            future.set_exception(StreamFailure(result))
                 for data in message.get("data", []):
                     await self.runtime.handle_stream_data(data, self.connected_at)
         finally:
@@ -574,15 +646,16 @@ class SchwabStream:
                 ):
                     try:
                         await self.session(socket)
-                    except (ConnectionClosed, StreamFailure, TimeoutError):
-                        pass
+                    except (ConnectionClosed, StreamFailure, TimeoutError) as error:
+                        reason = str(error) if isinstance(error, StreamFailure) else type(error).__name__
+                        LOG.warning("Schwab Streaming session ended: %s", reason)
                     if self.runtime.tokens.status == "auth_required":
                         break
                     await asyncio.sleep(INIT_RETRY_SECONDS)
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                # No frames, credentials or broker payloads are logged.
+            except Exception as error:
+                LOG.warning("Schwab Streaming failed to connect: %s", type(error).__name__)
                 self.runtime.set_stream_status("disconnected")
             await asyncio.sleep(INIT_RETRY_SECONDS)
 
@@ -830,8 +903,8 @@ class Runtime:
             "last_orders_update": self.state.orders_updated_at,
         }
 
-    async def get_quote(self, symbol: str, refresh: bool = False) -> dict:
-        if refresh or symbol not in self.state.quotes:
+    async def get_quote(self, symbol: str, refresh: bool = False, *, reset_stream_quote: bool = False) -> dict:
+        if refresh or reset_stream_quote or symbol not in self.state.quotes:
             raw = await self.rest.quote(symbol)
             values = raw.get("quote", {})
             self.state.quotes[symbol] = {
@@ -843,6 +916,9 @@ class Runtime:
                 "close_price": decimal_text(values.get("closePrice")),
                 "updated_at": utc_now(),
             }
+            if reset_stream_quote:
+                # The next Streaming delta uses the fresh REST quote for its unchanged side.
+                self.state.stream_quotes.pop(symbol, None)
         self.state.subscribed_symbols.add(symbol)
         if self.stream.logged_in:
             try:
@@ -991,6 +1067,46 @@ def location_order_id(response: httpx.Response) -> str:
     return match[1]
 
 
+def breakout_payload(buy: dict, sell: dict) -> dict:
+    return {**buy, "orderStrategyType": "TRIGGER", "childOrderStrategies": [sell]}
+
+
+STOP_REPLACE_STATUSES = {"WORKING", "AWAITING_STOP_CONDITION", "QUEUED", "ACCEPTED", "PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"}
+STOP_EDITABLE_EXCEPTIONS = {"PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"}
+
+
+def stop_replacement_payload(raw: dict, instruction: str, price: Decimal | None = None, qty: int | None = None, *,
+                             duration: str | None = None, release_time: str | None = None) -> dict:
+    legs = raw.get("orderLegCollection", [])
+    if (raw.get("orderType") != "STOP" or raw.get("session") != "NORMAL" or len(legs) != 1
+            or legs[0].get("instruction") != instruction or legs[0].get("instrument", {}).get("assetType") != "EQUITY"):
+        raise conflict("只能修改受支持状态的普通股票 Stop")
+    leg = legs[0]
+    original_qty = positive(leg.get("quantity") if leg.get("quantity") is not None else raw.get("quantity"))
+    if original_qty is None or original_qty != original_qty.to_integral_value() or leg.get("quantityType") not in (None, "", "SHARES"):
+        raise conflict("原订单数量必须是有限正整数股数，不能截断或推测改单数量")
+    if not raw.get("duration"):
+        raise conflict("原订单缺少有效期，无法保持原单设置")
+    if duration is None:
+        duration, release_time = raw["duration"], raw.get("releaseTime")
+    if (raw.get("stopType") not in (None, "", "STANDARD")
+            or raw.get("stopPriceLinkBasis") not in (None, "", "MANUAL")
+            or raw.get("stopPriceLinkType") not in (None, "", "VALUE")
+            or any(decimal_value(raw[key]) != 0 for key in ("stopPriceOffset", "activationPrice") if raw.get(key) not in (None, ""))):
+        raise conflict("仅支持固定价格、标准触发的股票 Stop，不能自动更改原触发设置")
+    price = positive(raw.get("stopPrice")) if price is None else price
+    if price is None:
+        raise conflict("原订单缺少有效的 Stop 价格")
+    payload = order_payload(leg["instrument"]["symbol"], int(original_qty) if qty is None else qty,
+                            instruction, "STOP", duration=duration, stop=price)
+    if release_time is not None:
+        payload["releaseTime"] = release_time
+    for key in ("taxLotMethod", "specialInstruction"):
+        if raw.get(key) not in (None, ""):
+            payload[key] = raw[key]
+    return payload
+
+
 class TradingGateway:
     """Internal gateway: request types are validated once by the HTTP routes."""
 
@@ -1025,6 +1141,19 @@ class TradingGateway:
         if price is None:
             raise BackendError(422, "VALIDATION_FAILED", "Schwab 未返回有效的 Bid/Ask")
         return price
+
+    def validate_breakout_risk(self, qty: int, buy_stop: Decimal, sell_stop: Decimal) -> None:
+        if sell_stop >= buy_stop:
+            raise BackendError(422, "RISK_LIMIT_EXCEEDED", "必须满足 0 < sell_stop < buy_stop")
+        if buy_stop - sell_stop > MAX_STOP_LOSS_RATIO * buy_stop:
+            raise BackendError(422, "RISK_LIMIT_EXCEEDED", "止损比例超过限制")
+        self.amount(qty, buy_stop)
+        if qty * (buy_stop - sell_stop) > MAX_LOSS_PER_TRADE_USD:
+            raise BackendError(422, "RISK_LIMIT_EXCEEDED", "估算价差风险超过限制")
+
+    def validate_breakout_quote(self, quote: dict, buy_stop: Decimal, sell_stop: Decimal) -> None:
+        if buy_stop <= self.require_price(quote, "askPrice") or sell_stop >= self.require_price(quote, "bidPrice"):
+            raise BackendError(422, "RISK_LIMIT_EXCEEDED", "Buy Stop 必须高于 Ask，Sell Stop 必须低于 Bid")
 
     async def submit(self, payload: dict) -> dict:
         response = await self.runtime.rest.request(
@@ -1061,27 +1190,13 @@ class TradingGateway:
         self, symbol: str, qty: int, buy_stop: Decimal, sell_stop: Decimal
     ) -> dict:
         async with self.operation(("buy_breakout", symbol, qty, buy_stop, sell_stop)):
-            if sell_stop >= buy_stop:
-                raise BackendError(422, "RISK_LIMIT_EXCEEDED", "必须满足 0 < sell_stop < buy_stop")
-            # Multiplication avoids a rounded division at the risk boundary.
-            if buy_stop - sell_stop > MAX_STOP_LOSS_RATIO * buy_stop:
-                raise BackendError(422, "RISK_LIMIT_EXCEEDED", "止损比例超过限制")
-            self.amount(qty, buy_stop)
-            if qty * (buy_stop - sell_stop) > MAX_LOSS_PER_TRADE_USD:
-                raise BackendError(422, "RISK_LIMIT_EXCEEDED", "估算价差风险超过限制")
+            self.validate_breakout_risk(qty, buy_stop, sell_stop)
             quote = await self.trade_quote(symbol)
-            if buy_stop <= self.require_price(quote, "askPrice") or sell_stop >= self.require_price(
-                quote, "bidPrice"
-            ):
-                raise BackendError(
-                    422, "RISK_LIMIT_EXCEEDED", "Buy Stop 必须高于 Ask，Sell Stop 必须低于 Bid"
-                )
-            parent = order_payload(symbol, qty, "BUY", "STOP", stop=buy_stop)
-            parent["orderStrategyType"] = "TRIGGER"
-            parent["childOrderStrategies"] = [
-                order_payload(symbol, qty, "SELL", "STOP", "GOOD_TILL_CANCEL", sell_stop)
-            ]
-            return await self.submit(parent)
+            self.validate_breakout_quote(quote, buy_stop, sell_stop)
+            return await self.submit(breakout_payload(
+                order_payload(symbol, qty, "BUY", "STOP", stop=buy_stop),
+                order_payload(symbol, qty, "SELL", "STOP", "GOOD_TILL_CANCEL", sell_stop),
+            ))
 
     async def place_stop(self, symbol: str, qty: int, stop: Decimal, *,
                          duration: str = "GOOD_TILL_CANCEL", release_time: str | None = None) -> dict:
@@ -1091,64 +1206,22 @@ class TradingGateway:
                 payload["releaseTime"] = release_time
             return await self.submit(payload)
 
-    async def replace_stop(self, order_id: str | int, new_stop: Decimal, new_qty: int | None = None, *,
-                           duration: str | None = None, release_time: str | None = None) -> dict:
+    async def replace_equity_stop(self, order_id: str | int, new_stop: Decimal, new_qty: int | None = None, *,
+                                  duration: str | None = None, release_time: str | None = None,
+                                  released_child: bool = False, pending_order: dict | None = None) -> dict:
+        """Replace one Stop using the pending leg already read and validated by SchwabService, when supplied."""
         order_id = order_id_value(order_id)
         async with self.operation(("order", order_id)):
-            raw = await self.runtime.rest.order(order_id)
-            legs = raw.get("orderLegCollection", [])
-            if (
-                raw.get("orderType") != "STOP"
-                or raw.get("orderStrategyType") != "SINGLE"
-                or raw.get("session") != "NORMAL"
-                or (raw.get("editable") is not True and raw.get("status") not in {"PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"})
-                or raw.get("status")
-                not in {"WORKING", "AWAITING_STOP_CONDITION", "QUEUED", "ACCEPTED", "PENDING_ACTIVATION", "AWAITING_RELEASE_TIME"}
-                or raw.get("childOrderStrategies")
-                or len(legs) != 1
-                or legs[0].get("instruction") != "SELL"
-                or legs[0].get("instrument", {}).get("assetType") != "EQUITY"
-            ):
+            raw = pending_order if pending_order is not None else await self.runtime.rest.order(order_id)
+            strategy, status = raw.get("orderStrategyType"), raw.get("status")
+            pending_child = pending_order is not None and status == "AWAITING_PARENT_ORDER"
+            editable = released_child or raw.get("editable") is True or status in STOP_EDITABLE_EXCEPTIONS
+            if (strategy != "SINGLE" or raw.get("childOrderStrategies")
+                    or (not pending_child and (status not in STOP_REPLACE_STATUSES or not editable))):
                 raise conflict("只能修改受支持状态的普通股票 Sell Stop")
-            leg = legs[0]
-            quantity = positive(
-                leg.get("quantity") if leg.get("quantity") is not None else raw.get("quantity")
-            )
-            if (
-                quantity is None
-                or quantity != quantity.to_integral_value()
-                or leg.get("quantityType") not in (None, "", "SHARES")
-            ):
-                raise conflict("原订单数量必须是有限正整数股数，不能截断或推测改单数量")
-            if not raw.get("duration"):
-                raise conflict("原订单缺少有效期，无法保持原单设置")
-            if duration is None:
-                duration, release_time = raw["duration"], raw.get("releaseTime")
-            if (
-                raw.get("stopType") not in (None, "", "STANDARD")
-                or raw.get("stopPriceLinkBasis") not in (None, "", "MANUAL")
-                or raw.get("stopPriceLinkType") not in (None, "", "VALUE")
-                or any(
-                    decimal_value(raw[key]) != 0
-                    for key in ("stopPriceOffset", "activationPrice")
-                    if raw.get(key) not in (None, "")
-                )
-            ):
-                raise conflict("仅支持固定价格、标准触发的股票 Sell Stop，不能自动更改原触发设置")
-            payload = order_payload(
-                leg["instrument"]["symbol"],
-                int(quantity) if new_qty is None else new_qty,
-                "SELL",
-                "STOP",
-                duration=duration,
-                stop=new_stop,
-            )
-            if release_time is not None:
-                payload["releaseTime"] = release_time
-            # Preserve explicit tax/execution instructions, including FIFO, without GET metadata.
-            for key in ("taxLotMethod", "specialInstruction"):
-                if raw.get(key) not in (None, ""):
-                    payload[key] = raw[key]
+            if pending_order is not None and str(raw.get("orderId")) != order_id:
+                raise conflict("The protective child changed")
+            payload = stop_replacement_payload(raw, "SELL", new_stop, new_qty, duration=duration, release_time=release_time)
             response = await self.runtime.rest.request(
                 "PUT", self.runtime.rest.account_path(f"/orders/{order_id}"), payload=payload
             )
@@ -1156,12 +1229,7 @@ class TradingGateway:
                 raise unknown()
             new_id = location_order_id(response)
             self.runtime.refresh_requested.set()
-            return {
-                "result": "accepted",
-                "old_order_id": order_id,
-                "new_order_id": new_id,
-                "verified": False,
-            }
+            return {"result": "accepted", "old_order_id": order_id, "new_order_id": new_id, "verified": False}
 
     async def cancel_order(self, order_id: str | int) -> dict:
         order_id = order_id_value(order_id)
@@ -1373,7 +1441,7 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
 
     @app.put("/api/v1/orders/{order_id}/stop")
     async def replace_stop(order_id: str, request: ReplaceRequest):
-        return await runtime.trading.replace_stop(order_id, request.new_stop, request.qty)
+        return await runtime.trading.replace_equity_stop(order_id, request.new_stop, request.qty)
 
     @app.delete("/api/v1/orders/{order_id}", status_code=202)
     async def cancel_order(order_id: str):
@@ -1412,18 +1480,7 @@ async def authorize() -> None:
     callback = input("请粘贴完整 Callback URL: ")
     code = callback_code(callback, state)
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as http:
-        response = await http.post(
-            TOKEN_URL,
-            auth=(CLIENT_ID, secret),
-            data={
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": CALLBACK_URL,
-            },
-        )
-        if response.status_code != 200:
-            raise ValueError("授权失败，请重新运行 auth；不自动重用 Authorization Code")
-        await asyncio.to_thread(store.save, TokenManager.parse_tokens(response))
+        await asyncio.to_thread(store.save, await exchange_authorization_code(http, code, secret))
     print("授权已保存至 Keychain；运行中的 Backend 将自动恢复。")
 
 

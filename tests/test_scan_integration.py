@@ -13,7 +13,8 @@ from data_service.calendar import TradingCalendar
 from data_service.http_api import create_app
 from data_service.indicators import daily_summary
 from data_service.preferences import INITIAL_PREFERENCES, validate_preferences
-from data_service.scan import build_day, daily_chart, publish_day, read_snapshot, candidates
+from data_service.massive.history import read_daily_chart
+from data_service.scan import build_day, publish_day, read_snapshot, candidates
 from data_service.workbench import Workbench
 from data_service.market import MarketService
 from data_service.list_rules import apply_rules
@@ -45,7 +46,7 @@ def test_source_contract_date_cutoff_and_shared_metrics(app_data):
         db.execute("UPDATE bars SET close=close*2,high=high*2 WHERE ts=?", (cal.grid(date(2026,9,30),'1d')[0][0],))
     assert build_day(path, '2026-09-29', cal, now) == first
     row = next(row for row in first['rows'] if row['symbol'] == 'NVDA.US')
-    chart, summary = daily_chart(path, 'NVDA.US', '2026-09-29', cal)
+    chart, summary = read_daily_chart(path, 'NVDA.US', '2026-09-29', cal)
     assert chart['active'] is None
     assert row['adr20'] == pytest.approx(summary['adr20'])
     assert row['mdv20'] == pytest.approx(summary['mdv20'])
@@ -310,7 +311,7 @@ def test_scan_rejects_forming_day_and_keeps_range_anomalies(app_data):
     item = json.loads(log.read_text().splitlines()[-1])
     assert item['symbol'] == 'NVDA.US' and item['start'] == stamp
     assert tuple(item['ohlcv'].values()) == original
-    chart, _ = daily_chart(path, 'NVDA.US', '2026-09-30', cal)
+    chart, _ = read_daily_chart(path, 'NVDA.US', '2026-09-30', cal)
     assert chart['bars'][-1]['high'] == original[1]
 
 
@@ -348,7 +349,7 @@ class FakePipeline:
     def state(self):
         return self.value
 
-    async def run(self, force=False, on_publish=None):
+    async def run(self, force=False, on_publish=None, on_daily=None):
         self.calls.append(force)
         self.value['running'] = True
         self.value['features']['status'] = 'running'
@@ -375,7 +376,7 @@ def test_refresh_skips_completed_scan_and_opens_latest_date(app_data, monkeypatc
         pipeline = FakePipeline(app_data) if with_pipeline else None
         if pipeline:
             pipeline.value.update(target_date='2026-09-30', ready=True)
-            async def ready_run(force=False, on_publish=None):
+            async def ready_run(force=False, on_publish=None, on_daily=None):
                 pipeline.calls.append(force)
                 assert not force
                 return None

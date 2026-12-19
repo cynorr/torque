@@ -24,6 +24,10 @@ class RuntimePaths:
         return self.root / 'longbridge' / 'bars.sqlite3'
 
     @property
+    def review_db(self) -> Path:
+        return self.root / 'review' / 'review.sqlite3'
+
+    @property
     def longbridge_usage(self) -> Path:
         return self.root / 'longbridge' / 'usage.json'
 

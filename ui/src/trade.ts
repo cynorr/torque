@@ -1,6 +1,6 @@
 import type { Panel } from './chart.js';
 import { $, dayKey, type View } from './types.js';
-import { numeric, editableStop, activeOrders, flattenOrders, type SchwabState, type Order } from './schwab-data.js';
+import { numeric, editableStop, activeOrders, flattenOrders, pendingBreakout, type SchwabState, type Order } from './schwab-data.js';
 import { palette } from './palette.js';
 import { TradeLines, type TradeLine } from './trade-lines.js';
 import { warningCapsule } from './warnings.js';
@@ -36,22 +36,48 @@ export function quantityTicks({ maximum, lastSlot: count, quantityAt }: ReturnTy
     return Array.from({ length: count + 1 }, (_, index) => ({ quantity: quantityAt(index), position: index / count * 100,
         label: index === 0 || index === count || (index % stride === 0 && (count - index) / count * width >= spacing) }));
 }
+type Replacement = { old_order_id: string; new_order_id: string };
+type WriteResult = { new_order_id?: string; replacements?: Replacement[] };
+type Breakout = NonNullable<ReturnType<typeof pendingBreakout>>;
+type TradeLimits = SchwabState['limits'];
+
+function riskWarning(reason?: string, limits?: TradeLimits) {
+    const amount = (value?: string) => value == null ? 'the limit' : `${Number(value).toLocaleString('en-US')} USD`;
+    switch (reason) {
+        case '单笔买入金额超过限制': return `Buy amount exceeds ${amount(limits?.buy_amount)}`;
+        case '估算价差风险超过限制': return `Estimated risk exceeds ${amount(limits?.loss)}`;
+        case '止损比例超过限制': {
+            const ratio = numeric(limits?.stop_ratio);
+            const limit = ratio == null ? 'the limit' : ratio.toLocaleString('en-US', { style: 'percent', maximumFractionDigits: 2 });
+            return `Stop distance exceeds ${limit}`;
+        }
+        case '必须满足 0 < sell_stop < buy_stop': return 'Sell Stop must be below Buy Stop';
+        case 'Buy Stop 必须高于 Ask，Sell Stop 必须低于 Bid': return 'Buy Stop must be above Ask · Sell Stop must be below Bid';
+        case '卖出数量超过当前多头持仓':
+        case 'Sell quantity exceeds holding': return 'Sell quantity exceeds current holdings';
+        default: return reason || 'Trading limit exceeded';
+    }
+}
+
 export class TradeError extends Error {
     constructor(message: string, public unknown = false, readonly cancelRequested: string[] = []) { super(message); }
 }
-export async function tradeRequest<T>(path: string, method = 'GET', payload?: object): Promise<T> {
+export async function tradeRequest<T>(path: string, method = 'GET', payload?: object, limits?: TradeLimits): Promise<T> {
     const writing = method !== 'GET', controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 35_000);
     try {
         if (writing && window.navigator.onLine === false) throw new TradeError('Not sent · offline');
         const response = await fetch('/v1/trade/' + path, { method, signal: controller.signal,
+            ...(!writing ? { cache: 'no-store' } : {}),
             ...(payload ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {}) });
         const body = await response.json().catch(() => null);
         if (!response.ok) {
             const code = body?.error?.code;
-            const labels: Record<string, string> = { AUTH_REQUIRED: 'Schwab authorization required', SCHWAB_UNAVAILABLE: 'Schwab unavailable', ORDER_CONFLICT: 'Order conflict', RISK_LIMIT_EXCEEDED: 'Order exceeds risk or price limit', VALIDATION_FAILED: 'Invalid order parameters', SCHWAB_REJECTED: 'Schwab rejected the request', NOT_FOUND: 'Order not found' };
+            const labels: Record<string, string> = { AUTH_REQUIRED: 'Schwab authorization required', SCHWAB_UNAVAILABLE: 'Schwab unavailable', ORDER_CONFLICT: 'Order conflict', VALIDATION_FAILED: 'Invalid order parameters', SCHWAB_REJECTED: 'Schwab rejected the request', NOT_FOUND: 'Order not found' };
             const unknown = body?.result === 'unknown' || code === 'ORDER_RESULT_UNKNOWN' || (writing && !code && response.status >= 500);
-            throw new TradeError(unknown ? 'Order result unknown' : labels[code] ?? 'Request failed', unknown, body?.error?.details?.cancel_requested);
+            const details = body?.error?.details;
+            const message = code === 'RISK_LIMIT_EXCEEDED' ? riskWarning(body.error.message, limits) : labels[code] ?? 'Request failed';
+            throw new TradeError(unknown ? 'Order result unknown' : message, unknown, details?.cancel_requested);
         }
         if (!body || (writing && body.result !== 'accepted')) throw new TradeError(writing ? 'Order result unknown' : 'Invalid account response', writing);
         return body;
@@ -77,7 +103,7 @@ export class TradeController {
     private reference: View['trade_reference'];
     private ema: 10 | 20 = 10;
     private emaInitialized = false;
-    private selectedStop: string | null = null;
+    private selectedOrder: string | null = null;
     private quantityInitialized = false;
     private auto = true; private buy = ''; private stop = ''; private qty = '';
     private busy = false; private unknown = false; private message = ''; private sequence = 0;
@@ -93,10 +119,16 @@ export class TradeController {
     constructor(panels: Panel[], private appMode: () => string) {
         this.lines = panels.map(panel => new TradeLines(panel, (line, price) => {
             if (this.busy) return;
-            if (line.order) { this.selectStop(line.order); if (Number(price) !== Number(line.order.stop_price)) this.previews.set(line.order.order_id!, price); else this.previews.delete(line.order.order_id!); }
-            else { this.auto = false; if (line.key === 'buy') this.buy = price; else this.stop = price; }
+            if (line.order) {
+                this.selectOrder(line.order);
+                if (Number(price) !== Number(line.order.stop_price)) this.previews.set(line.key, price);
+                else this.previews.delete(line.key);
+            } else {
+                this.auto = false;
+                if (line.key === 'buy') this.buy = price; else this.stop = price;
+            }
             this.render();
-        }, line => { if (line.order && !this.busy) { this.selectStop(line.order); this.render(); } }));
+        }, line => { if (line.order && !this.busy) { this.selectOrder(line.order); this.render(); } }));
         const ruler = $('trade-ruler') as HTMLInputElement;
         new ResizeObserver(() => this.renderTicks()).observe(ruler);
         ruler.oninput = () => {
@@ -110,7 +142,7 @@ export class TradeController {
             button.onclick = () => {
                 const mode = button.dataset.tradeMode as OrderMode;
                 this.mode = this.mode === mode ? null : mode;
-                this.selectedStop = null;
+                this.selectedOrder = null;
                 if (mode === 'ema-stop') this.emaInitialized = false;
                 this.auto = true; this.buy = this.stop = this.qty = ''; this.quantityInitialized = false; this.previews.clear();
                 this.follow(); this.render();
@@ -125,9 +157,10 @@ export class TradeController {
         $('trade-submit').onclick = () => void this.submit();
         $('trade-checked').onclick = () => { this.unknown = false; this.message = ''; this.cancelRequested = []; this.render(); };
         $('trade-refresh').onclick = () => { void tradeRequest('orders').catch(error => { if (!this.unknown) this.message = (error as Error).message; this.render(); }); };
-        document.addEventListener('keydown', event => { if (event.key === 'Escape') { this.lines.forEach(layer => layer.cancelDrag()); this.previews.clear(); this.selectedStop = null; this.render(); } });
+        document.addEventListener('keydown', event => { if (event.key === 'Escape') { this.lines.forEach(layer => layer.cancelDrag()); this.previews.clear(); this.selectedOrder = null; this.render(); } });
     }
     private row() { return this.state?.rows.find(r => r.symbol === this.symbol); }
+    private orders() { const row = this.row(); return row ? activeOrders(row) : []; }
     private held() { return Math.floor(Number(this.row()?.position?.quantity ?? 0)); }
     private sellPresetQuantity(percent: number) {
         const held = this.held();
@@ -136,9 +169,11 @@ export class TradeController {
     private buyMaximum(reference: number) {
         return Math.floor(Number(this.state?.limits.buy_amount ?? 45000) / reference);
     }
-    private selectStop(order: Order) {
-        if (this.selectedStop === order.order_id) return;
-        this.mode = null; this.selectedStop = order.order_id; this.previews.clear();
+    private selectOrder(order: Order) {
+        const parent = this.orders().find(item => pendingBreakout(item)?.child.order_id === order.order_id);
+        const id = parent?.order_id ?? order.order_id;
+        if (!id || this.selectedOrder === id) return;
+        this.mode = null; this.selectedOrder = id; this.previews.clear();
         this.qty = order.quantity ?? ''; this.quantityInitialized = true;
     }
     setSymbol(symbol: string) {
@@ -146,30 +181,45 @@ export class TradeController {
         if (symbol === this.symbol && enabled === this.enabled) return;
         this.enabled = enabled;
         ++this.sequence; this.symbol = symbol; this.quote = { bid: null, ask: null }; this.quoteFailed = false; this.high = this.low = null;
-        this.mode = null; this.selectedStop = null; this.reference = undefined; this.quantityInitialized = false; this.auto = true; this.buy = this.stop = this.qty = ''; this.previews.clear(); this.render();
-        if (!symbol || !enabled) return;
+        this.mode = null; this.selectedOrder = null; this.reference = undefined; this.quantityInitialized = false; this.auto = true; this.buy = this.stop = this.qty = ''; this.previews.clear(); this.render();
+        void this.refreshQuote();
+    }
+    async refreshQuote(reset = false) {
+        if (!this.symbol || !this.enabled || this.appMode() !== 'monitor') return;
         const request = this.sequence;
-        void tradeRequest<{ bid: string | null; ask: string | null; updated_at: string }>('quote?symbol=' + encodeURIComponent(symbol)).then(quote => {
-            if (request !== this.sequence) return;
-            this.updateQuote(quote);
-        }).catch(() => { if (request === this.sequence && !this.quote.updated_at) { this.quoteFailed = true; this.render(); } });
+        const query = new URLSearchParams({ symbol: this.symbol });
+        if (reset) query.set('refresh', '1');
+        try {
+            const quote = await tradeRequest<typeof this.quote>('quote?' + query);
+            if (request === this.sequence && this.appMode() === 'monitor') this.updateQuote(quote);
+        } catch {
+            if (request === this.sequence && this.appMode() === 'monitor' && (reset || !this.quote.updated_at)) {
+                this.quoteFailed = true;
+                this.render();
+            }
+        }
     }
     update(state: SchwabState | null) {
         this.state = state;
-        if (state) {
+        if (state && this.replacements.size) {
             const orders = flattenOrders(state.orders);
             for (const [old, next] of this.replacements) {
                 const replacement = orders.find(order => order.order_id === next);
                 if (!replacement || ['PENDING_REPLACE', 'PENDING_ACKNOWLEDGEMENT'].includes(replacement.status ?? '')) continue;
-                this.previews.delete(old); this.replacements.delete(old);
-                if (this.selectedStop === old) this.selectedStop = null;
+                const wasPreview = this.previews.delete(old);
+                this.replacements.delete(old);
+                if (this.selectedOrder === old || wasPreview) {
+                    this.selectedOrder = null;
+                    this.previews.clear();
+                }
                 if (replacement.status === 'REJECTED' && !this.unknown) this.message = 'Replacement rejected by Schwab';
             }
         }
         this.follow(); this.render();
     }
     updateQuote(quote: { bid: string | null; ask: string | null; updated_at?: string | null }) {
-        if (quote.updated_at && (!this.quote.updated_at || Date.parse(quote.updated_at) >= Date.parse(this.quote.updated_at))) {
+        if (quote.updated_at && quote.updated_at !== this.quote.updated_at &&
+            (!this.quote.updated_at || Date.parse(quote.updated_at) >= Date.parse(this.quote.updated_at))) {
             this.quote = quote; this.quoteFailed = false;
         }
         this.follow(); this.render();
@@ -188,8 +238,8 @@ export class TradeController {
             this.ema = (this.reference.ema20 ?? -Infinity) > (this.reference.ema10 ?? -Infinity) ? 20 : 10;
             this.emaInitialized = true;
         }
-        if (this.auto) {
-            this.buy = suggestedBuy(this.high, numeric(this.quote.ask));
+        if (this.auto && this.mode !== 'market-buy' && this.mode !== 'market-sell') {
+            this.buy = this.mode === 'breakout-buy' ? suggestedBuy(this.high, numeric(this.quote.ask)) : '';
             const atr = this.reference?.atr20;
             const price = this.mode === 'atr-stop' ? this.high != null && atr != null ? this.high - 1.1 * atr : null :
                 this.mode === 'ema-stop' ? this.reference?.[this.ema === 10 ? 'ema10' : 'ema20'] : this.low;
@@ -217,7 +267,8 @@ export class TradeController {
         if (!this.unknown) { this.message = ''; this.cancelRequested = []; }
         this.render();
         try {
-            const result = await tradeRequest<{ new_order_id?: string }>(path, method, payload);
+            const result = await tradeRequest<WriteResult>(path, method, payload, this.state?.limits);
+            this.rememberReplacements(result.replacements ?? []);
             if (!this.unknown) {
                 this.message = 'Accepted';
                 this.acceptedTimer = window.setTimeout(() => {
@@ -235,13 +286,46 @@ export class TradeController {
             return null;
         } finally { this.busy = false; this.render(); }
     }
-    private pendingStop() { return this.row()?.orders.find(order => order.order_id === this.selectedStop); }
+    private rememberReplacements(changes: Replacement[]) {
+        if (!changes.length) return;
+        const orders = flattenOrders(this.state?.orders ?? []);
+        for (const change of changes) {
+            const status = orders.find(order => order.order_id === change.new_order_id)?.status;
+            if (!status || ['PENDING_REPLACE', 'PENDING_ACKNOWLEDGEMENT'].includes(status)) {
+                this.replacements.set(change.old_order_id, change.new_order_id);
+            }
+        }
+    }
+    private selected(orders = this.orders()) {
+        const order = this.selectedOrder ? orders.find(order => order.order_id === this.selectedOrder) : undefined;
+        return { entry: order ? pendingBreakout(order) : null, stop: order && this.canSendStop(order) ? order : undefined };
+    }
+    private canSendStop(order: Order) {
+        const protective = order.parent_order_id != null && order.session === 'NORMAL' && order.asset_type === 'EQUITY';
+        return editableStop(order, protective || order.editable);
+    }
+    private orderPrice(order: Order) { return this.previews.get(order.order_id ?? '') ?? order.stop_price ?? ''; }
+    private replacingEntry(entry: Breakout) {
+        return this.replacements.has(entry.parent.order_id!) || (entry.child.order_id != null && this.replacements.has(entry.child.order_id));
+    }
+    private breakoutChanges(entry: Breakout) {
+        const buy = this.orderPrice(entry.parent), sell = this.orderPrice(entry.child), ask = numeric(this.quote.ask);
+        const movedBuy = Number(buy) !== Number(entry.parent.stop_price);
+        const movedSell = entry.child.order_id != null && Number(sell) !== Number(entry.child.stop_price);
+        if (this.unknown || this.replacingEntry(entry) || (!movedBuy && !movedSell) ||
+            ask == null || Number(buy) <= ask || !this.stopValid(sell) || Number(sell) >= Number(buy)) return null;
+        return { ...(movedBuy ? { buy_stop: buy } : {}), ...(movedSell ? { sell_stop: sell, child_id: entry.child.order_id } : {}) };
+    }
     private quantityAvailable(order?: Order) {
         const qty = Number(this.qty);
         // An existing Stop can keep its original quantity when only the price is edited.
         return this.rulerScale.maximum > 0 || (qty > 0 && qty === Number(order?.quantity));
     }
     private stopChanged(order: Order) { return this.previews.has(order.order_id!) || Number(this.qty) !== Number(order.quantity); }
+    private stopChanges(order: Order) {
+        return this.stopChanged(order) && this.stopValid(this.orderPrice(order)) &&
+            !this.replacements.has(order.order_id!) && Number.isSafeInteger(Number(this.qty)) && Number(this.qty) > 0;
+    }
     private stopValid(price: string) { const bid = numeric(this.quote.bid), value = numeric(price); return value != null && value > 0 && bid != null && value < bid; }
     private fieldsValid() {
         if (!orderFieldsComplete(this.mode, this.qty, this.buy, this.stop)) return false;
@@ -252,8 +336,20 @@ export class TradeController {
         return true;
     }
     private async submit() {
-        const stop = this.pendingStop();
-        if (!this.ready() || !this.symbol || !this.quantityAvailable(stop)) return;
+        const { entry, stop } = this.selected();
+        if (!this.ready() || !this.symbol) return;
+        if (entry) {
+            const payload = this.breakoutChanges(entry);
+            if (!payload) return;
+            const result = await this.write('orders/' + encodeURIComponent(entry.parent.order_id!) + '/breakout', 'PUT', payload);
+            if (this.selectedOrder === entry.parent.order_id && (!result || !this.replacingEntry(entry))) {
+                this.selectedOrder = null;
+                this.previews.clear();
+                this.render();
+            }
+            return;
+        }
+        if (!this.quantityAvailable(stop)) return;
         if (stop) { await this.applyStop(stop); return; }
         if (!this.fieldsValid()) return;
         const selection = this.sequence;
@@ -266,9 +362,8 @@ export class TradeController {
     }
     async cancel(id: string) { await this.write('orders/' + encodeURIComponent(id), 'DELETE'); }
     private async applyStop(order: Order) {
-        const price = this.previews.get(order.order_id!) ?? order.stop_price ?? '';
-        if (!this.stopChanged(order) || !this.stopValid(price) || !editableStop(order) || this.replacements.has(order.order_id!) || !Number.isSafeInteger(Number(this.qty)) || Number(this.qty) <= 0) return;
-        const result = await this.write('orders/' + encodeURIComponent(order.order_id!) + '/stop', 'PUT', { new_stop: price, qty: Number(this.qty) });
+        if (!this.stopChanges(order)) return;
+        const result = await this.write('orders/' + encodeURIComponent(order.order_id!) + '/stop', 'PUT', { new_stop: this.orderPrice(order), qty: Number(this.qty) });
         if (result?.new_order_id) this.replacements.set(order.order_id!, result.new_order_id);
         this.render();
     }
@@ -286,13 +381,23 @@ export class TradeController {
     }
     render() {
         const snapshot = this.state;
-        const visible = this.appMode() === 'monitor' && snapshot !== null; $('trade-ticket').hidden = !visible;
-        if (!visible) { this.lines.forEach(layer => layer.update([])); return; }
-        const pending = this.pendingStop(), active = this.mode != null || !!pending, breakout = this.mode === 'breakout-buy';
+        const visible = this.appMode() === 'monitor' && snapshot !== null;
+        const ask = numeric(this.quote.ask), bid = numeric(this.quote.bid);
+        const showQuotes = visible && ask != null && ask > 0 && bid != null && bid > 0;
+        $('trade-quotes').hidden = !showQuotes;
+        $('intraday-last-price').hidden = showQuotes;
+        const size = $('trade-size');
+        $('trade-ticket').hidden = size.hidden = !visible;
+        if (!visible) { $('trade-feedback').hidden = true; this.lines.forEach(layer => layer.update([])); return; }
+        const orders = this.orders();
+        const { entry, stop: pending } = this.selected(orders);
+        const active = this.mode != null || !!pending || !!entry, breakout = this.mode === 'breakout-buy';
         const positionStop = this.mode === 'atr-stop' || this.mode === 'ema-stop';
+        const marketBuy = this.mode === 'market-buy', marketSell = this.mode === 'market-sell';
         const held = this.held();
-        for (const id of ['trade-size', 'trade-preview']) { $(id).classList.toggle('trade-inactive', !active); $(id).setAttribute('aria-hidden', String(!active)); }
-        $('trade-ticket').dataset.editing = pending ? 'stop' : this.mode ?? 'browse';
+        size.classList.toggle('trade-inactive', !active);
+        size.setAttribute('aria-hidden', String(!active));
+        $('trade-ticket').dataset.editing = pending ? 'stop' : entry ? 'breakout-buy' : this.mode ?? 'browse';
         $('trade-sell-presets').hidden = this.mode !== 'market-sell';
         $('trade-ema-periods').hidden = this.mode !== 'ema-stop';
         document.querySelectorAll<HTMLButtonElement>('[data-sell-percent]').forEach(button => { button.disabled = this.busy || held < 1; });
@@ -306,32 +411,38 @@ export class TradeController {
             button.disabled = this.busy || !this.symbol || (['market-sell', 'atr-stop', 'ema-stop'].includes(button.dataset.tradeMode!) && held < 1);
         });
         ($('trade-auto') as HTMLButtonElement).disabled = this.busy || !this.mode || this.auto;
-        const selling = pending || this.mode === 'market-sell' || positionStop;
-        const reference = pending ? numeric(this.previews.get(pending.order_id!) ?? pending.stop_price) : breakout ? numeric(this.buy) : numeric(selling ? this.quote.bid : this.quote.ask);
+        const selling = pending || marketSell || positionStop;
+        const reference = pending ? numeric(this.orderPrice(pending)) : entry ? numeric(this.orderPrice(entry.parent)) : breakout ? numeric(this.buy) : selling ? bid : ask;
         const ruler = $('trade-ruler') as HTMLInputElement;
         if (!ruler.matches(':active')) {
             const scalePrice = reference && reference > 0 ? reference : 100;
             this.rulerScale = selling ? quantityScale(held, 1) : quantityScale(this.buyMaximum(scalePrice), quantityStep(scalePrice));
             ruler.max = String(this.rulerScale.lastSlot);
         }
-        const quantityAvailable = this.quantityAvailable(pending);
+        const quantityAvailable = this.quantityAvailable(entry?.parent ?? pending);
         const qty = quantityAvailable ? numeric(this.qty) : null;
         ruler.value = String(this.rulerScale.slotFor(qty ?? 0));
-        ruler.disabled = this.busy || !active || !this.symbol || positionStop || !this.rulerScale.lastSlot;
+        ruler.disabled = this.busy || !active || !this.symbol || !!entry || positionStop || !this.rulerScale.lastSlot;
         this.renderTicks();
         ruler.setAttribute('aria-valuetext', qty == null ? 'No quantity selected' : qty === 1 ? '1 share' : `${qty} shares`);
         $('trade-qty').textContent = active && qty != null ? this.qty : '';
         $('trade-percent').textContent = active && qty != null && selling && held > 0 ? `${(qty / held * 100).toFixed(1).replace(/\.0$/, '')}%` : '';
-        const ask = numeric(this.quote.ask), bid = numeric(this.quote.bid), spread = ask != null && bid != null ? ask - bid : null;
+        const spread = ask != null && bid != null ? ask - bid : null;
         $('trade-ask').textContent = ask?.toFixed(2) ?? '—'; $('trade-bid').textContent = bid?.toFixed(2) ?? '—';
         const spreadPercent = spread != null && bid && bid > 0 ? spread / bid * 100 : null;
-        $('trade-spread-percent').textContent = spreadPercent != null ? spreadPercent.toFixed(2) + '%' : '';
+        const spreadLabel = $('trade-spread-percent'), spreadText = spreadPercent != null ? spreadPercent.toFixed(2) + '%' : '';
+        const wide = spreadPercent != null && spreadPercent > SPREAD_WARNING_PERCENT;
+        spreadLabel.textContent = spreadText;
+        spreadLabel.classList.toggle('spread-wide', wide);
+        spreadLabel.title = wide ? `Bid–ask spread ${spreadText} exceeds ${SPREAD_WARNING_PERCENT}%` : '';
+        spreadLabel.setAttribute('aria-label', spreadLabel.title || 'Bid ask spread');
         $('trade-spread-value').textContent = spread?.toFixed(2) ?? '';
-        $('trade-spread-percent').classList.toggle('spread-wide', spreadPercent != null && spreadPercent > SPREAD_WARNING_PERCENT);
-        const distance = (breakout || positionStop) && reference != null && reference > 0 && numeric(this.stop) != null ? reference - Number(this.stop) : null;
-        $('trade-estimate').textContent = active && reference != null && qty != null ? Math.round(reference * qty).toLocaleString('en-US') : '';
+        const stop = numeric(entry ? this.orderPrice(entry.child) : this.stop);
+        const distance = (breakout || entry || positionStop) && reference != null && reference > 0 && stop != null ? reference - stop : null;
+        const estimatePrice = reference ?? (breakout && ask != null && ask > 0 ? ask : null);
+        $('trade-estimate').textContent = active && estimatePrice != null && qty != null ? Math.round(estimatePrice * qty).toLocaleString('en-US') : '';
         $('trade-risk').textContent = active && distance != null && qty != null ? `Risk ${(distance / reference! * 100).toFixed(2)}% ｜ ${Math.round(distance * qty).toLocaleString('en-US')}` : '';
-        const invalidStop = positionStop && !this.stopValid(this.stop) || pending && !this.stopValid(this.previews.get(pending.order_id!) ?? pending.stop_price ?? '');
+        const invalidStop = positionStop && !this.stopValid(this.stop) || pending && !this.stopValid(this.orderPrice(pending));
         const health = snapshot.health;
         const accountWarning = health.auth_status === 'auth_required' || snapshot.account_refresh_failed;
         const restUnavailable = health.auth_status === 'valid' && health.account_initialized &&
@@ -341,25 +452,43 @@ export class TradeController {
             this.mode === 'ema-stop' && !this.fieldsValid() ? 'Today’s EMA order unavailable' : '';
         const duplicate = this.message === 'Schwab authorization required' && health.auth_status === 'auth_required';
         const message = (duplicate ? '' : this.message) || status;
-        warningCapsule($('trade-message'), message);
-        $('trade-message').classList.toggle('warning-critical', !!message && message !== 'Accepted');
-        warningCapsule($('trade-cancellations'), this.cancelRequested.length ? 'Stop cancellation requested: ' + this.cancelRequested.join(', ') : '');
+        const feedback = $('trade-message'), cancellations = $('trade-cancellations');
+        feedback.title = message;
+        warningCapsule(feedback, message);
+        feedback.classList.toggle('warning-critical', !!message && message !== 'Accepted');
+        cancellations.title = this.cancelRequested.length ? 'Cancellation requested: ' + this.cancelRequested.join(', ') : '';
+        warningCapsule(cancellations, cancellations.title);
         $('trade-feedback').hidden = !message && !this.cancelRequested.length && !this.unknown;
         $('trade-checked').hidden = !this.unknown;
         $('trade-refresh').hidden = !this.unknown;
         const submit = $('trade-submit') as HTMLButtonElement;
         submit.setAttribute('aria-busy', String(this.busy));
-        submit.disabled = !this.ready() || !this.symbol || !quantityAvailable || (pending ? !editableStop(pending) || this.replacements.has(pending.order_id!) || !this.stopChanged(pending) || !this.stopValid(this.previews.get(pending.order_id!) ?? pending.stop_price ?? '') || !Number.isSafeInteger(Number(this.qty)) || Number(this.qty) <= 0 : !this.fieldsValid());
-        submit.setAttribute('aria-label', pending ? 'Send stop change' : 'Send order');
+        submit.disabled = !this.ready() || !this.symbol || !quantityAvailable ||
+            (entry ? !this.breakoutChanges(entry) : pending ? !this.stopChanges(pending) : !this.fieldsValid());
+        submit.setAttribute('aria-label', pending ? 'Send stop change' : entry ? 'Send Buy Stop changes' : 'Send order');
         const values: TradeLine[] = [];
-        for (const order of this.row() ? activeOrders(this.row()!) : []) if (order.stop_price && numeric(order.stop_price)! > 0) {
-            const key = order.order_id ?? `${order.parent_order_id}-awaiting`;
-            values.push({ key, price: Number(this.previews.get(key) ?? order.stop_price), color: order.instruction === 'BUY' ? palette.blue : palette.red,
-                editable: editableStop(order) && !this.busy && !this.replacements.has(key), order });
+        const entryReplacing = entry ? this.replacingEntry(entry) : false;
+        const entryLines = new Set<string>();
+        for (const parent of orders) {
+            const pair = pendingBreakout(parent);
+            if (!pair || this.replacingEntry(pair)) continue;
+            entryLines.add(parent.order_id!);
+            if (pair.child.order_id) entryLines.add(pair.child.order_id);
         }
-        if (this.mode) {
-            if (!positionStop && numeric(this.buy)! > 0) values.push({ key: 'buy', price: Number(this.buy), color: palette.blue, editable: !this.busy });
-            if (numeric(this.stop)! > 0) values.push({ key: 'stop', price: Number(this.stop), color: palette.red, editable: !this.busy });
+        for (const order of orders) if (order.stop_price && numeric(order.stop_price)! > 0) {
+            const key = order.order_id ?? `${order.parent_order_id}-awaiting`;
+            const editing = entry ? order === entry.parent || order.order_id != null && order.order_id === entry.child.order_id : order === pending;
+            const price = Number(editing ? this.orderPrice(order) : order.stop_price);
+            const replacing = this.replacements.has(key);
+            values.push({ key, price, color: order.instruction === 'BUY' ? palette.blue : palette.red,
+                editable: (entryLines.has(key) || this.canSendStop(order)) && !this.busy && !replacing,
+                draft: price !== Number(order.stop_price) && !replacing && !(editing && entryReplacing), order });
+        }
+        if (marketBuy || marketSell) {
+            if (reference != null && reference > 0) values.push({ key: 'market', price: reference, color: marketBuy ? palette.blue : palette.red, editable: false, draft: true });
+        } else {
+            if (breakout && reference != null && reference > 0) values.push({ key: 'buy', price: reference, color: palette.blue, editable: !this.busy, draft: true });
+            if ((breakout || positionStop) && stop != null && stop > 0) values.push({ key: 'stop', price: stop, color: palette.red, editable: !this.busy, draft: true });
         }
         this.lines.forEach(layer => layer.update(values));
     }

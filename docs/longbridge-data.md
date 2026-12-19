@@ -15,7 +15,7 @@
 
 Longbridge 服务 Monitor 的 Daily / Intraday、名单、持仓行情、Alert 和 Intraday State，以及 Scan 的最新价格标记。完整行情范围为当前 Focus 及 Schwab 当前持仓、活动订单和 Sold Today 的并集，symbol 去重；只从当前账户/订单快照派生，不使用其他历史成交扩大范围。Schwab账户与订单范围见 [Schwab 账户与交易](schwab.md)。这些 symbol 请求 Quote、Trade 和官方 K 线，并进入既有 Alert 白名单。活动 Entry 已在此完整行情范围内，盘中监控角色见 [Intraday State](intraday-state.md#范围与原则)。
 
-正式服务在Scan与Monitor两种模式都订阅有效workspace完整Discover / Focus / Excluded（含Hidden）的Quote，不随模式、折叠、Filter或选中股票缩减。Focus / Holdings仍保留完整行情，其余成员仅Quote，不请求Trade/candle或历史、不写bars、不加入Alert。全部按symbol去重，名单变化按差集增删；切模式复用已有订阅和缓存。三名单通常少于200只，沿用官方批量订阅及快照，不新增分批上限。
+正式服务持续订阅当前 workspace 完整 Discover / Focus / Excluded（含 Hidden）的 Quote。折叠、Filter、选股及切模式都沿用同一范围。Review 名单独立于实时订阅。Focus / Holdings 保留完整行情，其余成员仅 Quote。按 symbol 去重，名单变化按差集增删，切模式复用订阅和缓存。三名单通常少于 200 只，沿用官方批量订阅及快照。价格线的触发资格见 [Alert](alert.md#创建与有效范围)。
 
 唯一 SDK 入口为 `data_service/longbridge/client.py`。主账号提供应用使用的报价；官方 K 线与 SDK candle 通过统一入口选择所属账号，各账号独立复用 `AsyncQuoteContext`。context 持有连接、订阅和 candle 内存，关闭网页不停止后台。账号生命周期与访问台账只维护在 [多账号文档](longbridge-accounts.md)。
 
@@ -23,7 +23,7 @@ Scan 日 K 与指标使用 Massive，Monitor 使用 Longbridge；两源分别存
 
 ### 最新报价与 Overnight
 
-SDK配置显式启用`enable_overnight=True`，Pre、Intraday（Regular）、Post和Overnight共用现有Quote订阅、快照和连接恢复；不为扩展时段创建独立连接或回补任务。三名单Quote在Regular及非Regular均常驻，切Scan/Monitor不退订；只有成员变化才按差集调整。
+SDK配置显式启用`enable_overnight=True`，Pre、Intraday（Regular）、Post和Overnight共用现有Quote订阅、快照和连接恢复；不为扩展时段创建独立连接或回补任务。三名单 Quote 在 Regular 及非 Regular 均常驻，成员变化时按差集调整。
 
 各时段在内存保留最后一份有效报价。`RealtimeFeed.output`统一以报价的`timestamp`选取最新值，通过`quote.latest`提供给显示层；无报价为null。不按当前时钟屏蔽旧时段，不按消息到达顺序或固定时段优先级选价；缺少新报价时继续显示最后值。来源直接保留官方`trade_session`，不推断新成交、不增加Last Post等提示。`quote.regular`和`quote.extended`保留原始分时段报价，供既有Regular指标与持仓等消费。
 
@@ -35,7 +35,7 @@ SDK配置显式启用`enable_overnight=True`，Pre、Intraday（Regular）、Pos
 
 | 接口 | 含义与本项目使用 |
 | --- | --- |
-| `ctx.subscribe(symbols, [Quote, Trade])` | 批量订阅完整范围的报价与逐笔成交；两种模式的其余名单成员只订阅Quote。单次最多500个symbol，没有20只分批限制。 |
+| `ctx.subscribe(symbols, [Quote, Trade])` | 批量订阅完整范围的报价与逐笔成交；其余实时名单成员只订阅 Quote。单次最多500个symbol，没有20只分批限制。 |
 | `ctx.set_on_quote(callback)` | 最新报价推送。主要字段为last_done、open/high/low、timestamp、日累计volume/turnover、trade_status、trade_session；用于最新价、ADR盘中状态、持仓估值与手动价格线。 |
 | `ctx.quote(symbols)` | 批量报价快照，含Regular、prev_close和可用pre_market_quote/post_market_quote/overnight_quote。初始化补齐当前状态，此后每30秒刷新；快照不冒充推送计数。 |
 | `ctx.subscribe_candlesticks(symbol, period, Intraday)` | 每次一个symbol/周期；首次返回最近最多1000根NoAdjust起点，并注册该周期持续计算。重复注册已存在的周期只返回SDK缓存。 |

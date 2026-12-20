@@ -48,33 +48,38 @@
         <div class="period-row"><div class="timeframes" role="group" aria-label="Intraday period"><button data-tf="5m" aria-pressed="false">5m</button><button data-tf="15m" aria-pressed="false">15m</button><button data-tf="30m" aria-pressed="false">30m</button><button data-tf="1h" class="active" aria-pressed="true">1h</button></div><span id="intraday-warning" class="warning-slot"></span></div>
         <div class="intraday-details"><span id="intraday-market-cap" hidden></span><span id="market-cap-warning" class="warning-slot"></span><div class="spread" hidden><span class="bid"></span><span class="ask"></span></div><span id="intraday-state" class="state" role="status"></span></div>
       </div>
-      <div id="trade-size" class="trade-size trade-inactive" aria-hidden="true" hidden>
-        <div class="trade-ruler-axis"><input id="trade-ruler" type="range" min="0" max="1000" step="1" value="0" aria-label="Order quantity"><div id="trade-ruler-ticks" aria-hidden="true"></div></div>
-        <div class="trade-parameters">
-          <div id="trade-sell-presets" hidden><button data-sell-percent="25" type="button">25%</button><button data-sell-percent="30" type="button">30%</button><button data-sell-percent="50" type="button">50%</button><button data-sell-percent="100" type="button">All</button></div>
-          <button id="trade-bracket" type="button" aria-label="Stop entry with protective Stop" hidden>Stop</button>
-          <div id="trade-levels" role="group" aria-label="Protective Stop price" hidden>
-            <button data-level="day" type="button">Day</button><button data-level="be" type="button">BE</button><button data-level="atr" type="button">ATR</button><button data-level="ema10" type="button">E10</button><button data-level="ema20" type="button">E20</button>
-          </div>
-          <div id="trade-timing" role="group" aria-label="Stop duration" hidden>
-            <button data-timing="gtc" type="button">GTC</button><button data-timing="close30" type="button">-30m</button>
-          </div>
-        </div>
-        <div class="trade-preview">
-          <div class="trade-quantity"><output id="trade-qty" for="trade-ruler"></output><span id="trade-percent"></span></div>
-          <span id="trade-risk"></span><span id="trade-estimate"></span>
-        </div>
-      </div>
       <button id="intraday-latest" class="latest icon-button" aria-label="Intraday: reset view and go to latest" title="Reset view &amp; go to latest">↦</button>
       <div class="header-bottom">
         <div id="intraday-legend" class="legend"><span class="ema10">EMA 10</span><span class="ema20">EMA 20</span><span class="sma65">SMA 65</span></div>
         <section id="trade-ticket" class="trade-ticket" aria-label="Trade ticket" hidden>
+          <div id="trade-size" class="trade-size trade-inactive" aria-hidden="true">
+            <div class="trade-preview">
+              <span id="trade-estimate"></span><span id="trade-risk"></span><span id="trade-exit"></span>
+            </div>
+            <input id="trade-ruler" type="range" min="0" max="0" step="1" value="0" aria-label="Order quantity">
+            <div class="trade-parameters">
+              <div class="trade-quantity">
+                <output id="trade-qty" for="trade-ruler"></output><span id="trade-percent"></span>
+                <svg class="trade-locked" width="12" height="12" viewBox="0 0 16 16" role="img" aria-label="Quantity locked" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V4a3 3 0 0 1 6 0v3"/></svg>
+              </div>
+              <div id="trade-sell-presets" hidden><button data-sell-percent="25" type="button">25%</button><button data-sell-percent="30" type="button">30%</button><button data-sell-percent="50" type="button">50%</button><button data-sell-percent="100" type="button">All</button></div>
+              <div id="trade-levels" role="group" aria-label="Protective Stop price" hidden>
+                <button data-level="day" type="button">Day</button><button data-level="be" type="button">BE</button><button data-level="atr" type="button">ATR</button><button data-level="ema10" type="button">E10</button><button data-level="ema20" type="button">E20</button>
+              </div>
+              <div id="trade-timing" role="group" aria-label="Stop duration" hidden>
+                <button data-timing="gtc" type="button">GTC</button><button data-timing="close30" type="button">-30m</button>
+              </div>
+              <button id="trade-bracket" type="button" role="switch" aria-checked="true" aria-label="Stop entry with protective Stop" title="Switch between Stop entry with protection and Market" hidden>
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><use href="icons/trade/shield.svg#shield"/></svg>
+              </button>
+            </div>
+          </div>
           <div class="trade-actions">
             <div class="trade-side" role="group" aria-label="Order type">
               <div role="group" aria-label="Entry"><button type="button" data-trade-mode="long">Long</button><button type="button" data-trade-mode="short">Short</button></div>
               <div id="trade-manage" role="group" aria-label="Position"><button type="button" data-trade-mode="reduce">Reduce</button><button type="button" data-trade-mode="stop">Stop</button></div>
             </div>
-            <div class="trade-commit-actions"><button id="trade-auto" class="icon-button" type="button" aria-label="Restore automatic prices" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg></button><div class="mode-switch trade-send-pill"><button id="trade-submit" class="active" type="button" disabled>Send</button></div></div>
+            <div class="trade-commit-actions"><button id="trade-auto" class="icon-button" type="button" aria-label="Restore automatic prices" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg></button><button id="trade-submit" type="button" disabled>Send</button></div>
           </div>
         </section>
       </div>

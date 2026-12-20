@@ -27,15 +27,6 @@ export function quantityScale(maximum: number, step: number) {
     };
 }
 
-export function quantityTicks({ maximum, lastSlot: count, quantityAt }: ReturnType<typeof quantityScale>, width: number) {
-    if (maximum < 1) return [];
-    if (!count) return [{ quantity: quantityAt(0), position: 0, label: true }];
-    const spacing = Math.max(28, String(maximum).length * 5 + 8), slots = Math.max(1, Math.floor(width / spacing));
-    const target = count / slots, magnitude = 10 ** Math.floor(Math.log10(target));
-    const stride = Math.max(1, [1, 2, 5, 10].find(n => n * magnitude >= target)! * magnitude);
-    return Array.from({ length: count + 1 }, (_, index) => ({ quantity: quantityAt(index), position: index / count * 100,
-        label: index === 0 || index === count || (index % stride === 0 && (count - index) / count * width >= spacing) }));
-}
 type Replacement = { old_order_id: string; new_order_id: string };
 type WriteResult = { protection_changed?: boolean; order_id?: string; new_order_id?: string; replacements?: Replacement[] };
 type Breakout = NonNullable<ReturnType<typeof pendingBreakout>>;
@@ -109,6 +100,7 @@ export class TradeController {
     private timing: Timing | null = null;
     private selectedOrder: string | null = null;
     private manualQuantity = false;
+    private reducePercent = 30;
     private manualTrigger = false;
     private manualStop = false;
     private trigger = ''; private stop = ''; private qty = '';
@@ -122,14 +114,15 @@ export class TradeController {
     private mode: OrderMode | null = null;
     private lines: TradeLines[];
     private rulerScale = quantityScale(0, 1);
-    private tickSignature = '';
     constructor(panels: Panel[], private appMode: () => string) {
         this.lines = panels.map(panel => new TradeLines(panel, (line, price) => {
             if (this.busy) return;
             if (line.order) {
                 this.selectOrder(line.order);
-                if (this.selected().entry?.parent.order_id !== line.order.order_id) this.manualStop = true;
-                if (Number(price) !== Number(line.order.stop_price)) this.previews.set(line.key, price);
+                const changed = Number(price) !== Number(line.order.stop_price);
+                if (this.selected().entry?.parent.order_id === line.order.order_id) this.manualTrigger = changed;
+                else this.manualStop = changed || this.level !== null;
+                if (changed) this.previews.set(line.key, price);
                 else this.previews.delete(line.key);
             } else {
                 if (line.key === 'entry') { this.manualTrigger = true; this.trigger = price; }
@@ -138,7 +131,6 @@ export class TradeController {
             this.render();
         }, line => { if (line.order && !this.busy) { this.selectOrder(line.order); this.render(); } }));
         const ruler = $('trade-ruler') as HTMLInputElement;
-        new ResizeObserver(() => this.renderTicks()).observe(ruler);
         ruler.oninput = () => {
             if (ruler.disabled) return;
             this.manualQuantity = true;
@@ -169,7 +161,12 @@ export class TradeController {
             this.follow(); this.render();
         };
         document.querySelectorAll<HTMLButtonElement>('[data-sell-percent]').forEach(button => {
-            button.onclick = () => { this.qty = this.sellPresetQuantity(Number(button.dataset.sellPercent)); this.render(); };
+            button.onclick = () => {
+                this.reducePercent = Number(button.dataset.sellPercent);
+                this.manualQuantity = false;
+                this.qty = this.sellPresetQuantity(this.reducePercent);
+                this.render();
+            };
         });
         document.querySelectorAll<HTMLButtonElement>('[data-level]').forEach(button => {
             button.onclick = () => {
@@ -201,15 +198,13 @@ export class TradeController {
         const held = this.held();
         return held > 0 ? String(Math.max(1, Math.floor(held * percent / 100))) : '';
     }
-    private buyMaximum(reference: number) {
-        return Math.floor(Number(this.state?.limits.buy_amount ?? 45000) / reference);
-    }
     private reset(mode: OrderMode | null = null) {
         this.mode = mode;
         this.selectedOrder = null;
         this.bracket = true;
         this.timing = null;
         this.level = this.entering() ? 'day' : null;
+        this.reducePercent = 30;
         this.manualQuantity = this.manualStop = this.manualTrigger = false;
         this.trigger = this.stop = this.qty = '';
         this.previews.clear();
@@ -312,18 +307,12 @@ export class TradeController {
                 else this.previews.delete(target.order_id);
             }
         }
-        if (this.entering()) {
+        if (this.entering() && !this.manualTrigger) {
             const quote = numeric(short ? this.quote.bid : this.quote.ask);
-            if (!this.manualTrigger) {
-                this.trigger = short ? (this.low != null && quote != null ? Math.min(this.low, quote - .01).toFixed(2) : '')
-                    : suggestedBuy(this.high, quote);
-            }
-            const price = this.bracket ? numeric(this.trigger) : quote;
-            if (!this.qty && price && price > 0 && this.buyMaximum(price) > 0) {
-                this.qty = String(Math.min(this.buyMaximum(price), Math.max(1, Math.floor(20_000 / price))));
-            }
+            this.trigger = short ? (this.low != null && quote != null ? Math.min(this.low, quote - .01).toFixed(2) : '')
+                : suggestedBuy(this.high, quote);
         } else if (!this.qty && this.held()) {
-            if (this.mode === 'reduce') this.qty = this.sellPresetQuantity(30);
+            if (this.mode === 'reduce') this.qty = this.sellPresetQuantity(this.reducePercent);
             if (this.mode === 'stop' && !this.positionStops().length) this.qty = String(this.held());
         }
     }
@@ -449,17 +438,6 @@ export class TradeController {
         this.render();
     }
     async cancel(id: string) { await this.write('orders/' + encodeURIComponent(id), 'DELETE'); }
-    private renderTicks() {
-        const ticks = quantityTicks(this.rulerScale, $('trade-ruler').clientWidth);
-        const signature = JSON.stringify(ticks);
-        if (signature === this.tickSignature) return;
-        this.tickSignature = signature;
-        const labeled = ticks.filter(tick => tick.label);
-        $('trade-ruler-ticks').replaceChildren(...labeled.map((tick, index) => {
-            const span = document.createElement('span'); span.className = 'trade-tick' + (index === 0 ? ' first' : index === labeled.length - 1 ? ' last' : '');
-            span.style.left = tick.position + '%'; span.textContent = String(tick.quantity); return span;
-        }));
-    }
     render() {
         const snapshot = this.state;
         const visible = this.appMode() === 'monitor' && snapshot !== null;
@@ -467,8 +445,8 @@ export class TradeController {
         const showQuotes = visible && ask != null && ask > 0 && bid != null && bid > 0;
         $('trade-quotes').hidden = !showQuotes;
         $('intraday-last-price').hidden = showQuotes;
-        const size = $('trade-size');
-        $('trade-ticket').hidden = size.hidden = !visible;
+        const ticket = $('trade-ticket');
+        ticket.hidden = !visible;
         if (!visible) { $('trade-feedback').hidden = true; this.lines.forEach(layer => layer.update([])); return; }
         const orders = this.orders();
         const { entry, stop: pending } = this.selected(orders);
@@ -477,20 +455,22 @@ export class TradeController {
         const position = this.position(), held = this.held(), managing = positionStop || reduce;
         const short = entry ? entry.parent.instruction === 'SELL_SHORT' : entering ? this.mode === 'short' : position < 0;
         const chooseStop = positionStop && !pending && this.positionStops().length > 0;
-        const ticket = $('trade-ticket');
-        size.classList.toggle('trade-inactive', !active);
-        size.setAttribute('aria-hidden', String(!active));
+        const size = $('trade-size');
+        size.classList.toggle('trade-inactive', !active || chooseStop);
+        size.setAttribute('aria-hidden', String(!active || chooseStop));
         ticket.dataset.editing = entry ? 'breakout' : this.mode ?? 'browse';
         $('trade-manage').classList.toggle('trade-inactive', !position);
         $('trade-manage').classList.toggle('cover', position < 0);
         $('trade-sell-presets').hidden = !reduce;
-        $('trade-levels').hidden = !(entering || positionStop || entry);
+        $('trade-levels').hidden = !(breakout || positionStop || entry);
         $('trade-timing').hidden = !positionStop;
         const bracket = $('trade-bracket') as HTMLButtonElement;
         bracket.hidden = !entering; bracket.disabled = this.busy;
-        highlight(bracket, this.bracket);
+        bracket.setAttribute('aria-checked', String(this.bracket));
         document.querySelectorAll<HTMLButtonElement>('[data-sell-percent]').forEach(button => {
             button.disabled = this.busy || held < 1;
+            const percent = Number(button.dataset.sellPercent);
+            highlight(button, reduce && (this.manualQuantity ? Number(this.qty) * 100 === held * percent : this.reducePercent === percent));
         });
         document.querySelectorAll<HTMLButtonElement>('[data-level]').forEach(button => {
             const level = button.dataset.level as Level;
@@ -510,24 +490,39 @@ export class TradeController {
             button.disabled = !this.ready() || !this.symbol ||
                 (mode === 'long' ? position < 0 : mode === 'short' ? position > 0 : !held);
         });
-        ($('trade-auto') as HTMLButtonElement).disabled = this.busy || !(this.manualTrigger || this.manualStop || this.previews.size);
+        const auto = $('trade-auto') as HTMLButtonElement;
+        auto.hidden = !(breakout || positionStop || entry) || !(this.manualTrigger || this.manualStop);
+        auto.disabled = this.busy || auto.hidden;
         const marketBuy = (reduce && short) || (entering && !this.bracket && !short);
         const marketSell = (reduce && !short) || (entering && !this.bracket && short);
         const reference = entry ? numeric(this.orderPrice(entry.parent)) : breakout ? numeric(this.trigger) :
             positionStop ? numeric(pending ? this.orderPrice(pending) : this.stop) : marketSell ? bid : ask;
+        // A quote can size a draft while the Stop trigger is unavailable, but cannot replace it in an order.
+        const estimatePrice = reference ?? (breakout ? (short ? bid : ask) : null);
         const ruler = $('trade-ruler') as HTMLInputElement;
         if (!ruler.matches(':active')) {
-            const scalePrice = reference && reference > 0 ? reference : 100;
-            this.rulerScale = !active ? quantityScale(0, 1) : managing ? quantityScale(held, 1) : quantityScale(this.buyMaximum(scalePrice), quantityStep(scalePrice));
+            if (entering && estimatePrice != null && estimatePrice > 0) {
+                const maximum = Math.floor(Number(snapshot.limits.buy_amount) / estimatePrice);
+                const step = quantityStep(estimatePrice);
+                this.rulerScale = quantityScale(maximum, step);
+                if (!this.qty && maximum > 0) {
+                    const initial = Math.floor(20_000 / estimatePrice / step) * step;
+                    this.qty = String(Math.min(maximum, Math.max(1, initial)));
+                }
+            } else {
+                this.rulerScale = quantityScale(managing ? held : 0, 1);
+            }
             ruler.max = String(this.rulerScale.lastSlot);
         }
         const quantityAvailable = !chooseStop && (this.rulerScale.maximum > 0 || !!entry);
         const qty = quantityAvailable ? numeric(this.qty) : null;
-        ruler.value = String(this.rulerScale.slotFor(qty ?? 0));
-        ruler.disabled = this.busy || !active || !this.symbol || !!entry || chooseStop || !this.rulerScale.lastSlot;
-        this.renderTicks();
+        const slot = this.rulerScale.slotFor(qty ?? 0);
+        ruler.value = String(slot);
+        ruler.hidden = !!entry || chooseStop || !this.rulerScale.lastSlot;
+        ruler.disabled = ruler.hidden || this.busy || !active || !this.symbol;
+        ruler.style.setProperty('--fraction', String(this.rulerScale.lastSlot ? slot / this.rulerScale.lastSlot : 0));
         ruler.setAttribute('aria-valuetext', qty == null ? 'No quantity selected' : qty === 1 ? '1 share' : `${qty} shares`);
-        $('trade-qty').textContent = active && qty != null ? this.qty : '';
+        $('trade-qty').textContent = active && qty != null ? String(qty) : '';
         $('trade-percent').textContent = active && qty != null && managing && held > 0 ? `${(qty / held * 100).toFixed(1).replace(/\.0$/, '')}%` : '';
         const spread = ask != null && bid != null ? ask - bid : null;
         $('trade-ask').textContent = ask?.toFixed(2) ?? '—'; $('trade-bid').textContent = bid?.toFixed(2) ?? '—';
@@ -541,9 +536,10 @@ export class TradeController {
         $('trade-spread-value').textContent = spread?.toFixed(2) ?? '';
         const stop = numeric(entry ? this.orderPrice(entry.child) : pending ? this.orderPrice(pending) : this.stop);
         const distance = (breakout || entry) && reference != null && reference > 0 && stop != null ? (reference - stop) * (short ? -1 : 1) : null;
-        const estimatePrice = reference ?? (breakout ? (short ? bid : ask) : null);
         $('trade-estimate').textContent = active && estimatePrice != null && qty != null ? Math.round(estimatePrice * qty).toLocaleString('en-US') : '';
-        $('trade-risk').textContent = active && distance != null && qty != null ? `Risk ${(distance / reference! * 100).toFixed(2)}% ｜ ${Math.round(distance * qty).toLocaleString('en-US')}` : '';
+        $('trade-risk').textContent = active && distance != null && qty != null ? `Risk ${(distance / reference! * 100).toFixed(2)}% · ${Math.round(distance * qty).toLocaleString('en-US')}` : '';
+        $('trade-exit').textContent = entering && !this.bracket ? 'Market' : managing && !chooseStop && reference != null
+            ? `${short ? 'Cover' : 'Sell'} · ${reduce ? 'Market' : reference.toFixed(2)}` : '';
         const invalidStop = (positionStop || breakout || entry) && !this.stopValid(String(stop ?? ''), short);
         const invalidTrigger = (breakout || entry) && !this.stopValid(String(reference ?? ''), !short);
         const health = snapshot.health;
@@ -566,6 +562,7 @@ export class TradeController {
         $('trade-checked').hidden = !this.unknown;
         $('trade-refresh').hidden = !this.unknown;
         const submit = $('trade-submit') as HTMLButtonElement;
+        submit.hidden = !active;
         submit.setAttribute('aria-busy', String(this.busy));
         submit.disabled = !this.request();
         submit.setAttribute('aria-label', pending ? 'Send stop change' : entry ? 'Send entry changes' :

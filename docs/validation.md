@@ -1,5 +1,16 @@
 # 验证记录
 
+## 2026-12-20 · Monitor 交易区布局、Stop 开关与整股档位
+
+- macOS，`short-mode`，使用本机 8888 正式 Monitor 和内置浏览器。选取一只无持仓标的及一只已有 Stop 的多头持仓，检查草稿后按 Esc 退出。未启动模拟服务，未向券商提交、修改或撤销订单。
+- 540px 面板，120px 表头。通过页面元素尺寸核对价差、Ask/Bid、周期和 Chart Reset 的位置。16px 半粗总额、滑轨、12px 常规股数左侧对齐，Long 和 Send 分别向外补偿 6px，开仓与持仓组间隔 20px，动作按钮与周期控件外高均为 23px。四个 SVG 均由正式服务返回并与本地文件逐字节一致。
+- 在 540px 面板上复核 Reduce 和持仓 Stop。金额、平仓说明与 Go to Latest 底边齐平，12px 股数和 10px 比例的垂直中心均为 y=71px。持仓 Stop 的预设和时效组保留 8px 间距。Long / Short 的盾牌与 Go to Latest 中心在同一竖线上。读取 SVG 实际边界和样式，确认开启分别为红、蓝实心，关闭为灰色空心，预设字号 10px。鼠标和空格键均可切换。
+- 真实双边报价下核对 Long / Short 切换 Market 后的 Ask / Bid 预估，确认 Market 隐藏保护价预设和 Risk。持仓场景核对反向开仓禁用、Reduce 比例与金额、已有 Stop 的 E10 和 -30m 联动，确认仅选预设时 Auto 隐藏。
+- 当日触发价缺失时，Ask 19.44 对应 Long 默认 1,020 股（19,829）、最右 2,314 股（44,984），Bid 18.85 对应 Short 默认 1,060 股（19,981）、最右 2,387 股（44,995）。两边均确认关闭 Stop 后保留手选股数，金额旁显示 Market。
+- `npm run build --prefix ui`、`git diff --check` 通过。`node --test ui/tests/trade.test.mjs` 全部 32 项通过，离线补充缺价、整股档位、Risk、手动拖价及恢复、空头回补、单股和多张 Stop、母子单锁量等分支。
+- 实测 Long / Short 的 Day、ATR、E10、E20 水平内边距各 3px，按钮间距 2px。12px 盾牌与四个预设的垂直中心均为 y=74px。选中 E20 后其右边界与开关点击区左边界相接且无重叠。切换 Market 后预设隐藏，盾牌位置不变。未做截图或目测验证。
+- 当前真实标的缺当日 Regular 极值，未现场核对母子单 Risk 数值。未验证真实空头持仓、券商写操作或 Safari。
+
 ## 2026-12-19 · Monitor 多空交易
 
 - 主仓库 `short-mode`。Python 3.13.18，Node 24.24.0，仓库 TypeScript 编译器。离线使用本机回环 HTTP、测试凭证和 MockTransport。没有启动正式服务，也没有连接真实账户或提交、修改、撤销真实订单。

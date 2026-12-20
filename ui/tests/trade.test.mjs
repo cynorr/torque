@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quantityScale, quantityStep, quantityTicks, suggestedBuy, tradeRequest, TradeError, TradeController } from '../public/trade.js';
+import { quantityScale, quantityStep, suggestedBuy, tradeRequest, TradeError, TradeController } from '../public/trade.js';
 import { horizontalLines } from '../public/price-lines.js';
 import { orderedAccountRows } from '../public/schwab-holdings.js';
 import { openPercent, editableStop } from '../public/schwab-data.js';
@@ -19,19 +19,16 @@ test('native P/L percentage does not use the chart price; sold rows stay at the 
     assert.equal(editableStop({order_id:'1',editable:true,instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',child_orders:[],status:'AWAITING_PARENT_ORDER'}), false);
     for (const editable of [true,false]) assert.equal(editableStop({order_id:'1',editable,instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',child_orders:[],status:'PENDING_ACTIVATION'}),true);
 });
-test('quantity ticks space slots evenly and label one share and the exact maximum', () => {
-    const ticks = (maximum, step, width = 270) => quantityTicks(quantityScale(maximum, step), width);
-    assert.deepEqual(ticks(30, 10).map(tick => [tick.quantity, Math.round(tick.position)]), [[1, 0], [10, 33], [20, 67], [30, 100]]);
-    assert.deepEqual(ticks(23, 5).map(tick => tick.quantity), [1, 5, 10, 15, 20, 23]);
-    assert.deepEqual(ticks(3, 1).map(tick => [tick.quantity, tick.position]), [[1, 0], [2, 50], [3, 100]]);
-    assert.deepEqual(ticks(1, 5), [{quantity: 1, position: 0, label: true}]);
-    assert.deepEqual(ticks(0, 5), []);
-    for (const [maximum, step, width] of [[4500,50,270], [450,5,306], [45,1,270]]) {
-        const labels = ticks(maximum,step,width).filter(tick=>tick.label);
-        assert.equal(labels[0].quantity,1); assert.equal(labels.at(-1).quantity,maximum);
-        assert.equal(labels.at(-1).position,100);
-        for (let i=1;i<labels.length;i++) assert.ok((labels[i].position-labels[i-1].position)/100*width >= 28);
+test('quantity slots start at one and end at the exact maximum', () => {
+    for (const [max,step,expected] of [[30,10,[1,10,20,30]], [23,5,[1,5,10,15,20,23]], [3,1,[1,2,3]], [1,5,[1]]]) {
+        const scale = quantityScale(max,step);
+        assert.equal(scale.lastSlot,expected.length-1);
+        expected.forEach((qty,slot)=>{
+            assert.equal(scale.quantityAt(slot),qty);
+            assert.equal(scale.slotFor(qty),slot);
+        });
     }
+    assert.equal(quantityScale(0,5).lastSlot,0);
 });
 test('a disconnected write is unknown and is never automatically resent', async () => {
     globalThis.window = globalThis;
@@ -69,10 +66,9 @@ async function ticket() {
     const nodes = new Map(), modes = ['long', 'short', 'reduce', 'stop'];
     const node = id => {
         if (!nodes.has(id)) { const classes = new Set(); nodes.set(id, {
-            value: '', textContent: '', hidden: false, disabled: false, clientWidth: 270, active: false, style: {}, dataset: {}, attributes: {}, listeners: {},
+            value: '', textContent: '', hidden: false, disabled: false, active: false, style: { setProperty(key,value) { this[key]=value; } }, dataset: {}, attributes: {}, listeners: {},
             classList: { toggle(name,on) { on ? classes.add(name) : classes.delete(name); }, contains:name=>classes.has(name) }, closest: () => null,
             setAttribute(key, value) { this.attributes[key] = value; },
-            replaceChildren(...children) { this.children=children; },
             addEventListener(key, handler) { (this.listeners[key] ??= []).push(handler); },
             matches(selector) { return selector === ':active' && this.active; },
             setPointerCapture() {}, releasePointerCapture() {},
@@ -86,8 +82,7 @@ async function ticket() {
         '[data-level]': ['day','be','atr','ema10','ema20'].map(level=>Object.assign(node(level),{dataset:{level}})),
         '[data-timing]': ['gtc','close30'].map(timing=>Object.assign(node(timing),{dataset:{timing}})),
     };
-    globalThis.document = { getElementById: node, createElement:()=>node(Symbol()), querySelectorAll: selector => selectors[selector], addEventListener() {} };
-    globalThis.ResizeObserver = class { observe() {} };
+    globalThis.document = { getElementById: node, querySelectorAll: selector => selectors[selector], addEventListener() {} };
     globalThis.window = globalThis;
     const writes = [];
     globalThis.fetch = async (path, options) => {
@@ -137,16 +132,19 @@ test('browse is draft-free; both charts edit the same prices and either drag unl
     const remainder={...state.orders[0],status:'PARTIALLY_FILLED'};
     controller.update({...state,orders:[remainder],rows:[{...state.rows[0],orders:[remainder]}]});
     assert.equal(node('trade-size').attributes['aria-hidden'],'true');
+    assert.equal(node('trade-submit').hidden,true);
     for (const panel of panels) {
         assert.deepEqual(panel.tradePrices,[80]);
         assert.deepEqual(tradeDashes(panel),[[]]);
     }
     node('long').onclick();
     assert.equal(node('trade-size').attributes['aria-hidden'],'false');
-    assert.equal(node('trade-auto').disabled,true);
+    assert.equal(node('trade-auto').hidden,true);
+    assert.equal(node('trade-submit').hidden,false);
     for (const panel of panels) assert.deepEqual(tradeDashes(panel),[[],[24,12],[24,12]]);
     drag(panels[0],102,-8);
     for (const panel of panels) assert.deepEqual(panel.tradePrices,[80,106,95]);
+    assert.equal(node('trade-auto').hidden,false);
     assert.equal(node('trade-auto').disabled,false);
     node('trade-auto').onclick();
     drag(panels[1],95,6);
@@ -169,9 +167,15 @@ test('market references never become order prices; the Sell ruler can select all
     assert.deepEqual(panels[0].tradePrices,[80,99]);
     assert.equal(node('trade-qty').textContent,'6');
     assert.equal(node('trade-percent').textContent,'26.1%');
+    assert.equal(node('trade-exit').textContent,'Sell · Market');
+    assert.equal(node('percent-30').attributes['aria-pressed'],'true');
     node('percent-50').onclick();
     assert.equal(node('trade-qty').textContent,'11');
+    assert.equal(node('percent-50').attributes['aria-pressed'],'true');
     node('trade-ruler').value=node('trade-ruler').max; node('trade-ruler').oninput();
+    assert.equal(node('trade-ruler').style['--fraction'],'1');
+    assert.equal(node('percent-100').attributes['aria-pressed'],'true');
+    assert.equal(node('percent-50').attributes['aria-pressed'],'false');
     assert.equal(node('trade-qty').textContent,'23');
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes[1],{path:'/v1/trade/orders/reduce',method:'POST',body:{symbol:'XYZ',position:23,qty:23}});
@@ -187,7 +191,7 @@ test('buy and sell left endpoints preview and submit the same single share', asy
         node(mode === 'reduce' ? 'reduce' : 'long').onclick();
         if (mode === 'market-buy') node('trade-bracket').onclick();
         const ruler = node('trade-ruler');
-        assert.equal(node('trade-ruler-ticks').children[0].textContent, '1');
+        assert.equal(ruler.hidden,false);
         ruler.value = '0'; ruler.oninput();
         assert.equal(node('trade-qty').textContent, '1');
         assert.equal(node('trade-estimate').textContent, estimate);
@@ -205,7 +209,7 @@ test('single-share positions keep every sell preset at one and no position disab
     assert.equal(node('trade-qty').textContent, '1');
     assert.equal(node('trade-percent').textContent, '100%');
     assert.equal(node('trade-ruler').disabled, true);
-    assert.deepEqual(node('trade-ruler-ticks').children.map(tick => tick.textContent), ['1']);
+    assert.equal(node('trade-ruler').hidden, true);
     assert.equal(node('trade-submit').disabled, false);
     for (const percent of [25,30,50,100]) {
         node('percent-'+percent).onclick();
@@ -214,11 +218,39 @@ test('single-share positions keep every sell preset at one and no position disab
     }
     controller.update(account('0'));
     assert.equal(node('trade-qty').textContent, '');
-    assert.deepEqual(node('trade-ruler-ticks').children, []);
+    assert.equal(node('trade-ruler').hidden, true);
     assert.equal(node('trade-submit').disabled, true);
     assert.equal(node('percent-25').disabled, true);
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes, []);
+});
+
+test('without a trigger, the quote sizes the draft and its last slot without enabling a Stop order', async () => {
+    const {node,controller,state,panels,writes} = await ticket();
+    controller.update({...state,rows:[],orders:[]});
+    controller.view({symbol:'XYZ.US',server_time:Date.parse('2026-10-28T22:00:00Z')/1000,quote:{regular:null}});
+    controller.updateQuote({ask:'19.44',bid:'19.40',updated_at:'2026-10-28T22:00:00Z'});
+    const ruler = node('trade-ruler');
+    node('long').onclick();
+    assert.equal(node('trade-qty').textContent,'1020');
+    assert.equal(node('trade-estimate').textContent,'19,829');
+    assert.equal(ruler.value,'51');
+    assert.equal(node('trade-submit').disabled,true);
+    assert.deepEqual(panels[0].tradePrices,[]);
+    ruler.value=ruler.max; ruler.oninput();
+    assert.equal(node('trade-qty').textContent,'2314');
+    assert.equal(node('trade-estimate').textContent,'44,984');
+    node('trade-bracket').onclick();
+    assert.equal(node('trade-qty').textContent,'2314');
+    assert.equal(node('trade-submit').disabled,false);
+    node('short').onclick();
+    assert.equal(node('trade-estimate').textContent,'19,788');
+    assert.equal(node('trade-submit').disabled,true);
+    controller.updateQuote({ask:null,bid:null,updated_at:'2026-10-28T22:00:01Z'});
+    assert.equal(ruler.hidden,true);
+    assert.equal(node('trade-estimate').textContent,'');
+    assert.equal(node('trade-qty').textContent,'');
+    assert.deepEqual(writes,[]);
 });
 
 test('the buy amount cap can leave one selectable share or no valid quantity', async () => {
@@ -227,7 +259,7 @@ test('the buy amount cap can leave one selectable share or no valid quantity', a
     controller.update(withLimit('100'));
     node('long').onclick(); node('trade-bracket').onclick();
     assert.equal(node('trade-qty').textContent, '1');
-    assert.deepEqual(node('trade-ruler-ticks').children.map(tick => tick.textContent), ['1']);
+    assert.equal(node('trade-ruler').hidden, true);
     assert.equal(node('trade-ruler').disabled, true);
     assert.equal(node('trade-submit').disabled, false);
     controller.update(withLimit('99'));
@@ -239,7 +271,7 @@ test('the buy amount cap can leave one selectable share or no valid quantity', a
 });
 
 test('a single existing Stop takes EMA presets with independent timing and no writes until Send', async () => {
-    const {node,controller,writes,panels}=await ticket();
+    const {node,controller,writes,panels,drag}=await ticket();
     const timestamp=Date.parse('2026-10-27T14:00:00Z')/1000;
     node('stop').onclick();
     controller.view({symbol:'XYZ.US',server_time:timestamp,quote:{regular:{timestamp,high:102,low:95}},
@@ -251,6 +283,13 @@ test('a single existing Stop takes EMA presets with independent timing and no wr
     assert.deepEqual(panels[0].tradePrices,[94]);
     node('ema10').onclick(); node('gtc').onclick();
     assert.deepEqual(panels[1].tradePrices,[91]);
+    assert.equal(node('trade-auto').hidden,true);
+    drag(panels[0],91,6);
+    assert.equal(node('trade-auto').hidden,false);
+    node('trade-auto').onclick();
+    assert.equal(node('trade-auto').hidden,true);
+    assert.deepEqual(panels[1].tradePrices,[91]);
+    assert.equal(node('gtc').attributes['aria-pressed'],'true');
     assert.deepEqual(writes,[]);
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes,[{path:'/v1/trade/orders/stop-1/stop',method:'PUT',body:{new_stop:'91.00',qty:23,timing:'gtc'}}]);
@@ -311,11 +350,13 @@ test('either line of a pending Buy Stop can be edited and Send keeps only the ch
     drag(panels[1],90,-8);
     assert.equal(node('trade-qty').textContent,'23');
     assert.equal(node('trade-ruler').disabled,true);
+    assert.equal(node('trade-ruler').hidden,true);
     assert.equal(node('trade-submit').disabled,false);
     for (const panel of panels) assert.deepEqual(tradeDashes(panel),[[],[24,12]]);
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes[0],{path:'/v1/trade/orders/parent/breakout',method:'PUT',body:{sell_stop:'94.00',child_id:'child'}});
     drag(panels[0],106,-8);
+    assert.equal(node('trade-auto').hidden,false);
     drag(panels[1],90,-8);
     for (const panel of panels) assert.deepEqual(panel.tradePrices,[110,94]);
     const fetchOrder = globalThis.fetch;
@@ -407,7 +448,7 @@ test('risk amount is an integer while its percentage retains precision', async (
     const {node}=await ticket();
     node('long').onclick();
     node('trade-ruler').value='1'; node('trade-ruler').oninput();
-    assert.equal(node('trade-risk').textContent,'Risk 6.86% ｜ 35');
+    assert.equal(node('trade-risk').textContent,'Risk 6.86% · 35');
 });
 test('trade ticket shows the rejection reason and current limit', async () => {
     const {node, controller, state} = await ticket();
@@ -484,10 +525,16 @@ test('flat Short defaults to paired stops, re-entry resets the toggle, Send mirr
     node('short').onclick();
     assert.deepEqual(panels[0].tradePrices,[95,102]);
     node('trade-bracket').onclick();
+    assert.equal(node('trade-bracket').attributes['aria-checked'],'false');
+    assert.equal(node('trade-exit').textContent,'Market');
+    assert.equal(node('trade-levels').hidden,true);
     assert.equal(node('day').disabled,true);
+    assert.equal(node('trade-risk').textContent,'');
     assert.deepEqual(panels[0].tradePrices,[99]);
     node('short').onclick(); node('short').onclick();
-    assert.equal(node('trade-bracket').attributes['aria-pressed'],'true');
+    assert.equal(node('trade-exit').textContent,'');
+    assert.equal(node('trade-levels').hidden,false);
+    assert.equal(node('trade-bracket').attributes['aria-checked'],'true');
     assert.deepEqual(writes,[]);
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes[0],{path:'/v1/trade/orders/breakout-short',method:'POST',
@@ -507,6 +554,7 @@ test('short BE, ATR, EMA and cover use signed positions and independent Stop tim
     assert.equal(node('trade-manage').classList.contains('cover'),true);
     node('stop').onclick();
     assert.deepEqual(panels[0].tradePrices,[101.6]);
+    assert.equal(node('trade-exit').textContent,'Cover · 101.60');
     node('ema20').onclick();
     assert.equal(node('close30').attributes['aria-pressed'],'true');
     node('be').onclick();
@@ -541,7 +589,7 @@ test('switching symbols, stale positions and unknown writes cannot replay market
     controller.setSymbol('ABC.US'); await settle();
     assert.equal(node('trade-submit').disabled,true);
     node('short').onclick();
-    assert.equal(node('trade-bracket').attributes['aria-pressed'],'true');
+    assert.equal(node('trade-bracket').attributes['aria-checked'],'true');
     controller.setSymbol('XYZ.US'); await settle();
     node('reduce').onclick();
     controller.update({...state,rows:[]});

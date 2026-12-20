@@ -124,14 +124,19 @@ Tag 使用自定义纯线条轮廓，不含字母，不使用具象插画或外�
 | Holdings 列排序 | 列名下的小三角 | 当前降序列，排序只改变显示 |
 | Schwab 展开明细 | 灰色空心圆 / 实心圆 | 空心表示买入侧 Buy / Entry，实心表示卖出侧 Sold / Stop |
 | Schwab 活动订单 | 红底圆形按钮内白色 `×` | 取消指定订单；Entry/Stop 的目标规则见 Schwab 账户与交易 |
-| Trade Auto | 浅灰圆形按钮内线性 `↺` | 恢复两条参考线的自动标价；自动时灰色禁用，手动拖价后蓝色可点，无悬停说明 |
+| Trade Long / Short | 牛头 / 熊掌实心剪影 | 开多或加多 / 开空或加空 |
+| Trade Reduce / Stop | Stack Push / Shield 线性轮廓 | 减仓或回补 / 保护已有仓位 |
+| Trade 入场类型 | 无外框盾牌，实心开启、空心关闭 | 开启使用触发母单与保护子单，关闭使用 Market |
+| Trade 数量锁定 | 股数旁的小锁 | 未成交母子单的股数只读 |
+| Trade Auto | 浅灰圆形按钮内蓝色线性 `↺` | 恢复自动价或原单价 |
 | Daily / Intraday | `↦` | Reset view & go to latest，重置本图；R 重置全部可见图，见 [Chart 交互](chart-ui.md#mouse-zoom-and-periods) |
 | 局部 Warning | 轮廓圆圈内的 `!`，暖黄色 | 就地查看原因，交互见 [Warning](#warning) |
 
 - 垃圾桶保持简单线性轮廓；当前 Web 行按钮为 **24×24px**，图形 **16×16px**，默认灰色，hover 时使用浅红背景与红色线条。键盘 focus 也可显示行操作。原生端需单独适配触摸操作区域与可见性。
 - Schwab 展开明细圆点为 5px，使用 Muted 灰色。空心圆为 1px 轮廓和白色中心，实心圆使用 Muted 填充。圆点从可访问树隐藏。树线与缩进只维护在Schwab 账户与交易，不加入图标库或节点坐标计算。
 - Schwab 订单取消复用 icon-button 圆形按钮，Red 背景、White 符号，hover 加深为 Red Strong；Web 圆底14px，内部为14px SVG中的对称交叉线，使用3px SVG描边，两条对角线的中心与圆心重合；使用flex居中和单元格垂直居中，不依赖文字字形基线。不增加文字按钮或图标库。
-- Trade Auto 复用 26px icon-button 圆形按钮，16px 线性回转箭头 SVG，不引入图标库；容器保持水平/垂直居中，箭头本身向右0.5px、向上0.5px补偿原路径偏左下的视觉重心。保留英文可访问名称，不设置 title。
+- Trade 四个主动作在文字左侧使用 13px 本地 SVG 遮罩，随文字着色。资源统一放在 [icons/trade](../ui/public/icons/trade/)，对应 `bull.svg`、`paw.svg`、[Tabler Stack Push](https://tabler.io/icons/icon/stack-push) 和 [Lucide Shield](https://lucide.dev/icons/shield)。Stack Push 轮廓放大至 1.25 倍抵消图形留白。数量锁定用 12px 线性小锁。
+- Trade Auto 使用与动作等高的圆形 icon-button，16px 线性回转箭头 SVG 向右、向上各补偿 0.5px。保留英文可访问名称，不设置 title。
 - Warning 感叹号复用同一极简轮廓：Web 图形 16×16px、1px 边框，边框 #b58722、文字 #a47614，圆角 50%。
 - 置顶箭头位于原有行操作左侧，按钮之间留 **10px** 空隙；Web 置顶/垃圾桶按钮为 **24×24px**，图形 **16×16px**。未置顶时 hover/键盘 focus 可见，置顶后持续显示蓝色，并提供 Unpin 名称和 pressed 状态。
 - 操作使用完整的英文说明和可访问名称，不能仅靠垃圾桶或 `+` 猜测结果。Tag 定义的 Delete 当前是文字按钮，与名单行的垃圾桶操作不同。
@@ -268,4 +273,6 @@ Monitor 整合 Longbridge 双图与 Schwab 持仓、提醒和交易。Holdings �
 
 BUY、BUY_TO_COVER 使用 Blue，SELL_SHORT、SELL 使用 Red。保护线按实际平仓方向着色。已确认的活动挂单使用实线。待提交的新单草稿和拖动后尚未确认的改价使用长虚线，线段 12 CSS px，间隔 6 CSS px。改回挂单原价或退出改单时恢复实线。Send 成功的挂单以确认价显示为实线，线型取决于编辑确认状态。Buy Market 和 Sell Market 各自预览只读的蓝色 Ask 或红色 Bid，报价缺失时对应参考线留空。Daily 和 Intraday 在 K 线及指标下方用公开 primitive 的 bottom 层绘制，线宽为一个物理像素，右轴原生标签只显示价格。命中可编辑线后可上下拖动，重合的可编辑线可点击轮换。Alert 与 Trade 共用坐标、命中范围和横线 renderer，各自处理编辑与提交。报价来源见 [Schwab 交易区](schwab.md#交易区与图上操作)。
 
-交易区报价突出价差百分比，右侧同列蓝色 Ask / 红色 Bid，绝对差灰色；百分比宽价差时主红粗体。Long 蓝色，Short 红色。Reduce 和 Stop 未选时为中性，选中时平多为红、平空为蓝。空仓时为第二组保留原位。预设行的 Stop 开关只控制入场类型，关闭时灰化保护价标尺。Auto 沿用圆形回转箭头，Send 沿用现有实心模式胶囊，字体与策略按钮共用同一样式并与策略组拉开距离，共用 Send 提交新单及活动订单修改。Schwab 增加 Days/Sold 主列，Sold百分比在Symbol与Net Liq之间使用小号灰字、不显示列名；逐笔明细使用平级树线，树干对齐symbol首字母中心，数量与Sold百分比对齐，灰色日期与P/L Day列右对齐，沿用 Holdings 单行行高和财务列对齐；NEW取当天实际买入，Entry/NEW 使用小号 symbol-flag；取消按钮沿用红底白色 ×。具体几何只在 [Chart UI](chart-ui.md#trade-ticket) 维护，策略、字段和 Send 语义只在 [Schwab 账户与交易](schwab.md) 维护。
+交易区报价突出价差百分比，右侧同列蓝色 Ask / 红色 Bid，绝对差灰色；百分比宽价差时主红粗体。Long 使用蓝色，Short 使用红色。Reduce 和持仓 Stop 未选时为中性，选中时平多为红、平空为蓝。四个独立胶囊常态浅灰，选中时用方向色浅底和细轮廓。预设采用中性选中底色。入场 Stop 开关复用持仓 Stop 的盾牌路径。开启时以 60% 保护单方向色混合 40% Muted 灰，描边和填充同色且不透明。Long 卖出保护用红色，Short 回补保护用蓝色。关闭时只留灰色描边。下方持仓 Stop 保留图标和文字。可用的 Send 采用周期选中项的深石墨色底和白字。控件位置见 [Trade ticket](chart-ui.md#trade-ticket)。
+
+Schwab 增加 Days/Sold 主列，Sold百分比在Symbol与Net Liq之间使用小号灰字、不显示列名；逐笔明细使用平级树线，树干对齐symbol首字母中心，数量与Sold百分比对齐，灰色日期与P/L Day列右对齐，沿用 Holdings 单行行高和财务列对齐；NEW取当天实际买入，Entry/NEW 使用小号 symbol-flag；取消按钮沿用红底白色 ×。具体几何只在 [Chart UI](chart-ui.md#trade-ticket) 维护，策略、字段和 Send 语义只在 [Schwab 账户与交易](schwab.md) 维护。

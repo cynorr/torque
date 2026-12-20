@@ -30,7 +30,7 @@ Quote 统一接收和校验，regular 与 extended 按时段保存最新值，qu
 
 Monitor 只显示 Schwab 原生账户，一个 symbol 一行。持仓、活动 Entry/Stop 和 Sold Today 与 Focus 共享底层行情，归属和选择独立。名单前端屏蔽当前账户展示的 symbol，workspace 保留原归属。主行以单一标记表示活动买单或当日买入。展开明细按券商订单区分 Entry 和保护 Stop。账户字段、标记、历史链、布局及账户刷新只在 [Schwab 账户与交易](schwab.md) 维护。
 
-Monitor 按 Long、Short、Reduce、Stop 选择意图。双图可分别改未成交多空母子单的触发价和保护价，也可单独修改已激活的保护 Stop。双图按提交确认状态区分挂单和草稿，线型见 [Trade 图形](ui.md#trade-图形)，提交规则见 [Schwab 交易区](schwab.md#交易区与图上操作)。
+Monitor 按 Long、Short、Reduce、Stop 选择意图。开仓默认启用 Stop，关闭后金额旁显示 Market，收起保护价预设与风险估算。开仓初始股数对齐滑轨档位。开关、预设和滑轨只更新本地草稿，Send 统一提交。双图可分别改未成交多空母子单的触发价和保护价，也可单独修改已激活的保护 Stop。双图按提交确认状态区分挂单和草稿，线型见 [Trade 图形](ui.md#trade-图形)，提交规则见 [Schwab 交易区](schwab.md#交易区与图上操作)。
 
 ## Scan 与后台数据任务
 

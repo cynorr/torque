@@ -98,15 +98,14 @@ export class TradeFeedback {
         if (this.day !== dayKey(now / 1000))
             this.renderFills();
         const health = tradeHealth(this.state, connected, now);
-        const h = this.state?.health;
-        const label = h?.fill_sound_failed ? health + ' · Sound unavailable' : health;
-        for (const el of [$('trade-health'), $('fills-health')]) {
-            if (el.textContent !== label)
-                el.textContent = label;
-            el.dataset.health = h?.fill_sound_failed ? 'Delayed' : health;
-            el.title = 'Schwab activity ' + (h?.schwab_stream ?? '—') + ' · last message ' + (h?.last_stream_message ?? '—') +
-                '\nAccount ' + (this.state?.account_updated_at ?? '—') + '\nOrders ' + (this.state?.orders_updated_at ?? '—');
-        }
+        const h = this.state.health;
+        const label = h.fill_sound_failed ? health + ' · Sound unavailable' : health;
+        const el = $('trade-health');
+        if (el.textContent !== label)
+            el.textContent = label;
+        el.dataset.health = h.fill_sound_failed ? 'Delayed' : health;
+        el.title = 'Schwab activity ' + (h.schwab_stream ?? '—') + ' · last message ' + (h.last_stream_message ?? '—') +
+            '\nAccount ' + (this.state.account_updated_at ?? '—') + '\nOrders ' + (this.state.orders_updated_at ?? '—');
     }
     renderFills() {
         this.day = dayKey(Date.now() / 1000);

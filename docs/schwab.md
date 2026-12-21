@@ -173,7 +173,7 @@ Monitor 的 Holdings 标题旁显示 Fills，有成交时标出订单数。独�
 
 ### Schwab 连接状态
 
-账户净值旁和 Fills 标题显示同一状态，悬停可查看最近消息及账户、订单的更新时间。音效播放失败时单独标明 Sound unavailable。
+Schwab 连接状态只在 Holdings 账户净值旁显示一次，统一覆盖账户、订单和当天成交。Fills 浮窗不单独显示状态。Live 状态点与 EMA10 共用[主蓝](ui.md#color-palette)。悬停可查看最近消息及账户、订单的更新时间。音效播放失败时单独标明 Sound unavailable。
 
 | 状态 | 含义 |
 | --- | --- |

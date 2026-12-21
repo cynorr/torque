@@ -42,7 +42,7 @@ Focus、活动 Entry 和真实余仓共用 ADR、CumVol 与 LocalVol 显示规�
 
 | 名称 | 色值 | 当前用途 |
 | --- | --- | --- |
-| Blue / 主蓝 | `#2962ff` | EMA10、5D Avg 超均值强调、MA10 Tag、NEW、上行增强底色 |
+| Blue / 主蓝 | `#2962ff` | EMA10、Schwab Live 状态点、5D Avg 超均值强调、MA10 Tag、NEW、上行增强底色 |
 | Blue Soft / 浅蓝 | `#e8f1ff` | 上行关注底色 |
 | Yellow / 主黄 | `#e4b400` | EMA20、MA20 Tag、Pre 价格标签 |
 | Yellow Text / 黄文字 | `#b89100` | Chart EMA20 图例文字；比主黄深 |

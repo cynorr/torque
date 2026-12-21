@@ -1,5 +1,12 @@
 # 验证记录
 
+## 2026-12-21 · Nasdaq 公司资料和财报请求超时修复
+
+- macOS、Python 3.13.18、aiohttp 3.14.5。只读检查本轮日志和正式 SQLite，修复前公司表最近成功于 12 月 17 日 07:14:56 UTC。内置浏览器打开 Screener 返回 7,097 行，12 月 14 日财报接口返回 JSON。用户终端使用同一套 aiohttp 请求访问 Screener，HTTP 7899 和 SOCKS5 7898 均约 0.15 秒完成 TLS，30 秒内均未读到 HTTP 响应头。
+- 用户在 Mac 终端固定 HTTP 7899，用 aiohttp 获取 2026-12-14 财报。原请求头、仅加语言、仅换 User-Agent 均超时。用完整 User-Agent 和英文 Accept-Language、移除 Origin 与 Referer 后，财报 0.65 秒解析出 17 条、Screener 0.99 秒解析出 6,716 个符号。两者均返回 HTTP 200。已核对正式请求头与该组完全一致。未单独归因到某个字段，未测试 curl 或 HTTP/2。
+- 用户通过 LaunchAgent 重启，后台于北京时间 17:57:57 自动更新正式 SQLite，写入 6,716 个符号，5,744 个有正市值。正式服务 `/v1/additional-info?symbol=AAPL.US` 返回新市值和 `companies_stale=false`。17:58:49 核对 2026-12-14 至 2027-02-04 全部 53 日财报已更新，诊断接口显示任务结束，三个错误字段均为 null。未等待下次纽约跨日调度。
+- 附加信息定向测试 26 项通过，含两个接口的请求头和代理、超时阶段、重试次数、错误信息不暴露请求细节、保留成功缓存。另 1 项 WebSocket 集成用例因沙箱禁止监听本机端口，在启动测试服务器时失败。未修改代理设置或 Massive。
+
 ## 2026-12-21 · Schwab 交易反馈与当天 Fills
 
 - macOS，`short-mode`。用 LaunchAgent 平滑重启本机 8888 正式服务。只读检查 `/v1/schwab`，订阅、REST 和页面状态均正常。按纽约日期逐日核对本次返回的真实 Orders，含同单多次成交，Fills 分组后的分笔总数与原始成交条数一致，数量、金额及均价有效。

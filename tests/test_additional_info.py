@@ -3,11 +3,14 @@ import asyncio
 from datetime import datetime, timedelta
 import json
 import sqlite3
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from data_service.additional_info import AdditionalInfo
-from data_service.additional_info.nasdaq import company_name, parse_companies, parse_earnings, SCREENER, EARNINGS, RequestFailure
+from data_service.additional_info.nasdaq import (
+    EARNINGS, SCREENER, Nasdaq, RequestFailure, company_name, parse_companies, parse_earnings,
+)
 from data_service.additional_info.service import ET, stamp, dates
 
 
@@ -23,6 +26,43 @@ def company(name='XYZ Inc. Class A Common Stock', cap='$1,200,000'):
 def event(symbol='XYZ', eps=None, period='Aug/2026'):
     return {'symbol': symbol, 'eps': eps, 'epsForecast': '1.10', 'fiscalQuarterEnding': period,
             'lastYearRptDt': '10/09/2025', 'time': 'time-after-hours'}
+
+
+async def test_both_nasdaq_feeds_use_direct_json_headers_and_configured_proxy(monkeypatch):
+    monkeypatch.setenv('MARKET_PROXY', 'http://127.0.0.1:7897')
+    monkeypatch.setattr(asyncio, 'sleep', AsyncMock())
+    source = Nasdaq()
+    source.session = MagicMock()
+    response = source.session.get.return_value.__aenter__.return_value
+    response.status = 200
+    response.json = AsyncMock(side_effect=[company(), payload(event())])
+    for url in (SCREENER, EARNINGS + '2026-12-14'):
+        await source.fetch(url)
+        options = source.session.get.call_args.kwargs
+        assert options['proxy'] == 'http://127.0.0.1:7897'
+        headers = options['headers']
+        assert set(headers) == {'Accept', 'User-Agent', 'Accept-Language'}
+        assert headers['Accept'] == 'application/json'
+        assert headers['Accept-Language'].startswith('en-US')
+        assert 'Safari/' in headers['User-Agent']
+
+
+@pytest.mark.parametrize('stage', ['before response headers', 'reading response body'])
+async def test_nasdaq_timeout_identifies_stage_without_exposing_request(monkeypatch, stage):
+    monkeypatch.setattr(asyncio, 'sleep', AsyncMock())
+    source = Nasdaq()
+    source.session = MagicMock()
+    request = source.session.get.return_value
+    if stage == 'before response headers':
+        request.__aenter__.side_effect = TimeoutError('private details')
+    else:
+        response = request.__aenter__.return_value
+        response.status = 200
+        response.json = AsyncMock(side_effect=TimeoutError('private details'))
+    with pytest.raises(RequestFailure) as exc:
+        await source.fetch(SCREENER)
+    assert source.session.get.call_count == 4
+    assert str(exc.value) == f'Nasdaq request failed (TimeoutError {stage})'
 
 
 @pytest.mark.parametrize('raw,expected', [

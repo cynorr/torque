@@ -4,6 +4,7 @@ import { quantityScale, quantityStep, suggestedBuy, tradeRequest, TradeError, Tr
 import { horizontalLines } from '../public/price-lines.js';
 import { orderedAccountRows } from '../public/schwab-holdings.js';
 import { openPercent, editableStop } from '../public/schwab-data.js';
+import { todayFills, TradeFeedback, tradeHealth } from '../public/trade-feedback.js';
 
 test('automatic buy combines the day High and Schwab Ask; share steps follow the dollar scale', () => {
     assert.equal(suggestedBuy(101, 100), '101.00');
@@ -86,7 +87,7 @@ async function ticket() {
     globalThis.window = globalThis;
     const writes = [];
     globalThis.fetch = async (path, options) => {
-        if (options.method !== 'GET') writes.push({path, method:options.method, body:JSON.parse(options.body)});
+        if (options.method !== 'GET') writes.push({path, method:options.method, body:options.body && JSON.parse(options.body)});
         return {ok:true,json:async()=>options.method === 'GET' ? {ask:'100',bid:'99',updated_at:'2026-10-27T14:00:00Z'} : {result:'accepted',new_order_id:'replacement'}};
     };
     const panels = ['daily','intraday'].map(id => {
@@ -100,7 +101,8 @@ async function ticket() {
     });
     const stop = {symbol:'XYZ',order_id:'stop-1',stop_price:'80',quantity:'23',editable:true,instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',child_orders:[],status:'WORKING'};
     const state = {rows:[{symbol:'XYZ.US',ticker:'XYZ',position:{quantity:'23'},orders:[stop]}],orders:[stop],health:{account_initialized:true,orders_initialized:true,auth_status:'valid',schwab_rest:'connected',schwab_stream:'connected'},limits:{buy_amount:'45000',loss:'2000',stop_ratio:'.15'}};
-    const controller = new TradeController(panels, ()=>'monitor');
+    const notices = [];
+    const controller = new TradeController(panels, ()=>'monitor', notice => notices.push(notice));
     controller.update(state); controller.setSymbol('XYZ.US'); await settle();
     const timestamp=Date.parse('2026-10-27T14:00:00Z')/1000;
     controller.view({symbol:'XYZ.US',server_time:timestamp,quote:{regular:{timestamp,high:102,low:95}}});
@@ -111,7 +113,7 @@ async function ticket() {
             for (const handler of host.listeners[type]) handler(event);
         }
     };
-    return {node, panels, drag, writes, controller, state};
+    return {node, panels, drag, writes, controller, state, notices};
 }
 function tradeDashes(panel) {
     const dashes = [];
@@ -417,19 +419,20 @@ test('inverted manual Stop prices cannot be sent', async () => {
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes,[]);
 });
-test('Accepted disappears after two seconds independently of snapshots; later errors remain', async t => {
-    const {node,controller,state}=await ticket();
-    t.mock.timers.enable({apis:['setTimeout']});
+test('direct receipts leave the chart clear, cancellation is pending and unknown stays actionable', async () => {
+    const {node,controller,notices}=await ticket();
     node('long').onclick(); node('trade-bracket').onclick(); node('trade-submit').onclick(); await settle();
-    assert.equal(node('trade-message').textContent,'Accepted');
-    t.mock.timers.tick(1000); controller.update(state);
-    assert.equal(node('trade-message').textContent,'Accepted');
-    t.mock.timers.tick(1000);
+    assert.equal(notices[0].status,'Accepted');
+    assert.equal(notices[0].symbol,'XYZ');
+    assert.equal(notices[0].instruction,'BUY');
+    assert.equal(notices[0].stop_price,null);
     assert.equal(node('trade-feedback').hidden,true);
-    node('long').onclick(); node('trade-bracket').onclick(); node('trade-submit').onclick(); await settle();
+    await controller.cancel('stop-1');
+    assert.equal(notices[1].status,'Canceling');
+    assert.equal(notices[1].order.instruction,'SELL');
     globalThis.fetch=async()=>{throw new TypeError('disconnected');};
     node('long').onclick(); node('trade-bracket').onclick(); node('trade-submit').onclick(); await settle();
-    t.mock.timers.tick(2000);
+    assert.equal(notices[2].status,'Unknown');
     assert.equal(node('trade-message').textContent,'Order result unknown');
     assert.equal(node('trade-checked').hidden,false);
 });
@@ -617,4 +620,65 @@ test('pending short leg edits use buy_stop for cover and preserve the selected p
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes[0],{path:'/v1/trade/orders/parent/breakout',method:'PUT',
         body:{sell_stop:'93.00',buy_stop:'102.00',child_id:'child'}});
+});
+
+test('Fills uses NY executions, includes canceled partials and counts nested orders once', () => {
+    const fill = (time, price, quantity) => ({time,price,quantity});
+    const child = {order_id:'2',asset_type:'EQUITY',instruction:'SELL',status:'CANCELED',child_orders:[],executions:[
+        fill('2026-10-28T03:59:00Z','11','1'),fill('2026-10-28T04:00:00Z','15','3')]};
+    const parent = {...child,order_id:'1',instruction:'BUY',status:'FILLED',child_orders:[child],executions:[
+        fill('2026-10-27T04:00:00Z','10','3'),fill('2026-10-27T04:01:00Z','12','1')]};
+    const rows = todayFills([child,parent],'2026-10-27');
+    assert.deepEqual(rows.map(r=>[r.order.order_id,r.qty,r.price,r.amount]),[['2',1,11,11],['1',4,10.5,42]]);
+    assert.equal(rows[1].legs[0].price,'12');
+    assert.equal(todayFills([parent],'2026-10-28')[0].amount,45);
+});
+
+test('Live needs a current socket, fresh snapshots after subscription and a recent stream message', () => {
+    const now = Date.parse('2026-10-27T14:00:00Z');
+    const ago = seconds => new Date(now-seconds*1000).toISOString();
+    const state = {account_updated_at:ago(3),orders_updated_at:ago(5),health:{auth_status:'valid',schwab_stream:'connected',
+        schwab_rest:'connected',subscribed_at:ago(8),last_stream_message:ago(1)}};
+    assert.equal(tradeHealth(state,true,now),'Live');
+    assert.equal(tradeHealth(state,false,now),'Offline');
+    assert.equal(tradeHealth({...state,orders_updated_at:ago(9)},true,now),'Syncing');
+    assert.equal(tradeHealth({...state,account_updated_at:ago(16)},true,now),'Delayed');
+    state.health.last_stream_message=ago(41);
+    assert.equal(tradeHealth(state,true,now),'Delayed');
+    state.health.auth_status='auth_required';
+    assert.equal(tradeHealth(state,true,now),'Offline');
+});
+
+test('one 5s card per order, no trigger as fill price, no downgrade on a late receipt', async t => {
+    const {node}=await ticket();
+    t.mock.timers.enable({apis:['setTimeout']});
+    const cards=new Set();
+    node('trade-toasts').prepend=el=>cards.add(el);
+    document.createElement=()=>({dataset:{},replaceChildren(...items){this.items=items;},remove(){cards.delete(this);}});
+    const feedback=new TradeFeedback();
+    const order = {order_id:'1',symbol:'ABC',instruction:'BUY',status:'WORKING',quantity:'4',stop_price:'11'};
+    feedback.notice({order_id:'1',order,status:'Accepted'});
+    t.mock.timers.tick(4000);
+    feedback.notice({order_id:'1',order,status:'Filled'});
+    feedback.notice({order_id:'1',order,status:'Accepted'});
+    t.mock.timers.tick(4999);
+    assert.equal(cards.size,1);
+    const [card]=cards;
+    assert.deepEqual(card.items.map(n=>n.textContent),['ABC','Buy','4','Filled']);
+    t.mock.timers.tick(1);
+    assert.equal(cards.size,0);
+    feedback.notice({order_id:'4',order:null,symbol:null,status:'Filled'});
+    feedback.notice({order_id:'4',symbol:'ABC',instruction:'BUY',quantity:'4',stop_price:'11',status:'Accepted'});
+    const [early]=cards;
+    assert.deepEqual(early.items.map(n=>n.textContent),['ABC','Buy','4','Filled']);
+    node('trade-fills-list').querySelectorAll=()=>[];
+    node('trade-fills-list').replaceChildren=()=>{};
+    node('trade-fills-list').append=()=>{};
+    feedback.update({health:{},orders_updated_at:new Date().toISOString(),orders:[{...order,order_id:'4',status:'FILLED',
+        child_orders:[],executions:[{quantity:'4',price:'11.25',time:'2026-10-27T14:00:00Z'}]}]},true);
+    assert.deepEqual(early.items.map(n=>n.textContent),['ABC','Buy','4 @ 11.25','Filled']);
+    for (const order_id of ['1','2','3']) feedback.notice({order_id,status:'Working'});
+    assert.equal(cards.size,2);
+    t.mock.timers.tick(5000);
+    assert.equal(cards.size,0);
 });

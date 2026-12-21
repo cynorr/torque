@@ -136,10 +136,11 @@
       <div class="group list-content holdings-heading">
         <div class="holdings-title">
           <button id="schwab-toggle" class="section-toggle" type="button" aria-expanded="true"><span class="list-chevron" aria-hidden="true"></span>Holdings <span id="schwab-count" class="count-badge"></span></button>
+          <button id="trade-fills-toggle" type="button" popovertarget="trade-fills">Fills <span id="trade-fills-count"></span></button>
           <button id="schwab-reauthorize" class="warning-capsule warning-critical" type="button" aria-controls="schwab-auth" hidden>Re-authorize</button>
           <span id="schwab-warning" class="warning-capsule warning-critical" role="status" hidden></span>
         </div>
-        <div class="holdings-meta"><time id="schwab-updated"></time><b id="schwab-account" aria-label="Schwab account value"></b></div>
+        <div class="holdings-meta"><span id="trade-health"></span><time id="schwab-updated"></time><b id="schwab-account" aria-label="Schwab account value"></b></div>
       </div>
       <form id="schwab-auth" class="list-content schwab-auth" method="post" hidden>
         <input id="schwab-auth-callback" aria-label="Paste callback URL" placeholder="Paste callback URL" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
@@ -170,4 +171,11 @@
     </div>
   </aside>
 </main>
+<section id="trade-fills" popover="auto" aria-label="Today's executions">
+  <header><strong>Fills today</strong><span>ET</span><span id="fills-health"></span>
+    <button type="button" aria-label="Close fills" popovertarget="trade-fills" popovertargetaction="hide">×</button>
+  </header>
+  <div id="trade-fills-list"></div>
+</section>
+<div id="trade-toasts" role="status" aria-live="polite"></div>
 </body></html>

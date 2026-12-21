@@ -4,6 +4,7 @@ import { numeric, editableStop, activeOrders, flattenOrders, pendingBreakout, ty
 import { palette } from './palette.js';
 import { TradeLines, type TradeLine } from './trade-lines.js';
 import { warningCapsule } from './warnings.js';
+import type { TradeNotice } from './trade-feedback.js';
 
 const SPREAD_WARNING_PERCENT = 0.5;
 
@@ -108,13 +109,12 @@ export class TradeController {
     private busy = false; private unknown = false; private message = ''; private sequence = 0;
     private cancelRequested: string[] = [];
     private quoteFailed = false;
-    private acceptedTimer: number | undefined;
     private previews = new Map<string, string>();
     private replacements = new Map<string, string>();
     private mode: OrderMode | null = null;
     private lines: TradeLines[];
     private rulerScale = quantityScale(0, 1);
-    constructor(panels: Panel[], private appMode: () => string) {
+    constructor(panels: Panel[], private appMode: () => string, private notify?: (notice: TradeNotice) => void) {
         this.lines = panels.map(panel => new TradeLines(panel, (line, price) => {
             if (this.busy) return;
             if (line.order) {
@@ -316,36 +316,35 @@ export class TradeController {
             if (this.mode === 'stop' && !this.positionStops().length) this.qty = String(this.held());
         }
     }
-    private async write(path: string, method: string, payload?: object) {
+    private async write(path: string, method: string, context: Omit<TradeNotice, 'status'>, payload?: object) {
         if (this.busy || this.unknown || this.appMode() !== 'monitor') return null;
-        window.clearTimeout(this.acceptedTimer);
         const symbol = this.symbol;
         this.busy = true;
         if (!this.unknown) { this.message = ''; this.cancelRequested = []; }
         this.render();
+        let result: WriteResult;
         try {
-            const result = await tradeRequest<WriteResult>(path, method, payload, this.state?.limits);
+            result = await tradeRequest<WriteResult>(path, method, payload, this.state?.limits);
             this.rememberReplacements(result.replacements ?? []);
-            if (!this.unknown) {
-                this.message = 'Accepted';
-                if (result.protection_changed && result.order_id) {
-                    this.reduction = { id: result.order_id, symbol };
-                    this.message = symbol + ' · verify fills and Stop coverage';
-                }
-                this.acceptedTimer = window.setTimeout(() => {
-                    if (this.message === 'Accepted') { this.message = ''; this.render(); }
-                }, 2000);
+            if (!this.unknown && result.protection_changed && result.order_id) {
+                this.reduction = { id: result.order_id, symbol };
+                this.message = symbol + ' · verify fills and Stop coverage';
             }
-            return result;
         } catch (error) {
             if (!this.unknown) {
                 const failure = error instanceof TradeError ? error : new TradeError('Request failed');
                 this.unknown = failure.unknown;
                 this.message = failure.message;
                 this.cancelRequested = failure.cancelRequested;
+                this.notify?.({ ...context, status: failure.unknown ? 'Unknown' : 'Failed' });
             }
             return null;
         } finally { this.busy = false; this.render(); }
+        const order_id = result.replacements?.[0]?.new_order_id ?? result.new_order_id ?? result.order_id ?? context.order_id;
+        const status = method === 'DELETE' ? 'Canceling' : method === 'PUT' ?
+            (result.replacements?.length === 0 ? 'Unchanged' : 'Change accepted') : 'Accepted';
+        this.notify?.({ ...context, order_id, status });
+        return result;
     }
     private rememberReplacements(changes: Replacement[]) {
         if (!changes.length) return;
@@ -430,14 +429,23 @@ export class TradeController {
         const request = this.request();
         if (!request) return;
         const selection = this.sequence, editing = this.selectedOrder;
-        const result = await this.write('orders/' + request.path, editing ? 'PUT' : 'POST', request.payload);
+        const { entry, stop } = this.selected();
+        const target = entry ? Number(this.orderPrice(entry.parent)) === Number(entry.parent.stop_price) ? entry.child : entry.parent : stop;
+        const instruction = target?.instruction ?? (this.mode === 'long' ? 'BUY' : this.mode === 'short' ? 'SELL_SHORT' :
+            this.position() < 0 ? 'BUY_TO_COVER' : 'SELL');
+        const price = target ? this.orderPrice(target) : this.mode === 'stop' ? this.stop : this.entering() && this.bracket ? this.trigger : null;
+        const context = { symbol: this.symbol.replace(/\.US$/, ''), instruction, quantity: this.qty, stop_price: price };
+        const result = await this.write('orders/' + request.path, editing ? 'PUT' : 'POST', context, request.payload);
         if (result?.new_order_id && editing && request.path.endsWith('/stop')) this.rememberReplacements([{ old_order_id: editing, new_order_id: result.new_order_id }]);
         if (selection !== this.sequence) return;
         const pair = this.selected().entry;
         if (result && (!editing || !(pair ? this.replacingEntry(pair) : this.replacements.has(editing)))) this.reset();
         this.render();
     }
-    async cancel(id: string) { await this.write('orders/' + encodeURIComponent(id), 'DELETE'); }
+    async cancel(id: string) {
+        const order = flattenOrders(this.state?.orders ?? []).find(item => item.order_id === id);
+        await this.write('orders/' + encodeURIComponent(id), 'DELETE', { order_id: id, order });
+    }
     render() {
         const snapshot = this.state;
         const visible = this.appMode() === 'monitor' && snapshot !== null;
@@ -555,7 +563,7 @@ export class TradeController {
         const feedback = $('trade-message'), cancellations = $('trade-cancellations');
         feedback.title = message;
         warningCapsule(feedback, message);
-        feedback.classList.toggle('warning-critical', !!message && message !== 'Accepted');
+        feedback.classList.toggle('warning-critical', !!message);
         cancellations.title = this.cancelRequested.length ? 'Cancellation requested: ' + this.cancelRequested.join(', ') : '';
         warningCapsule(cancellations, cancellations.title);
         $('trade-feedback').hidden = !message && !this.cancelRequested.length && !this.unknown;

@@ -232,7 +232,9 @@ ui/src/intraday-state.ts 集中处理 ADR 方向、格式、Badge、缺失与低
 
 原生账户、历史、交易交互和接口唯一入口为 [schwab.md](schwab.md)，网关设计见 [schwab-backend.md](schwab-backend.md)。schwab.py / SchwabService负责Positions/Orders投影、历史生命周期、订阅及显式卖出流程；schwab_history.py负责股票/ETF成交归一、轮次和FIFO。MarketService提供共用行情，Workbench组合两模式；chart_cache.py按revision提供ATR20与EMA，HTTP/UI不直接调用券商。Schwab网关的认证、风控、单次写入及未知结果契约保持独立。`trade.ts` 用网关错误的 `message` 和持仓快照的 `limits` 生成具体风控提示。
 
-Intraday 左侧信息和 Daily 共享 CSS 表头位置，Monitor 的 Trade ticket 在表头底部独立排布预估、数量、预设和动作。`trade.ts` 用当前股票的双边报价控制 Price 槽位显隐，开仓在同一次渲染中用同一预估价计算股数上限、步长、初始股数及总额。`quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，`trade.ts` 按档位占比更新滑轨填充，原生 `:active` 在拖动中冻结档位映射。数量预览和 Send 共用实际股数。交易草稿按开仓、减仓、持仓止损及活动单身份生成请求。`schwab.py` 复核有符号仓位、订单占用及缩量回读，`schwab_backend.py` 按方向构造固定订单。普通 Accepted 的短暂反馈由独立前端计时器管理，不订阅账户或订单状态作为关闭条件。写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义见 [Schwab 账户与交易](schwab.md#交易区与图上操作) 与 [Chart UI](chart-ui.md#trade-ticket)。
+Intraday 左侧信息和 Daily 共享 CSS 表头位置，Monitor 的 Trade ticket 在表头底部独立排布预估、数量、预设和动作。`trade.ts` 用当前股票的双边报价控制 Price 槽位显隐，开仓在同一次渲染中用同一预估价计算股数上限、步长、初始股数及总额。`quantityScale` 由股数上限和步长建立档位映射。原生 range 使用零基档位，`trade.ts` 按档位占比更新滑轨填充，原生 `:active` 在拖动中冻结档位映射。数量预览和 Send 共用实际股数。交易草稿按开仓、减仓、持仓止损及活动单身份生成请求。`schwab.py` 复核有符号仓位、订单占用及缩量回读，`schwab_backend.py` 按方向构造固定订单。写入已知离线与未知结果的区别沿原专用请求契约处理。具体显示和反馈语义见 [Schwab 账户与交易](schwab.md#交易区与图上操作) 与 [Chart UI](chart-ui.md#trade-ticket)。
+
+[Trade Feedback](schwab.md#trade-feedback) 沿用 Runtime 的账户活动和 Orders 刷新。Runtime 统一发布 `order_filled` 并异步发声，SchwabService 跟踪已受理动作的订单 ID，`http_api.py` 沿现有 WebSocket 发送瞬态 `trade_notice`。`trade.ts` 保留本次请求上下文，`trade-feedback.ts` 按订单合并回执与确认，从快照计算当天 Fills 和连接状态。无新存储或轮询。
 
 `trade.ts` 用母单 ID 保持同组选择，用各腿订单 ID 记录拖动草稿。双图从现有活动订单快照和本地草稿确定价格及线型，渲染器直接使用草稿标记。`http_api.py` 使用同一交易门禁。Send 时由 `SchwabService` 校验当前原单，保护 Stop 改用原生 PUT，母单改价共用撤单确认和完整触发单提交。见 [交易区与图上操作](schwab.md#交易区与图上操作)。
 

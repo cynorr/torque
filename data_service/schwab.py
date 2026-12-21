@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+import json
 import logging
 import sqlite3
 from typing import Literal
@@ -140,6 +141,8 @@ class SchwabService:
         self.history_attempt_day = None
         self.history_task = None
         self.review = None
+        self.trade_watchers = set()
+        self.awaiting = {}
 
     def portfolio_rows(self, now):
         day = datetime.fromtimestamp(now, ET).date().isoformat()
@@ -199,7 +202,16 @@ class SchwabService:
 
     async def run(self, changed):
         await self.runtime.start()
+        last_orders = None
         async for event in self.runtime.events.listen(self.runtime.snapshot()):
+            if event.startswith('event: order_filled'):
+                fill = json.loads(event.split('data: ', 1)[1])
+                oid = fill['order_id']
+                self.awaiting.pop(oid, None)
+                order = next((o for o in broker.flatten_orders(self.runtime.state.orders) if o['order_id'] == oid), None)
+                self.notify(oid, 'Filled', order, fill['symbol'])
+            elif event.startswith('event: stream_status') and self.runtime.state.stream_status != 'connected':
+                self.awaiting.clear()
             now = datetime.now(timezone.utc)
             day = now.astimezone(ET).date()
             if (self.runtime.rest.account_hash and self.runtime.state.orders_updated_at
@@ -208,7 +220,39 @@ class SchwabService:
                 self.history_attempt_day = day
                 self.history_task = self.runtime.background(self.refresh_history(now, changed))
             if event.startswith('event: snapshot_updated'):
+                if last_orders != self.runtime.state.orders_updated_at:
+                    last_orders = self.runtime.state.orders_updated_at
+                    self.confirm_actions()
                 changed()
+
+    def notify(self, oid, status, order, symbol=None):
+        notice = {'type': 'trade_notice', 'order_id': oid, 'status': status,
+                  'symbol': order['symbol'] if order else symbol, 'order': order}
+        for send in self.trade_watchers:
+            send(notice)
+
+    def confirm_actions(self):
+        """Only follow explicit Torque writes. Disappearing from the list never confirms a cancel."""
+        if not self.awaiting:
+            return
+        now = asyncio.get_running_loop().time()
+        orders = {o['order_id']: o for o in broker.flatten_orders(self.runtime.state.orders)}
+        for oid, (intent, deadline) in list(self.awaiting.items()):
+            order = orders.get(oid)
+            state = order['status'] if order else None
+            # Only the runtime's deduplicated fill event drives Filled and its sound.
+            if now > deadline or state == 'FILLED' or oid in self.runtime.state.notified_fills:
+                self.awaiting.pop(oid)
+                continue
+            if state in ('CANCELED', 'REJECTED', 'EXPIRED'):
+                status = state.title()
+            elif intent != 'cancel' and state in ('WORKING', 'AWAITING_STOP_CONDITION', 'AWAITING_RELEASE_TIME',
+                                                  'AWAITING_PARENT_ORDER', 'PENDING_ACTIVATION', 'QUEUED'):
+                status = 'Replaced' if intent == 'replace' else 'Working' if state == 'WORKING' else 'Waiting'
+            else:
+                continue
+            self.awaiting.pop(oid)
+            self.notify(oid, status, order)
 
     async def refresh_history(self, now, changed):
         try:
@@ -464,7 +508,13 @@ class SchwabService:
         # One explicit financial workflow at a time, including its intermediate writes.
         async with self.runtime.trading.operation(('trade',)):
             try:
-                return await self._action(operation, payload, order_id, completed)
+                result = await self._action(operation, payload, order_id, completed)
+                change = next(iter(result.get('replacements', [])), result)
+                oid = change.get('new_order_id') or change.get('order_id')
+                if oid:
+                    intent = 'cancel' if operation == 'cancel' else 'replace' if 'new_order_id' in change else 'place'
+                    self.awaiting[oid] = (intent, asyncio.get_running_loop().time() + 15)
+                return result
             except broker.BackendError as error:
                 if completed:
                     error.details = {**(error.details or {}), 'cancel_requested': completed}

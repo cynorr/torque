@@ -249,6 +249,38 @@ button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px
 :is(#schwab-reauthorize, #schwab-auth-submit):disabled { opacity: .6; cursor: wait; }
 .holdings-meta { display: flex; align-items: end; gap: 8px; text-align: right; font-size: var(--font-small); white-space: nowrap; }
 .holdings-meta b { color: #161b22; font-size: 14px; font-weight: 600; }
+#trade-fills-toggle { border-radius: 999px; background: var(--surface-muted); padding: 3px 9px; font-size: var(--font-small); color: #475569; font-weight: 600; }
+#trade-fills-toggle:hover, body:has(#trade-fills:popover-open) #trade-fills-toggle { background: var(--color-blue-soft); color: var(--color-blue); }
+#trade-fills-count:not(:empty) { margin-left: 3px; }
+[data-health] { display: inline-flex; align-items: center; gap: 5px; font-size: var(--font-small); }
+[data-health]::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--color-muted); }
+[data-health="Live"]::before { background: var(--color-positive); }
+[data-health="Delayed"]::before { background: var(--color-yellow); }
+[data-health="Offline"]::before { background: var(--color-red); }
+#trade-toasts { position: fixed; z-index: 50; top: 16px; right: 18px; display: grid; gap: 6px; justify-items: end; pointer-events: none; }
+.trade-toast, #trade-fills { border: 1px solid #161b2214; border-radius: 16px; background: var(--color-white); color: #161b22; box-shadow: 0 5px 24px #17233d1f, 0 1px 4px #17233d0a; }
+.trade-toast { display: flex; gap: 8px; align-items: baseline; padding: 12px 16px; }
+.trade-result { font-weight: 600; margin-left: 6px; color: var(--color-tag-neutral); }
+.trade-toast[data-status="Filled"] .trade-result { color: var(--color-positive); }
+.trade-toast:is([data-status="Rejected"], [data-status="Unknown"], [data-status="Failed"]) .trade-result { color: var(--color-red-strong); }
+.fill-buy { color: var(--color-blue); }
+.fill-sell { color: var(--color-red); }
+.fill-symbol { font-weight: 600; }
+#trade-fills { position: fixed; inset: 116px 18px auto auto; margin: 0; width: min(436px, 94vw); padding: 12px 16px; font-size: var(--font-row); }
+#trade-fills header { display: flex; align-items: center; gap: 10px; color: var(--color-tag-neutral); margin-bottom: 8px; }
+#trade-fills strong { color: #161b22; font-size: 14px; }
+#trade-fills header button { margin-left: auto; border-radius: 50%; background: var(--surface-muted); height: 22px; width: 22px; font-size: 16px; padding: 0; }
+#trade-fills-list { max-height: min(56vh, calc(100vh - 200px)); overflow: auto; }
+.fills-empty { display: block; color: var(--color-tag-neutral); padding: 18px 0; text-align: center; }
+.fill-line { display: grid; grid-template-columns: 62px 1fr 44px 42px 64px 80px; gap: 5px; align-items: center; padding: 7px 0 7px 12px; }
+.fill-line > :nth-last-child(-n+3) { text-align: right; }
+.fill-columns, .fill-leg, .fill-line > :first-child { font-size: var(--font-small); color: var(--color-tag-neutral); }
+.fill-columns { position: sticky; top: 0; background: var(--color-white); border-bottom: 1px solid var(--color-pane-divider); z-index: 1; }
+.fill-leg > :nth-child(2) { grid-column: 4; }
+summary.fill-line { cursor: pointer; position: relative; list-style: none; }
+summary.fill-line::-webkit-details-marker { display: none; }
+summary.fill-line::before { content: ''; position: absolute; left: 1px; width: 4px; height: 4px; border: solid var(--color-tag-neutral); border-width: 1px 1px 0 0; transform: rotate(45deg); }
+details[open] > summary.fill-line::before { transform: rotate(135deg); }
 .holdings-content { overflow: hidden; }
 .holdings-grid { display: grid; grid-template-columns: var(--list-columns); column-gap: var(--list-column-gap); font-size: var(--font-row); }
 .holdings-grid :is(.holdings-rows, .list-grid-row) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: inherit; }

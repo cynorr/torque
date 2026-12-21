@@ -267,7 +267,7 @@ Run `npm run build --prefix ui` after TypeScript edits and only the related offl
 
 ## Monitor UI
 
-Monitor 整合 Longbridge 双图与 Schwab 持仓、提醒和交易。Holdings 复用 Symbol row template、palette 和右侧自动提醒控件。账户字段、主行标记、展开树及交易交互只在 [Schwab 账户与交易](schwab.md) 维护。
+Monitor 整合 Longbridge 双图与 Schwab 持仓、提醒和交易。Holdings 复用 Symbol row template、palette 和右侧自动提醒控件。Holdings 标题提供 Fills 浮窗入口，净值旁显示账户连接状态。回执和成交在右上角覆盖显示，见 [Trade Feedback](schwab.md#trade-feedback)。账户字段、主行标记、展开树及交易交互只在 [Schwab 账户与交易](schwab.md) 维护。
 
 ### Trade 图形
 

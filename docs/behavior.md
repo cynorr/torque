@@ -106,4 +106,4 @@ Schwab 授权失效时，Monitor 的 Holdings 提供 [Re-authorize](schwab.md#�
 
 Monitor 的 Intraday Reset 同时刷新所选股票的 Bid/Ask。报价恢复规则见 [Schwab Streaming](schwab.md#实现入口与接口)。
 
-Monitor整合Longbridge看盘与Schwab账户、订单、成交历史和显式交易。Scan与Monitor使用同一份Schwab持仓风险身份，切换不改变账户口径或停止任务。字段、FIFO Days/整轮Sold/NEW、买卖数量档位与比例预设、共用Send及金融写入契约只在 [Schwab账户与交易](schwab.md) 维护。
+Monitor 整合 Longbridge 看盘与 Schwab 账户、订单、成交历史和显式交易。Torque 操作先显示回执，再根据券商状态更新。整单成交有声音，错过提醒可从 Holdings 打开当天 Fills。账户连接状态独立于行情。见 [Trade Feedback](schwab.md#trade-feedback)。Scan与Monitor使用同一份Schwab持仓风险身份，切换不改变账户口径或停止任务。字段、FIFO Days/整轮Sold/NEW、买卖数量档位与比例预设、共用Send及金融写入契约只在 [Schwab账户与交易](schwab.md) 维护。

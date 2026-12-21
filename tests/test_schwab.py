@@ -287,3 +287,72 @@ async def test_monitor_short_ticket_routes_use_strict_models_and_current_positio
             assert len(server.writes()) == 4
     finally:
         await value.close()
+
+
+@pytest.mark.asyncio
+async def test_trade_notices_follow_accepted_ids_only_and_are_not_replayed():
+    value = runtime()
+    trade = SchwabService(value)
+    service = SimpleNamespace(mode='monitor', schwab=trade, symbols=[], focus=('', '5m'), run_id=1, list_state=lambda: {})
+    async with TestClient(TestServer(create_app(service))) as client:
+        socket = await client.ws_connect('/v1/stream')
+        assert (await socket.receive_json())['type'] == 'list'
+        deadline = asyncio.get_running_loop().time() + 15
+        await trade.action('cancel', {}, '1')
+        trade.awaiting.update({'2': ('replace', deadline), '3': ('place', deadline),
+                               '4': ('place', 0), '6': ('place', deadline)})
+        value.state.orders = [order('1', status='WORKING'), order('8', status='WORKING'),
+                              order('2', status='AWAITING_STOP_CONDITION'), order('4', status='WORKING'),
+                              order('6', status='PENDING_ACTIVATION')]
+        trade.confirm_actions()
+        assert set(trade.awaiting) == {'1', '3'}
+        value.state.orders = [order('3', status='REJECTED')]
+        trade.confirm_actions()
+        assert set(trade.awaiting) == {'1'}
+        value.state.orders = [order('1', status='CANCELED')]
+        trade.confirm_actions()
+        assert not trade.awaiting
+        for oid, status in [('2', 'Replaced'), ('6', 'Waiting'), ('3', 'Rejected'), ('1', 'Canceled')]:
+            notice = await socket.receive_json(timeout=2)
+            assert notice['type'] == 'trade_notice' and notice['status'] == status
+            assert notice['order_id'] == oid and notice['symbol'] == 'XYZ'
+        await socket.close()
+        new_socket = await client.ws_connect('/v1/stream')
+        assert (await new_socket.receive_json())['type'] == 'list'
+        trade.notify('5', 'Working', order('5', status='WORKING'))
+        assert (await new_socket.receive_json(timeout=2))['order_id'] == '5'
+        await new_socket.close()
+    assert not trade.trade_watchers
+    await value.close()
+
+
+@pytest.mark.asyncio
+async def test_fill_snapshot_fallback_shares_stream_dedup_and_skips_baselines(monkeypatch):
+    value = runtime()
+    sounds = []
+
+    async def unavailable_sound():
+        sounds.append(1)
+        return False
+
+    monkeypatch.setattr(broker, 'play_fill_sound', unavailable_sound)
+    def ago(seconds):
+        return datetime.fromtimestamp(time.time() - seconds, timezone.utc).isoformat()
+
+    value.set_stream_status('connected')
+    value.state.subscribed_at = ago(10)
+    value.state.orders = [order('1', day=ago(2)), order('2', day=ago(30)),
+                          order('3', day=ago(1), status='PARTIALLY_FILLED'), order('4', day=ago(3))]
+    value.check_recent_fills(None, [])
+    value.check_recent_fills(ago(12), [])
+    assert not value.state.notified_fills
+    value.check_recent_fills(ago(5), [order('4', day=ago(3))])
+    await value.handle_fill({'3': {'SchwabOrderID': '1'}}, time.time()*1000, time.time()-10)
+    await asyncio.sleep(0)
+    assert value.state.notified_fills == {'1'} and sounds == [1]
+    assert value.health()['fill_sound_failed']
+    value.set_stream_status('disconnected')
+    assert value.health()['subscribed_at'] is None
+    value.check_recent_fills(ago(3), [])
+    assert value.state.notified_fills == {'1'}
+    await value.close()

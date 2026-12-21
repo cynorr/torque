@@ -417,7 +417,9 @@ state = {
 
     "notified_fills": set(),
 
-    "stream_connected": False,
+    "stream_status": "disconnected",
+    "subscribed_at": None,
+    "sound_failed": False,
     "auth_status": "unknown",
 
     "account_updated_at": None,
@@ -535,7 +537,9 @@ OrderFillCompleted
 3. 异步播放本机提示音。
 4. 触发 REST 刷新。
 
-其他订单活动事件触发订单快照更新。
+其他订单活动事件触发账户与订单快照刷新。按账户过滤，忽略连接前的成交事件。
+
+连续在线时使用现有 Orders 刷新核对完全成交。前一成功快照须在本次订阅之后且在最近 15 秒内。仅当前一快照尚未完全成交，最新一笔实际成交发生于本次订阅后且在最近 15 秒内，才为 FILLED 订单补发同一个 `order_filled` 事件。和推送共用订单 ID 去重。启动和重连首批数据只建立基准。
 
 ### 7.3 LEVELONE_EQUITIES
 
@@ -1425,24 +1429,7 @@ data: {"connected":true,"timestamp":"2026-10-15T14:30:10Z"}
 
 ### 19.5 成交声音
 
-Backend 统一播放声音。
-
-使用：
-
-```python
-async def play_fill_sound() -> None:
-    proc = await asyncio.create_subprocess_exec(
-        "afplay",
-        "/System/Library/Sounds/Glass.aiff"
-    )
-    await proc.wait()
-```
-
-作为独立异步任务执行。
-
-不阻塞 Schwab WebSocket 接收循环。
-
-当前进程内同一完全成交事件最多播放一次。
+Runtime 每个进程按订单 ID 去重，通过独立异步任务调用 macOS `afplay` 播放 `data_service/trade-fill.wav`。本地合成的双音长约 0.45 秒。声音不阻塞接收循环，页面数量不影响播放次数。最近一次播放失败时 `fill_sound_failed` 为真，下一次播放成功后清除。
 
 ---
 
@@ -1460,12 +1447,17 @@ Response：
   "auth_status": "valid",
   "schwab_rest": "connected",
   "schwab_stream": "connected",
+  "subscribed_at": "2026-10-15T14:29:55Z",
+  "last_stream_message": "2026-10-15T14:29:59Z",
+  "fill_sound_failed": false,
   "account_initialized": true,
   "orders_initialized": true,
   "last_account_update": "2026-10-15T14:30:00Z",
   "last_orders_update": "2026-10-15T14:30:00Z"
 }
 ```
+
+`subscribed_at` 是当前 Streaming 成功订阅后的本机时间，断线清空。`last_stream_message` 为最近收到的有效 Schwab 消息时间，含心跳。账户与订单各自保留最后一次成功读取时间。展示规则见 [Trade Feedback](schwab.md#trade-feedback)。
 
 状态允许：
 

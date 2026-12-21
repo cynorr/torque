@@ -65,7 +65,7 @@ Transactions 在启动和纽约跨日读取最近 365 天，复用原认证和 G
 Transaction 成交时间优先取 `time`，缺失时取 `tradeDate`，日期按纽约时区。Monitor 历史按交易日选择一个来源。
 
 - 今天之前的成交只使用 Transactions，同一 orderId 的股票成交汇总数量、金额与实际成交时间。
-- 今天的成交只使用现有 Orders 中完全成交且带 executions 的 BUY、SELL、SELL_SHORT 和 BUY_TO_COVER。当前只支持原59天创建订单的查询范围，不增加部分成交或跨日分批成交处理。
+- 今天的持仓历史只使用现有 Orders 中完全成交且带 executions 的 BUY、SELL、SELL_SHORT 和 BUY_TO_COVER。沿用最近 59 天创建的订单范围。持仓历史不增加部分成交或跨日分批处理，独立 Fills 浮窗按 [Trade Feedback](#trade-feedback) 读取当日分笔。
 - 同一订单不叠加两份数量；当天 Transactions 不参与，纽约跨日后该日期交给 Transactions。历史尚未补齐时派生缺值，不用昨天的 Orders 猜补。Entry、未触发 Stop 和撤单不充当实际成交。
 
 历史涉及的其他 ticker 不扩大正式行情订阅。普通行情范围只按 Longbridge 数据要求维护。
@@ -109,6 +109,8 @@ Entry 与真实余仓共享 Longbridge 盘中数据。候选提醒、余仓风�
 
 ## 交易区与图上操作
 
+订单回执、成交音效、当天 Fills 和连接状态见 [Trade Feedback](#trade-feedback)。
+
 Monitor 使用 Daily/Intraday 图表。当前股票的 Schwab Ask 和 Bid 均可用时，在 Intraday 的 Price 位置显示双边报价和价差，缺任一侧时显示图表现价。交易区的布局见 [Chart UI](chart-ui.md#trade-ticket)，颜色与图形见 [UI / Trade 图形](ui.md#trade-图形)。浏览时只显示当前持仓状态对应的主动作，保留交易区空间。
 
 - 底部为 Long、Short、Reduce、Stop。空仓隐藏后两项并保留布局。持仓时禁用反方向开仓。再次点击当前项或按 Esc 回到浏览。切股、重新进入和持仓数量变化会清空草稿。所有预设只改草稿，Send 才提交。
@@ -135,7 +137,52 @@ Send 时刷新持仓与订单，核对有符号的持仓快照。平多用 SELL�
 
 网关保留 Decimal、严格正整股数量、十进制字符串价格、拒绝未知字段的请求模型以及本机 Host/同源 Origin/JSON 校验。每个底层交易函数最多一次券商写请求，schwab.py 组合已明确选择的订单流程，同一时间接受一个工作流。撤单后最多等待五秒确认券商状态。缩量后用最新快照核对，无法确认就停止。交易写入由用户明确发起，每腿只尝试一次。
 
-普通 Accepted 独立显示约两秒后消失，不等待 Holdings/订单刷新，也不代表成交。已知离线不发请求，显示 Not sent · offline；写入超时或连接丢失显示 Order result unknown，禁止自动重发。调整保护后减仓的反馈会提示核对剩余保护和成交。交易区 [Warning](ui.md#warning) 胶囊按后端返回的具体原因显示金额、估算亏损、止损比例、价格或持仓数量校验失败。金额和比例警告显示后端配置的上限。订单状态未知时，胶囊旁提供只读 Refresh orders 及人工核对后的清除操作。中途撤单后的失败或未知单独显示已请求撤销的订单 ID。
+已知离线时不发送请求。写入超时或连接丢失后禁止自动重发，人工核对流程见 [Trade Feedback](#trade-feedback)。
+
+## Trade Feedback
+
+### 订单回执与状态确认
+
+Torque 发起的新单、改单和撤单收到成功回执后立即弹出提示。回执只表示券商已受理请求。随后按回执中的订单 ID 跟踪现有 Orders 刷新，最多等待 15 秒，得到首次确认后结束。整单成交提醒独立于这个时间窗口。
+
+| 操作 | 收到写入回执 | 券商确认 |
+| --- | --- | --- |
+| 新单 | Accepted | Working 或 Waiting |
+| 改单 | Change accepted | 新订单进入有效状态后显示 Replaced |
+| 撤单 | Canceling | 仅在券商返回 CANCELED 时显示 Canceled |
+
+券商明确拒单或订单过期时显示 Rejected 或 Expired。订单从列表消失不能证明撤单成功。若确认先于写入回执到达，迟到的回执不会覆盖已确认的状态。
+
+提示浮层覆盖右上角名单时钟区域，不改变布局、不抢焦点、不拦截点击。每张卡片显示股票、方向、股数、Stop 价或 Market 和状态。同一订单原位更新，最多同时显示两张。每次状态变化后 5 秒自动消失，补齐价格不延长显示时间。
+
+### 失败与人工核对
+
+- 请求失败显示 Failed。交易区 [Warning](ui.md#warning) 保留具体原因。已知离线时显示 Not sent · offline。金额、估算亏损、止损比例、价格和持仓数量校验提示使用后端返回的原因，金额和比例警告显示实际配置的上限。
+- 写入结果未知显示 Unknown。交易区保留 Order result unknown，提供只读 Refresh orders 和人工核对后的清除操作。浮层消失不解除核对要求。
+- 调整保护后减仓会提示核对剩余保护和成交。中途撤单后的失败或未知单独显示已请求撤销的订单 ID。
+
+### 成交提醒与音效
+
+账户整单成交时显示 Filled，后端按订单去重并播放一次双音。若成交推送先到，先展示已知字段，股票缺失时显示订单号。实际成交均价从该单成交明细补齐，触发价和预估价不充当成交价。部分成交只进入 Fills。切换视图不停止在线提醒，重连不补播弹窗和声音。
+
+### 当天成交日志 Fills
+
+Monitor 的 Holdings 标题旁显示 Fills，有成交时标出订单数。独立浮窗默认关闭，点空白、关闭按钮或按 Esc 收起。
+
+从当前 Orders 读取正股和 ETF 的实际成交明细，按每笔成交的纽约自然日过滤，包含部分成交后撤单的记录。母子订单按订单 ID 去重，按最后成交时间倒序排列。每单汇总当天数量、金额和数量加权均价，多笔可展开。日志独立于持仓 FIFO、Sold Today 和通知记录，断线后随快照重建，无需保存通知历史。
+
+### Schwab 连接状态
+
+账户净值旁和 Fills 标题显示同一状态，悬停可查看最近消息及账户、订单的更新时间。音效播放失败时单独标明 Sound unavailable。
+
+| 状态 | 含义 |
+| --- | --- |
+| Live | 本机连接正常、授权有效、账户活动已订阅、最近 40 秒有 Schwab 消息、REST 正常。账户和订单均在本次订阅后更新，且距今不超过 15 秒 |
+| Syncing | 正在初始化或等待本次订阅后的账户和订单快照 |
+| Delayed | 快照或消息过期、活动流中断或读取降级 |
+| Offline | 本机断连、需要重新授权或首次读取失败 |
+
+Live 只反映以上可观测状态，无法保证每个券商事件零延迟或无遗漏。其他行情源独立判断。断线时保留最后快照并标明连接状态，恢复后按新结果更新。
 
 ## 实现入口与接口
 
@@ -143,10 +190,12 @@ Send 时刷新持仓与订单，核对有符号的持仓快照。平多用 SELL�
 - data_service/schwab.py / SchwabService：原生账户投影、低频历史生命周期、Sold Today、订阅及显式交易流程。schwab_history.py 负责正股/ETF 成交归一、轮次截取、FIFO 和展示派生。
 - workbench.py / chart_cache.py：从现有 Longbridge Daily/Quote/交易日历提供 trade_reference；读取不下载历史。http_api.py 使用原交易专用访问、校验及 unknown 契约。
 - ui/src/schwab-data.ts / schwab-holdings.ts：SchwabState、AccountRow、原生订单/成交字段、展示和节点更新；复用通用表面与测宽。
+- `ui/src/trade-feedback.ts` 合并写入回执和实时确认，展示成交浮层、当天 Fills 与 Schwab 连接状态。
 - ui/src/trade.ts / trade-lines.ts：所选策略、数量/比例、统一 Send 和双图线；price-lines.ts 与 Alert 共用绘制/命中。main.ts 保持既有选择身份检查。
 
 | 本机接口 | 参数 |
 | --- | --- |
+| WebSocket /v1/stream | `trade_notice` 携带 order_id、status、symbol 与可用的订单快照 order。仅向当前在线客户端发送 |
 | GET /v1/schwab | 只读账户与订单状态 |
 | POST /v1/schwab/auth | `action: start` 打开 Chrome，`action: complete` 接收 `callback` |
 | GET /v1/trade/quote?symbol=… | 初始化当前 Schwab Bid/Ask。附加 `refresh=1` 时以本次 REST 报价作为实时更新的起点 |

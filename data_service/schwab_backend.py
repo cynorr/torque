@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -522,6 +523,7 @@ class SchwabStream:
         self.active_symbols: set[str] = set()
         self.logged_in = False
         self.connected_at = 0.0
+        self.last_message_at: str | None = None
 
     async def command(self, service: str, command: str, parameters: dict) -> None:
         self.request_id += 1
@@ -574,6 +576,7 @@ class SchwabStream:
                     message = json.loads(raw, parse_float=Decimal)
                 except ValueError:
                     raise StreamFailure() from None
+                self.last_message_at = utc_now()
                 for response in message.get("response", []):
                     future = self.pending.get(str(response.get("requestid")))
                     if future is not None and not future.done():
@@ -772,6 +775,8 @@ class RuntimeState:
     subscribed_symbols: set = field(default_factory=set)
     notified_fills: set = field(default_factory=set)
     stream_status: str = "disconnected"
+    subscribed_at: str | None = None
+    sound_failed: bool = False
     account_updated_at: str | None = None
     orders_updated_at: str | None = None
 
@@ -816,6 +821,7 @@ class Runtime:
     def set_stream_status(self, status: str) -> None:
         if self.state.stream_status != status:
             self.state.stream_status = status
+            self.state.subscribed_at = utc_now() if status == "connected" else None
             self.events.publish(
                 "stream_status", {"connected": status == "connected", "timestamp": utc_now()}
             )
@@ -840,8 +846,10 @@ class Runtime:
             self.state.account_updated_at = updated
         else:
             orders = await self.rest.orders()
+            previous, before = self.state.orders_updated_at, self.state.orders
             self.state.orders = [map_order(order) for order in orders]
             self.state.orders_updated_at = utc_now()
+            self.check_recent_fills(previous, before)
         self.events.publish("snapshot_updated", self.snapshot())
 
     async def refresh_both(self) -> None:
@@ -897,6 +905,9 @@ class Runtime:
             and self.initialization_error is None
             else "unavailable",
             "schwab_stream": self.state.stream_status,
+            "subscribed_at": self.state.subscribed_at,
+            "last_stream_message": self.stream.last_message_at,
+            "fill_sound_failed": self.state.sound_failed,
             "account_initialized": self.state.account_updated_at is not None,
             "orders_initialized": self.state.orders_updated_at is not None,
             "last_account_update": self.state.account_updated_at,
@@ -984,36 +995,51 @@ class Runtime:
             payload = content.get("3", {})
             if isinstance(payload, str):
                 payload = json.loads(payload)
+            if not payload["SchwabOrderID"]:
+                return
             order_id = str(payload["SchwabOrderID"])
             occurred = float(timestamp) / 1000
             if occurred < connected_at:
                 return  # No sound replay of events from before this connection.
         except (KeyError, TypeError, ValueError):
             return
+        order = next((o for o in flatten_orders(self.state.orders) if o["order_id"] == order_id), None)
+        if order and order["asset_type"] != "EQUITY":
+            return
+        symbol = order["symbol"] if order else find_nested(payload, "Symbol")
+        self.notify_fill(order_id, symbol, datetime.fromtimestamp(occurred, UTC).isoformat().replace("+00:00", "Z"))
+
+    def check_recent_fills(self, previous: str | None, before: list) -> None:
+        # Only bridge missed pushes during continuous operation. The initial and reconnect reads are baselines.
+        subscribed = self.state.subscribed_at
+        if not previous or not subscribed:
+            return
+        baseline, start = datetime.fromisoformat(previous), datetime.fromisoformat(subscribed)
+        now = time.time()
+        if baseline < start or now - baseline.timestamp() > 15:
+            return
+        filled = {o["order_id"] for o in flatten_orders(before) if o["status"] == "FILLED"}
+        for order in flatten_orders(self.state.orders):
+            oid = order["order_id"]
+            if not oid or oid in filled or order["status"] != "FILLED" or not order["executions"]:
+                continue
+            latest = max((e["time"] for e in order["executions"]), key=datetime.fromisoformat)
+            at = datetime.fromisoformat(latest)
+            if at >= start and 0 <= now - at.timestamp() <= 15:
+                self.notify_fill(oid, order["symbol"], latest)
+
+    def notify_fill(self, order_id: str, symbol: str | None, occurred_at: str) -> None:
         if order_id in self.state.notified_fills:
             return
         self.state.notified_fills.add(order_id)
-        symbol = find_nested(payload, "Symbol")
-        if not symbol:
-            symbol = next(
-                (
-                    o["symbol"]
-                    for o in flatten_orders(self.state.orders)
-                    if o["order_id"] == order_id
-                ),
-                None,
-            )
         self.events.publish(
             "order_filled",
-            {
-                "order_id": order_id,
-                "symbol": symbol,
-                "occurred_at": datetime.fromtimestamp(occurred, UTC)
-                .isoformat()
-                .replace("+00:00", "Z"),
-            },
+            {"order_id": order_id, "symbol": symbol, "occurred_at": occurred_at},
         )
-        self.background(play_fill_sound())
+        self.background(self.sound_fill())
+
+    async def sound_fill(self) -> None:
+        self.state.sound_failed = not await play_fill_sound()
 
 
 def find_nested(value: Any, key: str) -> Any:
@@ -1279,22 +1305,23 @@ class Broadcaster:
             self.clients.discard(queue)
 
 
-async def play_fill_sound() -> None:
+async def play_fill_sound() -> bool:
     try:
         proc = await asyncio.create_subprocess_exec(
             "afplay",
-            "/System/Library/Sounds/Glass.aiff",
+            str(Path(__file__).with_name("trade-fill.wav")),
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
         try:
-            await proc.wait()
+            return await proc.wait() == 0
         finally:
             if proc.returncode is None:
                 proc.terminate()
                 await proc.wait()
     except OSError:
         LOG.warning("成交声音暂时不可用")
+        return False
 
 
 # 09 Local API Routes ---------------------------------------------------------

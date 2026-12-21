@@ -24,6 +24,7 @@
 
 - `symbol-row.ts` 维护共用 Grid 表头、Symbol 主行、盘中字段、自然测宽和基础选股导航。行壳统一悬停、选中、价格左端和末位按钮几何，命名列界控制价格区右端。最新提醒复用 `attention.ts`，规则见 [Symbol 模板](../../docs/ui.md#symbol-row-template)。共享色值由 `palette.ts` 提供。实时状态决定价格底色与文字，未读决定边缘波浪。Focus 与 Holdings 复用静音铃铛和 M 操作。
 
+- `trade-feedback.ts` 展示交易回执、确认浮层、账户连接状态和当天 Fills。使用现有连接和快照，前端不播放成交音。见 [Trade Feedback](../../docs/schwab.md#trade-feedback)。
 - Schwab账户与交易规范见 [docs/schwab.md](../../docs/schwab.md)。`schwab-data.ts` 维护原生响应、后端 FIFO/Days/Sold 字段、单一主行标记和 Entry/Stop 明细投影，不在前端重算历史归属。`schwab-holdings.ts` 提供动态列、排序、展开树和 Total，使用同一个 Grid 的列轨道和自然宽度。`trade.ts` 管交易动作、整股档位和当前股数、减仓比例、入场 Stop 开关、保护价预设、时效及共用 Send。开仓档位、初始数量和预估总额复用同一参考价。Market 参考线复用预估总额的报价，真实挂单线独立保留。`trade-lines.ts` 用公开图表 API 绘制双图交易线，`price-lines.ts` 与 Alert 共用坐标、命中和绘制。交易区只在 Monitor 提供。金融写请求保留专用错误语义与单次发送，拒单提示取后端返回的原因及快照里的风控上限。
 
 - Holdings 的 [Re-authorize](../../docs/schwab.md#重新授权) 由 `schwab-holdings.ts` 管理，回调 URL 仅用于本机同源提交，提交即清空输入。

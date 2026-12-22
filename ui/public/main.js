@@ -10,6 +10,7 @@ import { initLayout } from './layout.js';
 import { ScanControls } from './scan.js';
 import { post } from './api.js';
 import { TradeController } from './trade.js';
+import { TradeFeedback } from './trade-feedback.js';
 import { SchwabHoldings } from './schwab-holdings.js';
 import { AlertController } from './alerts.js';
 import { AdditionalInfoDisplay, acceptsAdditional } from './additional-info.js';
@@ -48,7 +49,8 @@ const review = new ReviewList((next, position) => select(next, 'review', '', pos
     daily: daily.position(), intraday: intraday.position(),
 }), () => watchlist.render(), applyList, layout.setWatchlistWidth);
 const reviewCharts = new ReviewCharts(dailyWindow, intradayWindow, dayLink, review);
-const trade = new TradeController([daily, intraday], () => modePending || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode);
+const feedback = new TradeFeedback();
+const trade = new TradeController([daily, intraday], () => modePending || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode, notice => feedback.notice(notice));
 const intradayReset = $('intraday-latest');
 function resetIntraday() {
     intraday.resetLatest();
@@ -69,10 +71,14 @@ const alerts = new AlertController([daily, intraday], panel => {
     watchlist.render();
     schwab.render();
 });
+trade.onLineSelect = () => alerts.choose('');
 function toggleAutoPause(next) { void alerts.toggleAutoPause(next); }
 function showConnection() {
     warningCapsule($('connection-warning'), appDisconnected ? 'App disconnected' :
         quoteHealth === 'DISCONNECTED' ? 'Longbridge disconnected' : '');
+}
+function streamReady() {
+    return !appDisconnected && socket?.readyState === WebSocket.OPEN && Date.now() - lastMessage <= 15000;
 }
 function applyList(data, preview = false) {
     const nextMode = data.app_mode ?? 'monitor';
@@ -132,6 +138,7 @@ function applyList(data, preview = false) {
         ++epoch;
     }
     trade.update(preview ? null : data.schwab ?? null);
+    feedback.update(preview ? null : data.schwab ?? null, streamReady());
     watchlist.quoteWarnings = schwab.quoteWarnings = appDisconnected ? {} : data.quote_warnings ?? {};
     schwab.update(data.schwab ?? null, data.current_regular_session === true, data.intraday);
     if (reviewState) {
@@ -460,6 +467,10 @@ function connect() {
         lastMessage = Date.now();
         try {
             const data = JSON.parse(event.data);
+            if (data.type === 'trade_notice') {
+                feedback.notice(data);
+                return;
+            }
             if (data.type === 'list') {
                 appDisconnected = false;
                 if (!modePending)
@@ -499,6 +510,7 @@ function connect() {
                 modeLists.delete(mode);
         if (!appDisconnected) {
             appDisconnected = true;
+            feedback.tick(false);
             showConnection();
             watchlist.quoteWarnings = schwab.quoteWarnings = {};
             watchlist.render();
@@ -577,7 +589,7 @@ document.addEventListener('keyup', event => {
     if (event.code === 'KeyD')
         intraday.showPriceDayMarkers(false);
 });
-window.addEventListener('blur', () => intraday.showPriceDayMarkers(false));
+window.addEventListener('blur', () => { trade.cancelDrag(); intraday.showPriceDayMarkers(false); });
 document.querySelectorAll('[data-app-mode]').forEach(button => button.addEventListener('click', async () => {
     const mode = button.dataset.appMode;
     if (mode === appMode || modePending)
@@ -606,6 +618,7 @@ document.querySelectorAll('[data-app-mode]').forEach(button => button.addEventLi
 setInterval(() => {
     additional.tick();
     schwab.tick();
+    feedback.tick(streamReady());
     warmCharts();
     if (appMode === 'review')
         showClock(Date.now() / 1000);

@@ -10,6 +10,7 @@ import { initLayout } from './layout.js';
 import { ScanControls } from './scan.js';
 import { post } from './api.js';
 import { TradeController } from './trade.js';
+import { TradeFeedback } from './trade-feedback.js';
 import { SchwabHoldings } from './schwab-holdings.js';
 import { AlertController, type AlertState } from './alerts.js';
 import { AdditionalInfoDisplay, acceptsAdditional, type AdditionalMessage } from './additional-info.js';
@@ -48,7 +49,8 @@ const review = new ReviewList((next, position) => select(next, 'review', '', pos
     daily: daily.position(), intraday: intraday.position(),
 }), () => watchlist.render(), applyList, layout.setWatchlistWidth);
 const reviewCharts = new ReviewCharts(dailyWindow, intradayWindow, dayLink, review);
-const trade = new TradeController([daily, intraday], () => modePending || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode);
+const feedback = new TradeFeedback();
+const trade = new TradeController([daily, intraday], () => modePending || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode, notice => feedback.notice(notice));
 const intradayReset = $('intraday-latest');
 function resetIntraday() {
     intraday.resetLatest();
@@ -66,11 +68,16 @@ const alerts = new AlertController([daily, intraday], panel => {
     watchlist.attention = schwab.attention = attentionState(value);
     watchlist.render(); schwab.render();
 });
+trade.onLineSelect = () => alerts.choose('');
 function toggleAutoPause(next: string) { void alerts.toggleAutoPause(next); }
 
 function showConnection() {
     warningCapsule($('connection-warning'), appDisconnected ? 'App disconnected' :
         quoteHealth === 'DISCONNECTED' ? 'Longbridge disconnected' : '');
+}
+
+function streamReady() {
+    return !appDisconnected && socket?.readyState === WebSocket.OPEN && Date.now() - lastMessage <= 15000;
 }
 
 function applyList(data: ListState, preview = false) {
@@ -116,6 +123,7 @@ function applyList(data: ListState, preview = false) {
     watchlist.useReview(reviewState ? review : undefined);
     if (changed) { symbol = ''; watchlist.selected = ''; selectionSource = 'watchlist'; holdingKey = ''; schwab.selected = ''; ++epoch; }
     trade.update(preview ? null : data.schwab ?? null);
+    feedback.update(preview ? null : data.schwab ?? null, streamReady());
     watchlist.quoteWarnings = schwab.quoteWarnings = appDisconnected ? {} : data.quote_warnings ?? {};
     schwab.update(data.schwab ?? null, data.current_regular_session === true, data.intraday);
     if (reviewState) {
@@ -398,6 +406,7 @@ function connect() {
         lastMessage = Date.now();
         try {
             const data = JSON.parse(event.data);
+            if (data.type === 'trade_notice') { feedback.notice(data); return; }
             if (data.type === 'list') {
                 appDisconnected = false;
                 if (!modePending) applyList(data as ListState);
@@ -424,6 +433,7 @@ function connect() {
         for (const mode of modes) if (mode !== appMode) modeLists.delete(mode);
         if (!appDisconnected) {
             appDisconnected = true;
+            feedback.tick(false);
             showConnection();
             watchlist.quoteWarnings = schwab.quoteWarnings = {};
             watchlist.render(); schwab.render();
@@ -480,7 +490,7 @@ document.addEventListener('keydown', event => {
 document.addEventListener('keyup', event => {
     if (event.code === 'KeyD') intraday.showPriceDayMarkers(false);
 });
-window.addEventListener('blur', () => intraday.showPriceDayMarkers(false));
+window.addEventListener('blur', () => { trade.cancelDrag(); intraday.showPriceDayMarkers(false); });
 document.querySelectorAll<HTMLButtonElement>('[data-app-mode]').forEach(button => button.addEventListener('click', async () => {
     const mode = button.dataset.appMode as AppMode;
     if (mode === appMode || modePending) return;
@@ -503,9 +513,12 @@ document.querySelectorAll<HTMLButtonElement>('[data-app-mode]').forEach(button =
         $('list-notice').textContent = (error as Error).message;
     }
 }));
-setInterval(() => { additional.tick(); schwab.tick(); warmCharts(); if (appMode === 'review') showClock(Date.now() / 1000); if (socket?.readyState === WebSocket.OPEN && Date.now() - lastMessage > 15000)
-    socket.close(); if (currentView && socket?.readyState === WebSocket.OPEN)
-    showState(currentView); }, 1000);
+setInterval(() => {
+    additional.tick(); schwab.tick(); feedback.tick(streamReady()); warmCharts();
+    if (appMode === 'review') showClock(Date.now() / 1000);
+    if (socket?.readyState === WebSocket.OPEN && Date.now() - lastMessage > 15000) socket.close();
+    if (currentView && socket?.readyState === WebSocket.OPEN) showState(currentView);
+}, 1000);
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         intraday.showPriceDayMarkers(false);

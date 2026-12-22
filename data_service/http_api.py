@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import json
 import logging
 import sqlite3
@@ -92,6 +93,17 @@ def create_app(service, cors_origin=None):
         if alert_engine:
             alert_engine.watchers.add(updated)
 
+        # The current socket only. Never append past notifications to a new connection.
+        schwab = getattr(service, 'schwab', None)
+        notices = deque(maxlen=8)
+
+        def trade_notice(notice):
+            notices.append(notice)
+            updated.set()
+
+        if schwab:
+            schwab.trade_watchers.add(trade_notice)
+
         review_loads = {}
 
         def cancel_review_loads():
@@ -121,6 +133,8 @@ def create_app(service, cors_origin=None):
             try:
                 while not ws.closed:
                     updated.clear()
+                    while notices:
+                        await ws.send_json(notices.popleft())
                     current_context = chart_context()
                     if context != current_context:
                         context = current_context
@@ -230,6 +244,8 @@ def create_app(service, cors_origin=None):
         finally:
             if alert_engine:
                 alert_engine.watchers.discard(updated)
+            if schwab:
+                schwab.trade_watchers.discard(trade_notice)
             sockets.discard(ws)
             sender.cancel()
             await asyncio.gather(sender, return_exceptions=True)
@@ -309,7 +325,7 @@ def create_app(service, cors_origin=None):
     app.router.add_post(SCHWAB_AUTH_PATH, schwab_auth)
     app.router.add_get('/v1/trade/quote', trade_request)
     app.router.add_get('/v1/trade/orders', trade_request)
-    app.router.add_post('/v1/trade/orders/{operation:market-buy|market-sell|breakout-buy|atr-stop|ema-stop}', trade_request)
+    app.router.add_post('/v1/trade/orders/{operation:market-buy|market-short|breakout-buy|breakout-short|reduce|position-stop|market-sell|atr-stop|ema-stop}', trade_request)
     app.router.add_put('/v1/trade/orders/{order_id}/{operation:stop|breakout}', trade_request)
     app.router.add_delete('/v1/trade/orders/{order_id}', trade_request)
     app.router.add_get('/v1/stream', socket)

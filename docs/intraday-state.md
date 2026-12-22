@@ -7,7 +7,7 @@
 - 这是 symbol 当前状态的监控和描述。颜色持续同步状态，条件变化立即更新；不闪几秒、不锁定当天最高等级，不要求手动关闭或重新设置。
 - 仅使用当前 Regular 行情，后台持续工作，不依赖浏览器或 Scan/Monitor 展示。监控覆盖 Focus、活动 Entry 和当前余仓。具体上游订阅见 [Longbridge 数据要求](longbridge-data.md)。Discover/Excluded 的 Quote-only 不进入本模块。
 - Focus 与无余仓的活动 Entry 共用 Candidate 状态及 ADR/EMA 自动提醒。Schwab 真实余仓使用 Holding 风险规则。账户行决定该 symbol 的显示位置与行情角色，两种模式共用。
-- 同 symbol 只计算一次，Holdings 优先于 Candidate。同symbol声音去重；当天已清仓记录只保留复盘，不发持仓风险声音，也不因仍在 Focus 而作为候选重复提醒。
+- 同 symbol 只计算一次，真实余仓优先于 Candidate。当天清仓灰行不发持仓风险声音。按[清仓回归 Focus](list-design.md#清仓回归-focus)恢复显示的股票重新使用 Candidate、ADR/EMA 和 In Play，角色变化首个有效状态静默，继续沿用当日暂停和按 symbol 去重。
 - 当前 Scan Focus 可以显示同一份 Longbridge 状态；Scan 日图仍使用 Massive，不用 Massive 指标或日 K 补充盘中计算。历史 Scan 不展示当前盘中状态。
 - 只描述关注等级，不自动识别 Pivot、确认主升或作清仓指令；不下单、不接 Atomic feature 自动设置，不建设通用策略框架。
 

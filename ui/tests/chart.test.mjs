@@ -54,7 +54,7 @@ function chart(_host, chartOptions) {
         panes: () => panes, priceScale: () => ({ width: () => 55, applyOptions() {} }), timeScale: () => scale,
         applyOptions() {},
         options: () => ({ crosshair: { mode: 0, vertLine: { visible: true }, horzLine: { visible: true } } }),
-        subscribeCrosshairMove(handler) { this.crosshair = handler; }, subscribeClick() {},
+        subscribeCrosshairMove(handler) { this.crosshair = handler; }, subscribeClick(handler) { this.click = handler; },
         move(time, mouse = false, y = 88, paneIndex = 0) {
             const seriesData = new Map();
             for (const item of series) {
@@ -79,6 +79,24 @@ const first = at('2026-10-01T13:30:00Z'), latest = at('2026-10-02T13:30:00Z');
 const row = (time, volume) => ({ time, open: 10, high: 12, low: 9, close: 11, volume, turnover: volume == null ? null : volume * 10 });
 const snapshot = (bars, active = null) => ({ revision: 1, bars, active, indicators: {}, indicator_preview: {} });
 const readout = panel => [node(panel.id + '-turnover').textContent, node(panel.id + '-volume-comparison').textContent];
+
+test('trade candle selection consumes the click before day link, and rejects volume or blank space', () => {
+    const panel = new Panel('intraday',false);
+    panel.candles.priceToCoordinate = price => 200-price*10;
+    const bar = row(first,100), seriesData = new Map([[panel.candles,bar]]);
+    const snaps=[], linked=[];
+    panel.onTradeCandle = candle => { snaps.push(candle); return true; };
+    panel.onSelect = candle => linked.push(candle.time);
+    const click = (y,paneIndex) => panel.chart.click({seriesData,point:{x:100,y},paneIndex});
+    click(90,0);
+    click(55,0);
+    click(90,1);
+    assert.deepEqual(snaps,[bar,undefined,undefined]);
+    assert.deepEqual(linked,[]);
+    panel.onTradeCandle = () => false;
+    click(90,0);
+    assert.deepEqual(linked,[first]);
+});
 
 test('Daily uses one fixed percentage scale across symbols and horizontal zoom', () => {
     const panel = new Panel('fixed-scale', true);

@@ -4,19 +4,21 @@ export class TradeLines {
     panel;
     change;
     select;
+    dragging;
     lines = new Map();
     drag = null;
     suppressed = false;
     selected = '';
     requestUpdate = () => { };
     renderer = horizontalLines(() => [...this.lines.values()].map(({ value }) => ({
-        y: this.coordinate(value), color: value.color, dash: value.draft ? 'trade' : undefined,
+        y: this.coordinate(value), color: value.color, dash: value.draft ? 'trade' : undefined, selected: value.key === this.selected,
     })));
     view = { zOrder: () => 'bottom', renderer: () => this.renderer };
-    constructor(panel, change, select = () => { }) {
+    constructor(panel, change, select, dragging) {
         this.panel = panel;
         this.change = change;
         this.select = select;
+        this.dragging = dragging;
         panel.candles.attachPrimitive(this);
         const host = $(panel.id + '-chart');
         host.addEventListener('pointerdown', event => {
@@ -27,31 +29,41 @@ export class TradeLines {
             if (!hits.length)
                 return;
             const index = hits.findIndex(line => line.key === this.selected), line = hits[(index + 1) % hits.length];
-            this.selected = line.key;
-            this.select(line);
             this.stop(event);
-            this.drag = { key: line.key, pointer: event.pointerId, original: line.price, start: event.clientY, moved: false };
+            host.tabIndex = -1;
+            host.focus({ preventScroll: true });
+            this.dragging(true);
+            this.select(line);
+            this.drag = { key: line.key, pointer: event.pointerId, original: line.price, y: event.clientY, price: line.price, moved: false };
             host.setPointerCapture(event.pointerId);
         }, true);
         host.addEventListener('pointermove', event => {
             if (!this.drag || this.drag.pointer !== event.pointerId)
                 return;
             this.stop(event);
-            const price = priceAtPointer(panel, event), item = this.lines.get(this.drag.key);
-            this.drag.moved ||= Math.abs(event.clientY - this.drag.start) >= 3;
-            if (this.drag.moved && price != null && Number.isFinite(price) && price > 0 && item?.value.editable)
-                this.change(item.value, price.toFixed(2));
+            const drag = this.drag, line = this.lines.get(drag.key)?.value;
+            if (!drag.moved && Math.abs(event.clientY - drag.y) < 3)
+                return;
+            const before = priceAtPointer(panel, { clientY: drag.y }), after = priceAtPointer(panel, event);
+            if (!line?.editable || before == null || after == null)
+                return;
+            // Preserve the grab offset and sub-cent motion when Shift changes mid-drag.
+            drag.moved = true;
+            drag.price = Math.max(.01, drag.price + (after - before) * (event.shiftKey ? .2 : 1));
+            drag.y = event.clientY;
+            const price = drag.price.toFixed(2);
+            if (Number(price) !== line.price)
+                this.change(line, price);
         }, true);
         host.addEventListener('pointerup', event => {
             if (this.drag?.pointer !== event.pointerId)
                 return;
             this.stop(event);
-            this.drag = null;
+            this.endDrag(false);
             host.releasePointerCapture(event.pointerId);
         }, true);
-        host.addEventListener('pointercancel', () => this.cancelDrag(), true);
-        host.addEventListener('lostpointercapture', () => { if (this.drag)
-            this.cancelDrag(); }, true);
+        host.addEventListener('pointercancel', () => this.endDrag(true), true);
+        host.addEventListener('lostpointercapture', () => this.endDrag(true), true);
         for (const name of ['mousedown', 'mouseup', 'click', 'touchstart'])
             host.addEventListener(name, event => {
                 if (this.suppressed) {
@@ -76,7 +88,10 @@ export class TradeLines {
         return line ? { externalId: 'trade-' + line.key, zOrder: 'bottom', cursorStyle: 'ns-resize', distance: Math.abs(y - this.coordinate(line)) } : null;
     }
     stop(event) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
-    update(values) {
+    update(values, selected = '') {
+        this.selected = selected;
+        if (this.drag && this.drag.key !== selected)
+            this.endDrag(false);
         const keys = new Set(values.map(v => v.key));
         for (const [key, item] of this.lines)
             if (!keys.has(key)) {
@@ -96,9 +111,14 @@ export class TradeLines {
         this.panel.tradePrices = values.map(v => v.price);
         this.requestUpdate();
     }
-    cancelDrag() { const drag = this.drag; this.drag = null; if (drag) {
-        const item = this.lines.get(drag.key);
-        if (item)
-            this.change(item.value, drag.original.toFixed(2));
-    } }
+    endDrag(restore) {
+        const drag = this.drag;
+        if (!drag)
+            return;
+        this.drag = null;
+        this.dragging(false);
+        const line = this.lines.get(drag.key)?.value;
+        if (restore && drag.moved && line)
+            this.change(line, drag.original.toFixed(2));
+    }
 }

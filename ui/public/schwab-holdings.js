@@ -297,7 +297,7 @@ export class SchwabHoldings {
         }
         const { row, cells } = entry;
         row.classList.toggle('holding-closed', closed);
-        const history = value.kind === 'Buy' || value.kind === 'Sold';
+        const history = value.kind !== 'Stop' && value.kind !== 'Entry';
         row.classList.toggle('holding-history', history);
         row.dataset.detailKind = value.kind;
         const values = { kind: value.kind, date: value.date ?? '', days: value.days == null ? '' : String(value.days), qty: value.qty.toLocaleString('en-US', { maximumFractionDigits: 6 }), price: value.price == null ? '' : money(value.price), amount: integer(value.amount), pnlPercent: formatted(value.pnlPercent, true), pnl: formatted(value.pnl) };
@@ -416,7 +416,7 @@ export class SchwabHoldings {
         const positions = this.data.rows.flatMap(row => row.position ? [row.position] : []);
         const sum = (field) => { if (!this.data?.account)
             return null; const values = positions.map(position => numeric(position[field])); return values.every(value => value != null) ? values.reduce((sum, value) => sum + value, 0) : null; };
-        const costs = positions.map(position => numeric(position.quantity) != null && numeric(position.average_price) != null ? Number(position.quantity) * Number(position.average_price) : null);
+        const costs = positions.map(position => numeric(position.quantity) != null && numeric(position.average_price) != null ? Math.abs(Number(position.quantity)) * Number(position.average_price) : null);
         const cost = costs.every(value => value != null) ? costs.reduce((sum, value) => sum + value, 0) : null, pnl = sum('open_profit_loss');
         this.total.market_value.textContent = integer(sum('market_value'));
         this.total.open_profit_loss.textContent = formatted(pnl);

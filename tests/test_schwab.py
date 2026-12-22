@@ -14,12 +14,14 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from data_service import schwab_backend as broker
 from data_service.http_api import create_app
+from data_service.market import MarketService
 from data_service.schwab import SchwabService, portfolio
 from data_service.storage import Bar
 from data_service.workbench import Workbench
 from data_service.workspace import Workspace
 from test_scan_integration import app_data, mock_data, FakeBroker
-from test_schwab_backend import MemoryStore as AuthStore
+from test_list_rules import real_data, saved_real_workspace
+from test_schwab_backend import Broker, MemoryStore as AuthStore
 
 
 class TradeTestBroker(FakeBroker):
@@ -99,6 +101,10 @@ async def test_integrated_routes_validate_before_write_and_preserve_unknown_with
     def transport(request):
         calls.append(request)
         if request.method == 'GET':
+            if request.url.path.endswith('/orders'):
+                return httpx.Response(200, json=[])
+            if request.url.path.endswith('/fake-account'):
+                return httpx.Response(200, json={'securitiesAccount': {'positions': [], 'currentBalances': {}}})
             return httpx.Response(200, json={'XYZ': {'assetMainType': 'EQUITY', 'quote': {'askPrice': '11.90', 'bidPrice': '11.80'}}})
         raise httpx.ReadTimeout('synthetic', request=request)
     value = runtime(transport)
@@ -120,10 +126,10 @@ async def test_integrated_routes_validate_before_write_and_preserve_unknown_with
             assert response.status == 403 and calls == []
             response = await session.post(base + '/v1/trade/orders/breakout-buy', json=payload)
             assert response.status == 504 and (await response.json())['result'] == 'unknown'
-            assert [r.method for r in calls] == ['GET', 'POST']
+            assert [r.method for r in calls] == ['GET', 'GET', 'GET', 'POST']
             service.mode = 'scan'
             response = await session.delete(base + '/v1/trade/orders/1')
-            assert response.status == 409 and len(calls) == 2
+            assert response.status == 409 and len(calls) == 4
     finally:
         await runner.cleanup()
         await value.close()
@@ -194,6 +200,55 @@ async def test_schwab_reauthorization_requires_loopback_origin_and_consumes_call
         await value.close()
 
 
+@pytest.mark.asyncio
+async def test_flat_exits_use_real_discover_rules_and_respect_release(saved_real_workspace):
+    ws = saved_real_workspace
+    value = runtime()
+    app = Workbench(ws, ws.root.parent, ws.root.parent / 'daily.sqlite3', None,
+                    schwab_factory=lambda: SchwabService(value))
+    now = int(datetime(2026, 10, 26, 15, tzinfo=timezone.utc).timestamp())
+    app.market = MarketService(ws.tickers(), ws.root.parent, clock=lambda: now, intraday=True)
+    try:
+        new, existing, hidden, pending = sorted(t for t in app.discover_eligible if ws.section(t) == 'discover')[:4]
+        negative = next(t for t, state in ws.data['statuses'].items()
+                        if state['status'] == 'excluded' and state['section'] != 'hidden')
+        ws.hide_ticker(hidden)
+        ws.add_ticker(existing)
+        ws.pin_ticker(existing, True)
+        ws.add_ticker(negative)  # Manual Focus exemption must not bypass the Discover gate.
+        ws.add_ticker('NONCANDIDATE')
+        before = list(ws.data['orders']['focus'])
+        value.state.orders = [order(str(i), ticker) for i,ticker in enumerate(
+            [new,existing,hidden,negative,'NONCANDIDATE',pending])]
+        value.state.orders.append(order('7', pending, status='WORKING', executions=[]))
+        app.account_changed()
+        assert ws.data['orders']['focus'] == [new, *before]
+        assert existing in ws.data['pinned'] and 'manual_focus_date' not in ws.data['statuses'][new]
+        assert ws.section(hidden) == 'excluded'
+        display = app.list_state('monitor')
+        assert {r['ticker'] for r in display['schwab']['rows'] if r['kind'] == 'sold'} >= {existing, new}
+        for ticker in [new, existing, hidden, negative, 'NONCANDIDATE', pending]:
+            symbol = ticker + '.US'
+            assert (symbol not in display['holding_symbols']) == (ticker in (new, existing))
+            assert (symbol in app.market.intraday.focus) == (ticker in (new, existing))
+            assert app.market.symbols.count(symbol) == 1
+        ws.move_member(new, 'discover', {new})
+        app.account_changed()
+        assert ws.section(new) == 'discover'
+        value.state.positions = [position(existing)]
+        app.account_changed()
+        assert existing + '.US' in app.list_state('monitor')['holding_symbols']
+        assert existing + '.US' in app.market.intraday.holdings
+        assert existing + '.US' not in app.market.intraday.focus
+        value.state.orders.append(order('8', new, day='2026-10-26T15:01:00Z'))
+        app.account_changed()
+        assert ws.section(new) == 'focus'
+    finally:
+        app.market.store.close()
+        app.market = None
+        await app.close()
+
+
 def test_monitor_schwab_scope_adds_entries_as_candidates_and_preserves_holding_priority(app_data):
     async def scenario():
         ws = Workspace(root=app_data / 'days')
@@ -235,7 +290,7 @@ def test_monitor_schwab_scope_adds_entries_as_candidates_and_preserves_holding_p
             assert app.alert_state()['unread'] == []
             assert 'holdings' not in app.list_state()
             assert app.view('XYZ.US', '5m')['app_mode'] == 'monitor'
-            with pytest.raises(ValueError, match='Choose Scan or Monitor'):
+            with pytest.raises(ValueError, match='Mode unavailable for this session'):
                 await app.switch_mode('trade')
             assert app.mode == 'monitor'
             assert (await app.api('/v1/schwab', {}))['rows'] == rows
@@ -256,3 +311,99 @@ def test_monitor_schwab_scope_adds_entries_as_candidates_and_preserves_holding_p
             await app.close()
             await value.close()
     asyncio.run(scenario())
+
+
+@pytest.mark.asyncio
+async def test_monitor_short_ticket_routes_use_strict_models_and_current_position():
+    server = Broker()
+    server.order_list = []
+    position = server.account['securitiesAccount']['positions'][0]
+    position.update(longQuantity=0, shortQuantity=0)
+    value = runtime(server)
+    service = SimpleNamespace(mode='monitor', schwab=SchwabService(value))
+    path = '/v1/trade/orders/'
+    data = {'symbol': 'NVDA', 'qty': 10}
+    try:
+        async with TestClient(TestServer(create_app(service))) as client:
+            assert (await client.post(path + 'market-short', json=data)).status == 201
+            pair = dict(data, sell_stop='98', buy_stop='103')
+            assert (await client.post(path + 'breakout-short', json=pair)).status == 201
+            position.update(shortQuantity=10)
+            assert (await client.post(path + 'market-buy', json=data)).status == 409
+            assert (await client.post(path + 'reduce', json=data)).status == 422
+            stop = dict(data, position=-10, price='103', timing='gtc')
+            assert (await client.post(path + 'position-stop', json=dict(stop, timing='DAY'))).status == 422
+            assert (await client.post(path + 'position-stop', json=stop)).status == 201
+            assert (await client.post(path + 'reduce', json=dict(data, position=-10))).status == 201
+            assert len(server.writes()) == 4
+    finally:
+        await value.close()
+
+
+@pytest.mark.asyncio
+async def test_trade_notices_follow_accepted_ids_only_and_are_not_replayed():
+    value = runtime()
+    trade = SchwabService(value)
+    service = SimpleNamespace(mode='monitor', schwab=trade, symbols=[], focus=('', '5m'), run_id=1, list_state=lambda: {})
+    async with TestClient(TestServer(create_app(service))) as client:
+        socket = await client.ws_connect('/v1/stream')
+        assert (await socket.receive_json())['type'] == 'list'
+        deadline = asyncio.get_running_loop().time() + 15
+        await trade.action('cancel', {}, '1')
+        trade.awaiting.update({'2': ('replace', deadline), '3': ('place', deadline),
+                               '4': ('place', 0), '6': ('place', deadline)})
+        value.state.orders = [order('1', status='WORKING'), order('8', status='WORKING'),
+                              order('2', status='AWAITING_STOP_CONDITION'), order('4', status='WORKING'),
+                              order('6', status='PENDING_ACTIVATION')]
+        trade.confirm_actions()
+        assert set(trade.awaiting) == {'1', '3'}
+        value.state.orders = [order('3', status='REJECTED')]
+        trade.confirm_actions()
+        assert set(trade.awaiting) == {'1'}
+        value.state.orders = [order('1', status='CANCELED')]
+        trade.confirm_actions()
+        assert not trade.awaiting
+        for oid, status in [('2', 'Replaced'), ('6', 'Waiting'), ('3', 'Rejected'), ('1', 'Canceled')]:
+            notice = await socket.receive_json(timeout=2)
+            assert notice['type'] == 'trade_notice' and notice['status'] == status
+            assert notice['order_id'] == oid and notice['symbol'] == 'XYZ'
+        await socket.close()
+        new_socket = await client.ws_connect('/v1/stream')
+        assert (await new_socket.receive_json())['type'] == 'list'
+        trade.notify('5', 'Working', order('5', status='WORKING'))
+        assert (await new_socket.receive_json(timeout=2))['order_id'] == '5'
+        await new_socket.close()
+    assert not trade.trade_watchers
+    await value.close()
+
+
+@pytest.mark.asyncio
+async def test_fill_snapshot_fallback_shares_stream_dedup_and_skips_baselines(monkeypatch):
+    value = runtime()
+    sounds = []
+
+    async def unavailable_sound():
+        sounds.append(1)
+        return False
+
+    monkeypatch.setattr(broker, 'play_fill_sound', unavailable_sound)
+    def ago(seconds):
+        return datetime.fromtimestamp(time.time() - seconds, timezone.utc).isoformat()
+
+    value.set_stream_status('connected')
+    value.state.subscribed_at = ago(10)
+    value.state.orders = [order('1', day=ago(2)), order('2', day=ago(30)),
+                          order('3', day=ago(1), status='PARTIALLY_FILLED'), order('4', day=ago(3))]
+    value.check_recent_fills(None, [])
+    value.check_recent_fills(ago(12), [])
+    assert not value.state.notified_fills
+    value.check_recent_fills(ago(5), [order('4', day=ago(3))])
+    await value.handle_fill({'3': {'SchwabOrderID': '1'}}, time.time()*1000, time.time()-10)
+    await asyncio.sleep(0)
+    assert value.state.notified_fills == {'1'} and sounds == [1]
+    assert value.health()['fill_sound_failed']
+    value.set_stream_status('disconnected')
+    assert value.health()['subscribed_at'] is None
+    value.check_recent_fills(ago(3), [])
+    assert value.state.notified_fills == {'1'}
+    await value.close()

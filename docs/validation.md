@@ -1,5 +1,44 @@
 # 验证记录
 
+## 2026-12-22 · 交易线编辑与当天清仓回归 Focus
+
+- macOS 上将选中线宽调至 0.8 CSS px 后构建通过，已核对 `ui/public/price-lines.js`，常态线及 Alert 线宽不变。本次微调未重跑测试或目测。
+- macOS，Python 3.13，`short-mode`。前端构建及 94 项 Node 测试通过，覆盖拖动偏移、Shift 切换、自动和手动比例恢复、方向键调价、双向草稿吸附、真实挂单实线限制及 K 线点击优先级。内置浏览器在本机 Monitor 打开 Long 草稿，确认数量、风险和预设显示，Esc 退出，控制台无错误。未在浏览器中实拖或肉眼检查 Alert 隐藏及线条粗细。
+- Schwab、名单、工作区、Scan 集成、盘中状态、Alert 和交易策略共 153 项定向测试通过，覆盖不合格清仓、重新持仓、活动委托、手动移出和再次平仓。在临时工作区用真实名单和账户快照核对回归、候选监控及订阅去重。
+- 纽约 12 月 21 日盘中，通过 LaunchAgent 重启本机正式服务。只读核对 Scan 和 Monitor，符合条件的真实清仓记录同时在 Holdings 和 Focus，盘中状态可用，有持仓或活动委托的股票继续由 Holdings 展示。当时没有不合格的真实清仓样本。未向券商下单、改单或撤单。
+
+## 2026-12-21 · Nasdaq 公司资料和财报请求超时修复
+
+- macOS、Python 3.13.18、aiohttp 3.14.5。只读检查本轮日志和正式 SQLite，修复前公司表最近成功于 12 月 17 日 07:14:56 UTC。内置浏览器打开 Screener 返回 7,097 行，12 月 14 日财报接口返回 JSON。用户终端使用同一套 aiohttp 请求访问 Screener，HTTP 7899 和 SOCKS5 7898 均约 0.15 秒完成 TLS，30 秒内均未读到 HTTP 响应头。
+- 用户在 Mac 终端固定 HTTP 7899，用 aiohttp 获取 2026-12-14 财报。原请求头、仅加语言、仅换 User-Agent 均超时。用完整 User-Agent 和英文 Accept-Language、移除 Origin 与 Referer 后，财报 0.65 秒解析出 17 条、Screener 0.99 秒解析出 6,716 个符号。两者均返回 HTTP 200。已核对正式请求头与该组完全一致。未单独归因到某个字段，未测试 curl 或 HTTP/2。
+- 用户通过 LaunchAgent 重启，后台于北京时间 17:57:57 自动更新正式 SQLite，写入 6,716 个符号，5,744 个有正市值。正式服务 `/v1/additional-info?symbol=AAPL.US` 返回新市值和 `companies_stale=false`。17:58:49 核对 2026-12-14 至 2027-02-04 全部 53 日财报已更新，诊断接口显示任务结束，三个错误字段均为 null。未等待下次纽约跨日调度。
+- 附加信息定向测试 26 项通过，含两个接口的请求头和代理、超时阶段、重试次数、错误信息不暴露请求细节、保留成功缓存。另 1 项 WebSocket 集成用例因沙箱禁止监听本机端口，在启动测试服务器时失败。未修改代理设置或 Massive。
+
+## 2026-12-21 · Schwab 交易反馈与当天 Fills
+
+- macOS，`short-mode`。用 LaunchAgent 平滑重启本机 8888 正式服务。只读检查 `/v1/schwab`，订阅、REST 和页面状态均正常。按纽约日期逐日核对本次返回的真实 Orders，含同单多次成交，Fills 分组后的分笔总数与原始成交条数一致，数量、金额及均价有效。
+- 当天尚无成交。在内置浏览器确认 Holdings 显示 Live，Fills 默认收起，展开显示 No fills today，Esc 关闭。开合前后标题行 y=55px、高 51px、宽 687px，无溢出。未用历史订单模拟当天实盘成交。
+- `npm run build --prefix ui`、交易与持仓前端 44 项、Schwab 网关、接入、交易策略与历史后端 206 项、`git diff --check` 通过。隔离用例覆盖不同步到达的回执与成交、撤单确认、推送去重、5 秒消失、跨日分笔与重连不重播。`afinfo` 确认双音 WAV 为 44.1 kHz、0.45 秒。
+- 未向券商下单、改单或撤单。真实成交的推送、端到端时延及扬声器听感需在实盘发生时核对。
+
+## 2026-12-20 · Monitor 交易区布局、Stop 开关与整股档位
+
+- macOS，`short-mode`，使用本机 8888 正式 Monitor 和内置浏览器。选取一只无持仓标的及一只已有 Stop 的多头持仓，检查草稿后按 Esc 退出。未启动模拟服务，未向券商提交、修改或撤销订单。
+- 540px 面板，120px 表头。通过页面元素尺寸核对价差、Ask/Bid、周期和 Chart Reset 的位置。16px 半粗总额、滑轨、12px 常规股数左侧对齐，Long 和 Send 分别向外补偿 6px，开仓与持仓组间隔 20px，动作按钮与周期控件外高均为 23px。四个 SVG 均由正式服务返回并与本地文件逐字节一致。
+- 在 540px 面板上复核 Reduce 和持仓 Stop。金额、平仓说明与 Go to Latest 底边齐平，12px 股数和 10px 比例的垂直中心均为 y=71px。持仓 Stop 的预设和时效组保留 8px 间距。Long / Short 的盾牌与 Go to Latest 中心在同一竖线上。读取 SVG 实际边界和样式，确认开启分别为红、蓝实心，关闭为灰色空心，预设字号 10px。鼠标和空格键均可切换。
+- 真实双边报价下核对 Long / Short 切换 Market 后的 Ask / Bid 预估，确认 Market 隐藏保护价预设和 Risk。持仓场景核对反向开仓禁用、Reduce 比例与金额、已有 Stop 的 E10 和 -30m 联动，确认仅选预设时 Auto 隐藏。
+- 当日触发价缺失时，Ask 19.44 对应 Long 默认 1,020 股（19,829）、最右 2,314 股（44,984），Bid 18.85 对应 Short 默认 1,060 股（19,981）、最右 2,387 股（44,995）。两边均确认关闭 Stop 后保留手选股数，金额旁显示 Market。
+- `npm run build --prefix ui`、`git diff --check` 通过。`node --test ui/tests/trade.test.mjs` 全部 32 项通过，离线补充缺价、整股档位、Risk、手动拖价及恢复、空头回补、单股和多张 Stop、母子单锁量等分支。
+- 实测 Long / Short 的 Day、ATR、E10、E20 水平内边距各 3px，按钮间距 2px。12px 盾牌与四个预设的垂直中心均为 y=74px。选中 E20 后其右边界与开关点击区左边界相接且无重叠。切换 Market 后预设隐藏，盾牌位置不变。未做截图或目测验证。
+- 当前真实标的缺当日 Regular 极值，未现场核对母子单 Risk 数值。未验证真实空头持仓、券商写操作或 Safari。
+
+## 2026-12-19 · Monitor 多空交易
+
+- 主仓库 `short-mode`。Python 3.13.18，Node 24.24.0，仓库 TypeScript 编译器。离线使用本机回环 HTTP、测试凭证和 MockTransport。没有启动正式服务，也没有连接真实账户或提交、修改、撤销真实订单。
+- `test_schwab`、`test_schwab_backend`、`test_schwab_history`、`test_trade_strategies` 共 204 项通过。覆盖多空指令、开仓金额和风险比例、平仓方向、保护单缩量与回读、原单被改动、撤单前成交、子单独立改单、时效、拒绝和未知结果、FIFO 及 HTTP 路由。
+- `trade`、`schwab-data`、`holdings-columns`、`list-interactions` 共 48 项通过。覆盖切股重置和反向禁用、双图线、Stop 开关、价位标尺与时效覆写、单张及多张 Stop、数量和防重复提交。完成 TypeScript 编译与类型检查。
+- 未做 Safari 视觉验收。真实账户卖空权限、借券、券商对空头母子单及延迟止损的接受情况、部分成交和回报时序均待实盘核对。保护单变更与市价平仓是分开的券商操作，不能保证同时完成。
+
 ## 2026-12-18 · Schwab Streaming 重连与 Intraday Reset
 
 - 本机正式 Monitor 在启用系统 SOCKS 时重试报 ImportError。安装 `python-socks[asyncio]` 并重启后 Streaming 和 REST 均为 connected。以真实 ENOV 核对显式 REST 刷新，随后收到更新的 Streaming Bid/Ask。隔离浏览器核对 Intraday Reset 在最新视图可点击并显示双边报价。

@@ -12,8 +12,13 @@ from ..network import create_session, proxy_url
 
 SCREENER = 'https://api.nasdaq.com/api/screener/stocks?tableonly=true&download=true'
 EARNINGS = 'https://api.nasdaq.com/api/calendar/earnings?date='
-HEADERS = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json',
-           'Origin': 'https://www.nasdaq.com', 'Referer': 'https://www.nasdaq.com/'}
+# Direct JSON requests, without a page Origin or Referer.
+HEADERS = {
+    'Accept': 'application/json',
+    'User-Agent': ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+                   'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'),
+    'Accept-Language': 'en-US,en;q=0.9',
+}
 TICKER = re.compile(r'[A-Z][A-Z0-9.-]{0,19}')
 # Recognized security markers begin a suffix, including attributes following it.
 # Do not split on arbitrary hyphens: those can be part of the company name.
@@ -149,10 +154,12 @@ class Nasdaq:
         for attempt in range(4):
             await asyncio.sleep(max(0, self.started + 1 - time.monotonic()))
             self.started = time.monotonic()
+            stage = 'before response headers'
             try:
                 async with self.session.get(url, proxy=proxy_url(), headers=HEADERS) as response:
                     if response.status != 200:
                         raise RequestFailure(f'Nasdaq HTTP {response.status}')
+                    stage = 'reading response body'
                     try:
                         return await response.json(content_type=None)
                     except ValueError:
@@ -160,5 +167,7 @@ class Nasdaq:
             except (aiohttp.ClientError, TimeoutError, RequestFailure) as error:
                 if attempt == 3:
                     message = str(error) if isinstance(error, RequestFailure) else type(error).__name__
+                    if isinstance(error, TimeoutError):
+                        message += f' {stage}'
                     raise RequestFailure(f'Nasdaq request failed ({message})') from None
                 await asyncio.sleep((2, 5, 10)[attempt])

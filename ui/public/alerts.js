@@ -92,6 +92,8 @@ export class AlertChart {
             }, true);
     }
     rows() {
+        if (this.panel.tradeDragging)
+            return [];
         const symbol = this.controller.symbol(this.panel);
         return symbol ? this.controller.value?.alerts.filter(alert => alert.symbol === symbol) ?? [] : [];
     }
@@ -139,6 +141,7 @@ export class AlertChart {
             return;
         // Pointerdown precedes the chart's mouse listeners, so alert gestures own this press.
         if (event.metaKey && event.altKey) {
+            this.panel.onTradeCandle?.();
             const price = this.panel.candles.coordinateToPrice(point.y);
             if (price != null) {
                 this.stop(event);
@@ -157,6 +160,7 @@ export class AlertChart {
             this.controller.choose('');
             return;
         }
+        this.panel.onTradeCandle?.();
         const previous = hits.findIndex(alert => alert.id === this.controller.selected);
         const alert = capsule ? this.rows().find(alert => alert.id === this.hovered) : hits[(previous + 1) % hits.length];
         const host = event.currentTarget;

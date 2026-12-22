@@ -253,11 +253,11 @@ async def test_market_buy_fixed_payload_and_amount_boundary(api):
 
 async def test_market_sell_uses_fresh_fractional_position_and_no_cancel(setup):
     runtime, broker, _ = setup
-    await runtime.trading.sell_market("NVDA", 10)
+    await runtime.trading.exit_market("NVDA", 10)
     payload = json.loads(broker.writes()[0].content)
     assert payload["orderLegCollection"][0]["instruction"] == "SELL"
     with pytest.raises(backend.BackendError, match="RISK_LIMIT_EXCEEDED"):
-        await runtime.trading.sell_market("NVDA", 11)
+        await runtime.trading.exit_market("NVDA", 11)
     assert [r.method for r in broker.writes()] == ["POST"]
 
 
@@ -266,7 +266,7 @@ async def test_large_market_sell_does_not_depend_on_quote_or_buy_limit(setup):
     position = broker.account["securitiesAccount"]["positions"][0]
     position.update(longQuantity="1000", marketValue="100000")
     broker.quote = {}  # Quote is unavailable; closing the held shares must still work.
-    result = await runtime.trading.sell_market("NVDA", 1000)
+    result = await runtime.trading.exit_market("NVDA", 1000)
     assert result["result"] == "accepted"
     assert len(broker.writes()) == 1
     assert not any(r.url.path.startswith("/marketdata/") for r in broker.requests)
@@ -287,13 +287,13 @@ async def test_short_position_cannot_be_sold(setup):
     runtime, broker, _ = setup
     broker.account["securitiesAccount"]["positions"][0].update(longQuantity=0, shortQuantity=5)
     with pytest.raises(backend.BackendError, match="RISK_LIMIT_EXCEEDED"):
-        await runtime.trading.sell_market("NVDA", 1)
+        await runtime.trading.exit_market("NVDA", 1)
     assert not broker.writes()
 
 
 async def test_breakout_native_oto_one_post(setup):
     runtime, broker, _ = setup
-    result = await runtime.trading.buy_breakout("NVDA", 10, Decimal("101"), Decimal("95"))
+    result = await runtime.trading.enter_breakout("NVDA", 10, Decimal("101"), Decimal("95"))
     assert result["order_id"] == "456"
     payload = json.loads(broker.writes()[0].content)
     assert payload["orderType"] == "STOP" and payload["orderStrategyType"] == "TRIGGER"
@@ -320,7 +320,7 @@ async def test_breakout_native_oto_one_post(setup):
 async def test_breakout_risk_rejections(setup, qty, buy, sell):
     runtime, broker, _ = setup
     with pytest.raises(backend.BackendError, match="RISK_LIMIT_EXCEEDED"):
-        await runtime.trading.buy_breakout("NVDA", qty, Decimal(buy), Decimal(sell))
+        await runtime.trading.enter_breakout("NVDA", qty, Decimal(buy), Decimal(sell))
     assert not broker.writes()
 
 
@@ -328,9 +328,9 @@ async def test_loss_limit_and_exact_ratio_boundary(setup, monkeypatch):
     runtime, broker, _ = setup
     monkeypatch.setattr(backend, "MAX_LOSS_PER_TRADE_USD", Decimal("9.99"))
     with pytest.raises(backend.BackendError, match="RISK_LIMIT_EXCEEDED"):
-        await runtime.trading.buy_breakout("NVDA", 1, Decimal("110"), Decimal("99"))
+        await runtime.trading.enter_breakout("NVDA", 1, Decimal("110"), Decimal("99"))
     monkeypatch.setattr(backend, "MAX_LOSS_PER_TRADE_USD", Decimal("11"))
-    await runtime.trading.buy_breakout("NVDA", 1, Decimal("110"), Decimal("99"))
+    await runtime.trading.enter_breakout("NVDA", 1, Decimal("110"), Decimal("99"))
     assert len(broker.writes()) == 1
 
 
@@ -360,11 +360,11 @@ async def test_updated_breakout_limit_boundaries(setup, monkeypatch, qty, buy, s
         bidPrice=str(Decimal(buy) - Decimal("0.5")),
     )
     if accepted:
-        await runtime.trading.buy_breakout("NVDA", qty, Decimal(buy), Decimal(sell))
+        await runtime.trading.enter_breakout("NVDA", qty, Decimal(buy), Decimal(sell))
         assert len(broker.writes()) == 1
     else:
         with pytest.raises(backend.BackendError, match="RISK_LIMIT_EXCEEDED"):
-            await runtime.trading.buy_breakout("NVDA", qty, Decimal(buy), Decimal(sell))
+            await runtime.trading.enter_breakout("NVDA", qty, Decimal(buy), Decimal(sell))
         assert not broker.writes()
 
 
@@ -372,19 +372,19 @@ async def test_updated_market_buy_limit(setup, monkeypatch):
     runtime, broker, _ = setup
     monkeypatch.setattr(backend, "MAX_ORDER_AMOUNT_USD", Decimal("45000"))
     broker.quote["NVDA"]["quote"]["askPrice"] = "450"
-    await runtime.trading.buy_market("NVDA", 100)
+    await runtime.trading.enter_market("NVDA", 100)
     broker.quote["NVDA"]["quote"]["askPrice"] = "450.0001"
     with pytest.raises(backend.BackendError, match="RISK_LIMIT_EXCEEDED"):
-        await runtime.trading.buy_market("NVDA", 100)
+        await runtime.trading.enter_market("NVDA", 100)
     assert len(broker.writes()) == 1
 
 
 async def test_no_low_price_or_breakout_deviation_rule(setup):
     runtime, broker, _ = setup
     broker.quote["NVDA"]["quote"].update(bidPrice="0.20", askPrice="0.21")
-    await runtime.trading.buy_breakout("NVDA", 1, Decimal("0.22"), Decimal("0.199"))
+    await runtime.trading.enter_breakout("NVDA", 1, Decimal("0.22"), Decimal("0.199"))
     broker.quote["NVDA"]["quote"].update(bidPrice="999", askPrice="1000")
-    await runtime.trading.buy_breakout("NVDA", 1, Decimal("1001"), Decimal("950"))
+    await runtime.trading.enter_breakout("NVDA", 1, Decimal("1001"), Decimal("950"))
     assert len(broker.writes()) == 2
 
 
@@ -393,7 +393,7 @@ async def test_invalid_quote_rejects_market_buy(setup, key, value):
     runtime, broker, _ = setup
     broker.quote["NVDA"]["quote"][key] = value
     with pytest.raises(backend.BackendError, match="VALIDATION_FAILED"):
-        await runtime.trading.buy_market("NVDA", 1)
+        await runtime.trading.enter_market("NVDA", 1)
     assert not broker.writes()
 
 
@@ -401,7 +401,7 @@ async def test_options_rejected(setup):
     runtime, broker, _ = setup
     broker.quote["NVDA"]["assetMainType"] = "OPTION"
     with pytest.raises(backend.BackendError, match="VALIDATION_FAILED"):
-        await runtime.trading.buy_market("NVDA", 1)
+        await runtime.trading.enter_market("NVDA", 1)
     assert not broker.writes()
 
 
@@ -515,7 +515,7 @@ async def test_write_timeout_never_retried_but_allows_new_manual_submission(setu
 
     async def execute():
         if method == "buy":
-            return await runtime.trading.buy_market("NVDA", 1)
+            return await runtime.trading.enter_market("NVDA", 1)
         if method == "replace":
             return await runtime.trading.replace_equity_stop(123, Decimal("92"))
         return await runtime.trading.cancel_order(123)
@@ -545,7 +545,7 @@ async def test_write_error_mapping_without_retry(setup, status, code):
     runtime, broker, _ = setup
     broker.write_status = status
     with pytest.raises(backend.BackendError, match=code):
-        await runtime.trading.buy_market("NVDA", 1)
+        await runtime.trading.enter_market("NVDA", 1)
     assert len(broker.writes()) == 1
 
 
@@ -622,7 +622,7 @@ async def test_missing_location_is_unknown(setup, location):
     runtime, broker, _ = setup
     broker.location = location
     with pytest.raises(backend.BackendError, match="ORDER_RESULT_UNKNOWN"):
-        await runtime.trading.buy_market("NVDA", 1)
+        await runtime.trading.enter_market("NVDA", 1)
     assert len(broker.writes()) == 1
 
 
@@ -648,10 +648,10 @@ def test_absolute_location_and_decimal_serialization():
 async def test_concurrent_duplicate_trade_rejected(setup):
     runtime, broker, _ = setup
     broker.block_write = asyncio.Event()
-    first = asyncio.create_task(runtime.trading.buy_market("NVDA", 1))
+    first = asyncio.create_task(runtime.trading.enter_market("NVDA", 1))
     await broker.started_write.wait()
     with pytest.raises(backend.BackendError, match="ORDER_CONFLICT"):
-        await runtime.trading.buy_market("NVDA", 1)
+        await runtime.trading.enter_market("NVDA", 1)
     broker.block_write.set()
     await first
     assert len(broker.writes()) == 1
@@ -1040,14 +1040,14 @@ async def test_stream_run_reconnects_and_passes_heartbeat_settings(setup, monkey
 async def test_cancelled_write_is_unknown_and_releases_inflight_lock(setup):
     runtime, broker, _ = setup
     broker.block_write = asyncio.Event()
-    task = asyncio.create_task(runtime.trading.buy_market("NVDA", 1))
+    task = asyncio.create_task(runtime.trading.enter_market("NVDA", 1))
     await broker.started_write.wait()
     task.cancel()
     with pytest.raises(backend.BackendError, match="ORDER_RESULT_UNKNOWN"):
         await task
     assert len(broker.writes()) == 1
     broker.block_write.set()
-    assert (await runtime.trading.buy_market("NVDA", 1))["result"] == "accepted"
+    assert (await runtime.trading.enter_market("NVDA", 1))["result"] == "accepted"
     assert len(broker.writes()) == 2
 
 

@@ -1,5 +1,5 @@
 import type { Panel } from './chart.js';
-import { $, dayKey, type View } from './types.js';
+import { $, dayKey, type Row, type View } from './types.js';
 import { numeric, editableStop, activeOrders, flattenOrders, pendingBreakout, type SchwabState, type Order } from './schwab-data.js';
 import { palette } from './palette.js';
 import { TradeLines, type TradeLine } from './trade-lines.js';
@@ -113,23 +113,42 @@ export class TradeController {
     private replacements = new Map<string, string>();
     private mode: OrderMode | null = null;
     private lines: TradeLines[];
+    private activeLine?: TradeLine;
+    onLineSelect?: () => void;
     private rulerScale = quantityScale(0, 1);
     constructor(panels: Panel[], private appMode: () => string, private notify?: (notice: TradeNotice) => void) {
-        this.lines = panels.map(panel => new TradeLines(panel, (line, price) => {
-            if (this.busy) return;
-            if (line.order) {
-                this.selectOrder(line.order);
-                const changed = Number(price) !== Number(line.order.stop_price);
-                if (this.selected().entry?.parent.order_id === line.order.order_id) this.manualTrigger = changed;
-                else this.manualStop = changed || this.level !== null;
-                if (changed) this.previews.set(line.key, price);
-                else this.previews.delete(line.key);
-            } else {
-                if (line.key === 'entry') { this.manualTrigger = true; this.trigger = price; }
-                else { this.manualStop = true; this.stop = price; }
-            }
-            this.render();
-        }, line => { if (line.order && !this.busy) { this.selectOrder(line.order); this.render(); } }));
+        const intraday = panels.find(panel => !panel.daily)!;
+        const scale = intraday.chart.priceScale('right');
+        let restoreAuto = false;
+        const dragging = (active: boolean) => {
+            if (active) restoreAuto = scale.options().autoScale;
+            if (restoreAuto) scale.setAutoScale(!active);
+            for (const panel of panels) panel.tradeDragging = active;
+            if (!active) this.lines.forEach(layer => layer.requestUpdate());
+        };
+        this.lines = panels.map(panel => {
+            panel.onTradeCandle = row => this.snap(row);
+            return new TradeLines(panel, (line, price) => this.changeLine(line, price), line => {
+                this.onLineSelect?.();
+                if (line.order) this.selectOrder(line.order);
+                this.activeLine = line;
+                this.render();
+            }, dragging);
+        });
+        document.addEventListener('keydown', event => {
+            const line = this.activeLine;
+            if (!line || this.appMode() !== 'monitor' || event.isComposing || event.metaKey || event.ctrlKey ||
+                event.altKey || event.shiftKey || !['ArrowUp', 'ArrowDown'].includes(event.key) ||
+                (event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (intraday.tradeDragging || panels.some(panel => panel.dailyView?.isPreviewing)) return;
+            const cents = Math.round(line.price * 100) + (event.key === 'ArrowUp' ? 1 : -1);
+            if (cents > 0) this.changeLine(line, (cents / 100).toFixed(2));
+        }, true);
+        document.addEventListener('pointerdown', event => {
+            if (this.activeLine && !(event.target as Element).closest('#daily-chart,#intraday-chart')) this.snap();
+        }, true);
         const ruler = $('trade-ruler') as HTMLInputElement;
         ruler.oninput = () => {
             if (ruler.disabled) return;
@@ -183,7 +202,44 @@ export class TradeController {
         $('trade-submit').onclick = () => void this.submit();
         $('trade-checked').onclick = () => { this.unknown = false; this.message = ''; this.cancelRequested = []; this.render(); };
         $('trade-refresh').onclick = () => { void tradeRequest('orders').catch(error => { if (!this.unknown) this.message = (error as Error).message; this.render(); }); };
-        document.addEventListener('keydown', event => { if (event.key === 'Escape') { this.lines.forEach(layer => layer.cancelDrag()); this.reset(); this.render(); } });
+        document.addEventListener('keydown', event => { if (event.key === 'Escape') { this.reset(); this.render(); } });
+    }
+    cancelDrag() { this.lines.forEach(layer => layer.endDrag(true)); }
+    private changeLine(line: TradeLine, price: string) {
+        if (this.busy) return;
+        if (line.order) {
+            this.selectOrder(line.order);
+            const changed = Number(price) !== Number(line.order.stop_price);
+            if (this.selected().entry?.parent.order_id === line.order.order_id) this.manualTrigger = changed;
+            else this.manualStop = changed || this.level !== null;
+            if (changed) this.previews.set(line.key, price);
+            else this.previews.delete(line.key);
+        } else {
+            if (line.key === 'entry') { this.manualTrigger = true; this.trigger = price; }
+            else { this.manualStop = true; this.stop = price; }
+        }
+        this.render();
+    }
+    private snap(row?: Pick<Row, 'high' | 'low'>) {
+        const line = this.activeLine;
+        if (!line) return false;
+        if (!row || !line.draft || this.appMode() !== 'monitor') {
+            this.activeLine = undefined;
+            this.render();
+            return !row;
+        }
+        const order = line.order;
+        const entry = order ? ['BUY', 'SELL_SHORT'].includes(order.instruction ?? '') : line.key === 'entry';
+        const short = order ? ['SELL_SHORT', 'BUY_TO_COVER'].includes(order.instruction ?? '') :
+            this.entering() ? this.mode === 'short' : this.position() < 0;
+        let price = short ? row.high + .01 : row.low - .01;
+        if (entry) {
+            const quote = numeric(short ? this.quote.bid : this.quote.ask);
+            if (quote == null || quote <= 0) return true;
+            price = short ? Math.min(row.low, quote) - .01 : Math.max(row.high, quote) + .01;
+        }
+        if (price >= .01) this.changeLine(line, price.toFixed(2));
+        return true;
     }
     private row() { return this.state?.rows.find(r => r.symbol === this.symbol); }
     private orders() { const row = this.row(); return row ? activeOrders(row) : []; }
@@ -199,6 +255,7 @@ export class TradeController {
         return held > 0 ? String(Math.max(1, Math.floor(held * percent / 100))) : '';
     }
     private reset(mode: OrderMode | null = null) {
+        this.activeLine = undefined;
         this.mode = mode;
         this.selectedOrder = null;
         this.bracket = true;
@@ -455,7 +512,7 @@ export class TradeController {
         $('intraday-last-price').hidden = showQuotes;
         const ticket = $('trade-ticket');
         ticket.hidden = !visible;
-        if (!visible) { $('trade-feedback').hidden = true; this.lines.forEach(layer => layer.update([])); return; }
+        if (!visible) { this.activeLine = undefined; $('trade-feedback').hidden = true; this.lines.forEach(layer => layer.update([])); return; }
         const orders = this.orders();
         const { entry, stop: pending } = this.selected(orders);
         const active = this.mode != null || !!entry, entering = this.entering(), positionStop = this.mode === 'stop';
@@ -599,6 +656,7 @@ export class TradeController {
             if (breakout && reference != null && reference > 0) values.push({ key: 'entry', price: reference, color: short ? palette.red : palette.blue, editable: !this.busy, draft: true });
             if ((breakout || (positionStop && !pending && !chooseStop)) && stop != null && stop > 0) values.push({ key: 'stop', price: stop, color: short ? palette.blue : palette.red, editable: !this.busy, draft: true });
         }
-        this.lines.forEach(layer => layer.update(values));
+        this.activeLine = values.find(line => line.editable && line.key === this.activeLine?.key);
+        this.lines.forEach(layer => layer.update(values, this.activeLine?.key));
     }
 }

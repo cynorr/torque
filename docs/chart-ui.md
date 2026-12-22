@@ -158,6 +158,8 @@ Alert 在 Scan/Monitor 的创建、选择、改价、删除与跨图同步只在
 
 ## Trade ticket
 
+During [trade line editing](schwab.md#交易线编辑), a drag locks the Intraday price axis until release or cancellation. A candle click used for price selection takes precedence over linked day navigation.
+
 The Monitor ticket fits within the shared [chart header](#headers-and-information) at the [Monitor minimum panel width](ui.md#宽度与视觉). See [UI / Trade 图形](ui.md#trade-图形) for line appearance and [Schwab 账户与交易](schwab.md) for strategy and Send semantics.
 
 The top-left Price slot shows the Schwab spread percentage, Ask/Bid and absolute spread when both prices are available for the selected symbol. Price fills the slot while either side is missing. Spread percentage uses 24px text, followed by two 14px Ask/Bid rows in 12px text and the 11px absolute spread aligned with Bid near the bottom. Gaps are 8px. Spread warnings and estimate semantics belong to [Schwab 账户与交易](schwab.md#交易区与图上操作).

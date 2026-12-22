@@ -12,7 +12,7 @@ Additional Info 的唯一需求见 [docs/additional-info.md](../docs/additional-
 - 列表快照发布全局 Quote 健康和逐股报价故障。历史状态只由图表和诊断入口计算，名单刷新不逐股读取历史诊断。Schwab 账户告警读取状态投影，交易网关不参与界面告警。
 
 - 显式 Refresh 与跨日首次分类共用人工状态清理，不重复准备 Ready 数据；清理后 Focus 接受自动淘汰。普通重分类与用户 Refresh 分开，详细边界见 List 设计。
-- Workbench 基于 Schwab 账户投影分配盘中监控角色，规则见 [Intraday State](../docs/intraday-state.md)。
+- Workbench 根据[清仓回归 Focus](../docs/list-design.md#清仓回归-focus)更新成员和显示屏蔽，基于 Schwab 账户投影分配盘中监控角色，规则见 [Intraday State](../docs/intraday-state.md)。
 - 网页重新授权由 `http_api.py` 接入，`TokenManager` 管理会话和凭证，沿用后台恢复任务。见 [Schwab 后端认证](../docs/schwab-backend.md#44-手动重新授权)。
 - Schwab Runtime 按订单去重完全成交及提示音。SchwabService 跟踪本机交易回执，http_api.py 仅向在线连接发送交易状态。见 [Trade Feedback](../docs/schwab.md#trade-feedback)。
 - Schwab Streaming 沿用系统代理和单连接重连。Monitor 显式刷新用 REST 建立该股票的报价起点，沿用后续 Streaming 增量。见 [Schwab 后端报价](../docs/schwab-backend.md#77-手动刷新)。

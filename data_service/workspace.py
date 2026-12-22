@@ -259,6 +259,22 @@ class Workspace:
         self.save(previous)
         return True
 
+    def restore_focus(self, tickers):
+        """Promote newly closed Discover members without a manual classification exemption."""
+        incoming = sorted(t for t in tickers if self.section(t) == 'discover')
+        if not incoming:
+            return
+        previous = deepcopy(self.data)
+        for ticker in incoming:
+            self._remove_order(ticker)
+            self._unpin(ticker)
+            state = self.data['statuses'][ticker]
+            state.update(status='focus', status_at=self.date)
+            state.pop('manual_discover_date', None)
+            state.pop('manual_section_date', None)
+        self.data['orders']['focus'][:0] = incoming
+        self.save(previous)
+
     def hide_ticker(self, ticker):
         if ticker not in self.data['statuses']:
             raise ValueError('Ticker is not in the workspace')

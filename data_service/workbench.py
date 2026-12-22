@@ -23,7 +23,7 @@ from .additional_info import AdditionalInfo
 from .alerts import AlertEngine
 from .alerts.engine import symbol_key
 from .alerts.sound import AlertSound
-from .list_rules import apply_rules, focus_classification, matches_filters
+from .list_rules import NEGATIVE_ROLES, apply_rules, focus_classification, matches_filters
 from .features.events import days_to_earnings
 
 log = logging.getLogger(__name__)
@@ -49,6 +49,8 @@ class Workbench:
             self.schwab.reference = self.trade_reference
             self.schwab.review = self.review
         self.schwab_task = None
+        self.discover_eligible = set()
+        self.returned_exits = {}
         self.focus = ('', '5m')
         self.instance_id = self.run_id = uuid.uuid4().hex
         self.started_at = int(time.time())
@@ -73,6 +75,9 @@ class Workbench:
                 not self.mock and self.only is None) else []
             self.market.update_quote_symbols(symbols)
 
+    def sold_candidate(self, row):
+        return row['kind'] == 'sold' and not row['orders'] and row['ticker'] in self.discover_eligible
+
     def refresh_alert_scope(self):
         now = int(self.market.now()) if self.market else int(time.time())
         account_rows = self.schwab.portfolio_rows(now) if self.schwab else []
@@ -85,7 +90,8 @@ class Workbench:
             if self.market.intraday:
                 open_symbols = self.schwab.held_symbols() if self.schwab else set()
                 entries = {row['symbol'] for row in account_rows if row['kind'] == 'entry'}
-                self.market.intraday.scope((focus - account_symbols) | entries, open_symbols)
+                blocked = {row['symbol'] for row in account_rows if not self.sold_candidate(row)}
+                self.market.intraday.scope((focus - blocked) | entries, open_symbols)
         if self.alerts:
             known = self.schwab is None or self.schwab.runtime.state.account_updated_at is not None
             self.alerts.maintain(focus, known, holdings=account_symbols)
@@ -131,8 +137,16 @@ class Workbench:
         self.workspace_changed()
 
     def workspace_changed(self):
-        if self.only is None and self.has_snapshot(self.workspace.date) and self.workspace.reclassify(self.list_snapshot(self.workspace.date), self.preferences):
-            return  # The save callback publishes the completed classification.
+        self.discover_eligible = set()
+        if self.only is None and self.has_snapshot(self.workspace.date):
+            snapshot = self.list_snapshot(self.workspace.date)
+            if self.workspace.reclassify(snapshot, self.preferences):
+                return  # The save callback publishes the completed classification.
+            # Retained and manually added Focus members may not qualify for Discover.
+            negative = {tag['id'] for tag in self.preferences['tags'] if tag_role(tag) in NEGATIVE_ROLES}
+            self.discover_eligible = {ticker for ticker in candidates(snapshot)
+                                      if self.workspace.section(ticker) in ('focus', 'discover')
+                                      and negative.isdisjoint(self.workspace.data['statuses'][ticker]['tags'])}
         if self.review:
             self.review.read_focus()
         context = self._list_context()
@@ -274,6 +288,19 @@ class Workbench:
             self.market = None
 
     def account_changed(self):
+        if self.schwab.runtime.state.account_updated_at:
+            now = int(self.market.now()) if self.market else int(time.time())
+            # Don't undo a user's Release on each account refresh. A later exit is a new event.
+            exits = {row['ticker']: max(e['time'] for e in row['sold_today']['executions'])
+                     for row in self.schwab.portfolio_rows(now) if self.sold_candidate(row)}
+            incoming = [ticker for ticker, stamp in exits.items() if self.returned_exits.get(ticker) != stamp]
+            if incoming:
+                try:
+                    self.workspace.restore_focus(incoming)
+                except OSError:
+                    log.warning('Could not restore closed positions to Focus')
+                else:
+                    self.returned_exits.update(exits)
         self.refresh_alert_scope()
 
     async def close(self):
@@ -416,7 +443,8 @@ class Workbench:
                     'review': self.review.list_state()}
         massive = self.pipeline.state() if self.pipeline else None
         now = int(self.market.now()) if self.market else int(time.time())
-        holding_symbols = self.schwab.symbols(now) if self.schwab else []
+        holding_symbols = [row['symbol'] for row in self.schwab.portfolio_rows(now)
+                           if not self.sold_candidate(row)] if self.schwab else []
         current_scan = mode == 'scan' and self.selected_date == self.workspace.date and not self.scan_mock
         quote_status = self.market.quote_status() if self.market and (mode == 'monitor' or current_scan) else {}
         return {'board': self.focus_board() if mode == 'monitor' else self.scan_board(),

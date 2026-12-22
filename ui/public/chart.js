@@ -52,6 +52,8 @@ export class Panel {
     hoveredTime;
     precision = 2;
     tradePrices = [];
+    tradeDragging = false;
+    onTradeCandle;
     dailyView;
     priceDayMarkersVisible = false;
     redrawDayMarkers;
@@ -138,6 +140,13 @@ export class Panel {
             if (this.dailyView?.isPreviewing)
                 return;
             const row = param.seriesData.get(this.candles);
+            if (this.onTradeCandle) {
+                const y = param.point?.y;
+                const hit = row && (param.paneIndex ?? 0) === 0 && y != null &&
+                    y >= this.candles.priceToCoordinate(row.high) - 3 && y <= this.candles.priceToCoordinate(row.low) + 3;
+                if (this.onTradeCandle(hit ? row : undefined))
+                    return;
+            }
             if (row)
                 this.onSelect({ ...row, time: Number(row.time), volume: null });
         });

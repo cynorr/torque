@@ -19,6 +19,7 @@
 - 变更行为同步 behavior；变更职责/契约同步 development；UI 同步 ui 总入口及对应的唯一详细规范，不复制完整规则。验证记录写日期、环境、覆盖和未覆盖范围。
 - Android 原生 App 是后续确定目标，iOS 可能接入。维护跨平台的产品语义、图形含义与数据契约，平台绘制和交互细节另行适配；Logo/Icon 只维护一份当前规范，不在 AGENTS.md 复制数值，不提前引入移动端原生框架。Alert 后台声音按其独立需求实现，不依赖原生通知应用。
 - Schwab 的原生账户、只读历史生命周期与显式交易流程由 `schwab.py` 维护，`schwab_history.py` 独立归一成交并计算 FIFO 展示字段。行情参考复用 Longbridge 图表缓存。固定网关函数单次写入，母子单按当前券商订单关系处理。唯一语义见 [Schwab 账户与交易](docs/schwab.md)。交易验证不向真实券商提交、修改或撤销订单，用户本轮明确授权的范围除外。
+- [交易线编辑](docs/schwab.md#交易线编辑)只改草稿。按[清仓回归 Focus](docs/list-design.md#清仓回归-focus)处理名单归属、显示及候选监控，行情和提醒按 symbol 去重。
 - 订单回执、成交提醒与音效、当天 Fills 和 Schwab 连接状态的产品规则只在 [Trade Feedback](docs/schwab.md#trade-feedback) 维护。
 - 买卖数量共用前端整股档位，开仓档位和金额预估共用参考价，交易语义见 [Schwab 交易区](docs/schwab.md#交易区与图上操作)。Trade 控件在独立区域内布局，见 [Chart UI](docs/chart-ui.md#trade-ticket)。调整交易区时保留 Intraday 双边报价和价差展示，图标见 [Logo / Icon](docs/ui.md#logo--icon)。三种模式共用 List 顶栏与 Chart、List 分界高度，见 [List UI](docs/ui.md#宽度与视觉)。
 - TypeScript 改动后 npm run build --prefix ui；数据/调度改动只做相关的必要真实数据验证与定向用例。历史记录不能当成本轮 live 证据。

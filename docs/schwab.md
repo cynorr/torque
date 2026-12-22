@@ -97,6 +97,9 @@ Buy、Sold、Short、Cover、Entry、Stop 明细均使用透明背景，共用�
 
 Sold Today 的显示范围沿用当前订单中完全成交股票 SELL 或 BUY_TO_COVER 的最后 execution 纽约日期；有余仓时卖出位于同一 Holding 下拉，无余仓且无活动开仓单时灰色尾行。当天清仓再买回仍只显示一条当前 symbol 主行，其旧轮次明细保留在下拉，Sold 统计新轮次。纽约跨日移除昨日纯清仓行。
 
+### 当天清仓与 Focus
+
+纽约当天已完全平仓且没有活动委托时，Holdings 保留灰色 Sold Today 尾行。符合 [Discover 资格](list-design.md#清仓回归-focus) 的股票同时显示在 Focus，沿用正常筛选、导航和候选提醒。两行独立选中，成交和财务数据只计入 Holdings，行情与手动提醒按 symbol 共用。重新挂单或出现余仓时由 Holdings 接管显示。
 ## 行情与报警
 
 Schwab 一条 Streaming 连接，继续订阅 ACCT_ACTIVITY 与 LEVELONE_EQUITIES 的 symbol / bid / ask。启动即覆盖完整 Focus，再追加当前 Schwab 持仓、活动 Entries、当天卖出记录和当前选择；差集使用原 SUBS/ADD，重连恢复，MVP 不另加自动退订。不为订阅 Focus 逐股发 REST Quote。选股时初始化该股票的报价。Monitor 的 Intraday Reset 按钮或 R 用 REST 刷新当前股票的 Bid/Ask，后续实时推送继续更新。提交前沿用原 REST 校验。
@@ -124,6 +127,20 @@ Monitor 使用 Daily/Intraday 图表。当前股票的 Schwab Ask 和 Bid 均可
 - 双图共用草稿。直接拖活动独立 Stop 或已激活子单，再点 Send 对原 ID 做一次 PUT。未成交母子单数量锁定。只改保护价时原生替换子单。改触发价时先验证母单零成交和当前子单身份，撤销母单，确认整组撤销且零成交，再复核方向和报价并重建同数量、原时效的一组。失败或结果未知时停止。
 - 价差按 (Ask − Bid) / Bid × 100% 计算。严格超过 `SPREAD_WARNING_PERCENT`（默认 0.5%）时红色加粗，仅影响显示。母子单 Risk 按入场价与保护价的方向性价差计算，百分比以入场价为分母。Reduce 和持仓 Stop 显示平仓方向 Sell 或 Cover，分别配 Market 或当前保护价。
 
+### 交易线编辑
+
+Monitor 的 Daily 和 Intraday 共用一条选中线和一份价格草稿。仅可编辑的 Entry 和保护 Stop 能选中，Market 报价线只读。重合时重复点击轮换，点空白取消选中并保留草稿，Esc 退出编辑。切股及订单失效清除对应选择。
+
+- 按下交易线后锁定 Intraday 价格轴，拖动保留鼠标与线的初始偏移。松开或取消后恢复先前的自动或手动比例。Daily 原有固定比例不变。拖动期间双图暂时隐藏手动 Alert，后台检测照常运行。
+- 按住 Shift 时按正常价格位移的 1/5 微调，途中按下、松开都从当前位置继续移动。保留不足一美分的移动量，报价精度为 $0.01。选中线后单按 ↑ / ↓ 调整一美分，优先于名单切股。
+- 选中新草稿或已改价的挂单虚线，再点任一图主价格区的 K 线，只修改选中价格并保留选择。此次点击不触发交易日联动。真实挂单实线须先拖动或按方向键改价，不能直接吸附。F 预览中的 Daily 保持只读。
+
+| 方向 | 入场触发价 | 保护价 |
+| --- | --- | --- |
+| Long | `max(High + 0.01, Ask + 0.01)` | `Low − 0.01` |
+| Short | `min(Low − 0.01, Bid − 0.01)` | `High + 0.01` |
+
+High / Low 取所点 K 线，Ask / Bid 取当前 Schwab 报价。入场所需报价缺失时保留原价。自动预设公式不变。吸附与键盘调整沿用手动草稿规则，保留数量与时效。价格关系不合法时禁用 Send，所有改价都须显式 Send 才提交。
 ## 减仓与保护单
 
 Send 时刷新持仓与订单，核对有符号的持仓快照。平多用 SELL，平空用 BUY_TO_COVER。未触发入场单的等待子单不占现有仓位。存在其他平仓委托、部分成交或未决冲突时先核对订单。

@@ -18,8 +18,8 @@ export function horizontalLines(rows) {
             for (const row of rows()) {
                 if (row.y == null)
                     continue;
-                const width = row.dash === 'alert' ? Math.max(1, Math.round(verticalPixelRatio)) : 1;
-                const y = Math.round(row.y * verticalPixelRatio) + (width % 2 ? .5 : 0);
+                const width = row.selected ? 0.8 * verticalPixelRatio : row.dash === 'alert' ? Math.max(1, Math.round(verticalPixelRatio)) : 1;
+                const y = Math.round(row.y * verticalPixelRatio) + (Math.round(width) % 2 ? .5 : 0);
                 if (y < 0 || y > bitmapSize.height)
                     continue;
                 ctx.lineWidth = width;

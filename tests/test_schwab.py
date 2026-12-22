@@ -14,11 +14,13 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from data_service import schwab_backend as broker
 from data_service.http_api import create_app
+from data_service.market import MarketService
 from data_service.schwab import SchwabService, portfolio
 from data_service.storage import Bar
 from data_service.workbench import Workbench
 from data_service.workspace import Workspace
 from test_scan_integration import app_data, mock_data, FakeBroker
+from test_list_rules import real_data, saved_real_workspace
 from test_schwab_backend import Broker, MemoryStore as AuthStore
 
 
@@ -196,6 +198,55 @@ async def test_schwab_reauthorization_requires_loopback_origin_and_consumes_call
         assert value.refresh_requested.is_set() == (token_status == 200)
     finally:
         await value.close()
+
+
+@pytest.mark.asyncio
+async def test_flat_exits_use_real_discover_rules_and_respect_release(saved_real_workspace):
+    ws = saved_real_workspace
+    value = runtime()
+    app = Workbench(ws, ws.root.parent, ws.root.parent / 'daily.sqlite3', None,
+                    schwab_factory=lambda: SchwabService(value))
+    now = int(datetime(2026, 10, 26, 15, tzinfo=timezone.utc).timestamp())
+    app.market = MarketService(ws.tickers(), ws.root.parent, clock=lambda: now, intraday=True)
+    try:
+        new, existing, hidden, pending = sorted(t for t in app.discover_eligible if ws.section(t) == 'discover')[:4]
+        negative = next(t for t, state in ws.data['statuses'].items()
+                        if state['status'] == 'excluded' and state['section'] != 'hidden')
+        ws.hide_ticker(hidden)
+        ws.add_ticker(existing)
+        ws.pin_ticker(existing, True)
+        ws.add_ticker(negative)  # Manual Focus exemption must not bypass the Discover gate.
+        ws.add_ticker('NONCANDIDATE')
+        before = list(ws.data['orders']['focus'])
+        value.state.orders = [order(str(i), ticker) for i,ticker in enumerate(
+            [new,existing,hidden,negative,'NONCANDIDATE',pending])]
+        value.state.orders.append(order('7', pending, status='WORKING', executions=[]))
+        app.account_changed()
+        assert ws.data['orders']['focus'] == [new, *before]
+        assert existing in ws.data['pinned'] and 'manual_focus_date' not in ws.data['statuses'][new]
+        assert ws.section(hidden) == 'excluded'
+        display = app.list_state('monitor')
+        assert {r['ticker'] for r in display['schwab']['rows'] if r['kind'] == 'sold'} >= {existing, new}
+        for ticker in [new, existing, hidden, negative, 'NONCANDIDATE', pending]:
+            symbol = ticker + '.US'
+            assert (symbol not in display['holding_symbols']) == (ticker in (new, existing))
+            assert (symbol in app.market.intraday.focus) == (ticker in (new, existing))
+            assert app.market.symbols.count(symbol) == 1
+        ws.move_member(new, 'discover', {new})
+        app.account_changed()
+        assert ws.section(new) == 'discover'
+        value.state.positions = [position(existing)]
+        app.account_changed()
+        assert existing + '.US' in app.list_state('monitor')['holding_symbols']
+        assert existing + '.US' in app.market.intraday.holdings
+        assert existing + '.US' not in app.market.intraday.focus
+        value.state.orders.append(order('8', new, day='2026-10-26T15:01:00Z'))
+        app.account_changed()
+        assert ws.section(new) == 'focus'
+    finally:
+        app.market.store.close()
+        app.market = None
+        await app.close()
 
 
 def test_monitor_schwab_scope_adds_entries_as_candidates_and_preserves_holding_priority(app_data):

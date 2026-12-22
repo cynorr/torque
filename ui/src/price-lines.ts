@@ -14,13 +14,13 @@ export function priceAtPointer(panel: Panel, event: Pick<PointerEvent, 'clientY'
     return pane ? panel.candles.coordinateToPrice(event.clientY - pane.getBoundingClientRect().top) : null;
 }
 export function nearPriceLine(coordinate: number | null, y: number) { return coordinate != null && Math.abs(coordinate - y) <= 6; }
-export function horizontalLines(rows: () => { y: number | null; color: string; dash?: 'alert' | 'trade' }[]): IPrimitivePaneRenderer {
+export function horizontalLines(rows: () => { y: number | null; color: string; dash?: 'alert' | 'trade'; selected?: boolean }[]): IPrimitivePaneRenderer {
     return { draw: target => target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
         const dashGap = 6 * horizontalPixelRatio;
         for (const row of rows()) {
             if (row.y == null) continue;
-            const width = row.dash === 'alert' ? Math.max(1, Math.round(verticalPixelRatio)) : 1;
-            const y = Math.round(row.y * verticalPixelRatio) + (width % 2 ? .5 : 0);
+            const width = row.selected ? 0.8 * verticalPixelRatio : row.dash === 'alert' ? Math.max(1, Math.round(verticalPixelRatio)) : 1;
+            const y = Math.round(row.y * verticalPixelRatio) + (Math.round(width) % 2 ? .5 : 0);
             if (y < 0 || y > bitmapSize.height) continue;
             ctx.lineWidth = width;
             ctx.setLineDash(row.dash ? [row.dash === 'trade' ? 2 * dashGap : dashGap, dashGap] : []);

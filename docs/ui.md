@@ -185,7 +185,7 @@ Symbol 未读图形统一使用 [Symbol row template](#symbol-row-template)，�
 - Scan 顶部分界线上方的末行左侧为 Discover / Focus / Excluded，右侧为透明背景的日期下拉与 Refresh。日期文本用与 Tag 一致的小号中性灰，日期和 RFL 下拉共用小 V 指示。准备阶段在中部显示。分界线下方依次为 Filter/Tag 工具栏、可展开的编辑区及列头。
 - Review 的 Refresh 左侧沿用 Scan 的日期文字样式，显示最近一次成功同步成交的日期。分界线下直接显示分组，省去单列的 Symbol 列头及其横线。
 - Discover 与全部 Excluded 仅 Scan 展示本地 Massive Daily；明确加入 Focus 后开始实时监控。
-- 所有常规 List（Scan 与 Monitor）在前端屏蔽当前 Holdings 已有 symbol，含仅保留当天的清仓批次；可见计数、筛选、搜索、导航和单只操作使用同一屏蔽结果。后端名单、归属、Tag、订阅与原有顺序不变。
+- Scan 与 Monitor 按账户屏蔽名单统一处理可见计数、筛选、搜索、导航和单只操作。符合[清仓回归 Focus](list-design.md#清仓回归-focus)规则的股票可与 Holdings 灰行同时显示。
 - 同 ticker 的 Holdings 仍为独立实时选择。WS 选择携带 `source=holdings` 或 `source=watchlist`；名单刷新、折叠和筛选不得抢走已选持仓的图表。
 - 切换模式同步已打开客户端的展示，后台 Focus 行情和账户刷新持续运行。合成 Scan 标记 MOCK，独立模拟器标记 SIM。
 - 历史 Scan 与有界 `--symbols` 会话禁用名单编辑；模拟器只修改临时 workspace。
@@ -271,7 +271,7 @@ Monitor 整合 Longbridge 双图与 Schwab 持仓、提醒和交易。Holdings �
 
 ### Trade 图形
 
-BUY、BUY_TO_COVER 使用 Blue，SELL_SHORT、SELL 使用 Red。保护线按实际平仓方向着色。已确认的活动挂单使用实线。待提交的新单草稿和拖动后尚未确认的改价使用长虚线，线段 12 CSS px，间隔 6 CSS px。改回挂单原价或退出改单时恢复实线。Send 成功的挂单以确认价显示为实线，线型取决于编辑确认状态。Buy Market 和 Sell Market 各自预览只读的蓝色 Ask 或红色 Bid，报价缺失时对应参考线留空。Daily 和 Intraday 在 K 线及指标下方用公开 primitive 的 bottom 层绘制，线宽为一个物理像素，右轴原生标签只显示价格。命中可编辑线后可上下拖动，重合的可编辑线可点击轮换。Alert 与 Trade 共用坐标、命中范围和横线 renderer，各自处理编辑与提交。报价来源见 [Schwab 交易区](schwab.md#交易区与图上操作)。
+BUY、BUY_TO_COVER 使用 Blue，SELL_SHORT、SELL 使用 Red。保护线按实际平仓方向着色。已确认的活动挂单使用实线。待提交的新单草稿和未确认的改价使用长虚线，线段 12 CSS px，间隔 6 CSS px。改回挂单原价或退出改单时恢复实线。Send 成功的挂单以确认价显示为实线，线型取决于编辑确认状态。Buy Market 和 Sell Market 各自预览只读的蓝色 Ask 或红色 Bid，报价缺失时对应参考线留空。Daily 和 Intraday 在 K 线及指标下方用公开 primitive 的 bottom 层绘制，常态线宽一个物理像素，双图选中线宽 0.8 CSS px，颜色与虚实不变。右轴原生标签只显示价格。编辑见[交易线编辑](schwab.md#交易线编辑)。命中可编辑线后可上下拖动，重合的可编辑线可点击轮换。Alert 与 Trade 共用坐标、命中范围和横线 renderer，各自处理编辑与提交。报价来源见 [Schwab 交易区](schwab.md#交易区与图上操作)。
 
 交易区报价突出价差百分比，右侧同列蓝色 Ask / 红色 Bid，绝对差灰色；百分比宽价差时主红粗体。Long 使用蓝色，Short 使用红色。Reduce 和持仓 Stop 未选时为中性，选中时平多为红、平空为蓝。四个独立胶囊常态浅灰，选中时用方向色浅底和细轮廓。预设采用中性选中底色。入场 Stop 开关复用持仓 Stop 的盾牌路径。开启时以 60% 保护单方向色混合 40% Muted 灰，描边和填充同色且不透明。Long 卖出保护用红色，Short 回补保护用蓝色。关闭时只留灰色描边。下方持仓 Stop 保留图标和文字。可用的 Send 采用周期选中项的深石墨色底和白字。控件位置见 [Trade ticket](chart-ui.md#trade-ticket)。
 

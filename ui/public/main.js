@@ -71,6 +71,7 @@ const alerts = new AlertController([daily, intraday], panel => {
     watchlist.render();
     schwab.render();
 });
+trade.onLineSelect = () => alerts.choose('');
 function toggleAutoPause(next) { void alerts.toggleAutoPause(next); }
 function showConnection() {
     warningCapsule($('connection-warning'), appDisconnected ? 'App disconnected' :
@@ -588,7 +589,7 @@ document.addEventListener('keyup', event => {
     if (event.code === 'KeyD')
         intraday.showPriceDayMarkers(false);
 });
-window.addEventListener('blur', () => intraday.showPriceDayMarkers(false));
+window.addEventListener('blur', () => { trade.cancelDrag(); intraday.showPriceDayMarkers(false); });
 document.querySelectorAll('[data-app-mode]').forEach(button => button.addEventListener('click', async () => {
     const mode = button.dataset.appMode;
     if (mode === appMode || modePending)

@@ -72,7 +72,7 @@ async function ticket() {
             setAttribute(key, value) { this.attributes[key] = value; },
             addEventListener(key, handler) { (this.listeners[key] ??= []).push(handler); },
             matches(selector) { return selector === ':active' && this.active; },
-            setPointerCapture() {}, releasePointerCapture() {},
+            setPointerCapture() {}, releasePointerCapture() {}, focus() {},
         }); }
         return nodes.get(id);
     };
@@ -83,7 +83,8 @@ async function ticket() {
         '[data-level]': ['day','be','atr','ema10','ema20'].map(level=>Object.assign(node(level),{dataset:{level}})),
         '[data-timing]': ['gtc','close30'].map(timing=>Object.assign(node(timing),{dataset:{timing}})),
     };
-    globalThis.document = { getElementById: node, querySelectorAll: selector => selectors[selector], addEventListener() {} };
+    globalThis.document = { getElementById: node, querySelectorAll: selector => selectors[selector],
+        addEventListener(key, handler) { node('document').addEventListener(key,handler); } };
     globalThis.window = globalThis;
     const writes = [];
     globalThis.fetch = async (path, options) => {
@@ -92,7 +93,8 @@ async function ticket() {
     };
     const panels = ['daily','intraday'].map(id => {
         const axes = [], primitives = [], bounds = {top:0,left:0};
-        return { id, axes, primitives, chart:{panes:()=>[{getHTMLElement:()=>({getBoundingClientRect:()=>bounds})}],paneSize:()=>({width:400,height:400})},
+        const scale = {autoScale:true, options(){return this;},setAutoScale(value){this.autoScale=value;}};
+        return { id, daily:id==='daily', axes, primitives, scale, chart:{priceScale:()=>scale,panes:()=>[{getHTMLElement:()=>({getBoundingClientRect:()=>bounds})}],paneSize:()=>({width:400,height:400})},
             candles:{attachPrimitive(primitive) { primitives.push(primitive); primitive.attached({requestUpdate(){}}); },
                 priceToCoordinate:price=>300-price*2, coordinateToPrice:y=>(300-y)/2,
                 createPriceLine(options) { const axis={options,applyOptions(next){Object.assign(this.options,next);}};axes.push(axis);return axis; },
@@ -106,15 +108,93 @@ async function ticket() {
     controller.update(state); controller.setSymbol('XYZ.US'); await settle();
     const timestamp=Date.parse('2026-10-27T14:00:00Z')/1000;
     controller.view({symbol:'XYZ.US',server_time:timestamp,quote:{regular:{timestamp,high:102,low:95}}});
-    const drag = (panel, price, dy) => {
+    const pointer = (panel, type, y, shiftKey=false) => {
         const host = node(panel.id+'-chart');
+        const event={button:0,clientX:100,clientY:y,shiftKey,pointerId:1,target:host,preventDefault(){},stopImmediatePropagation(){}};
+        for (const handler of host.listeners[type]) handler(event);
+    };
+    const drag = (panel, price, dy) => {
         for (const [type,y] of [['pointerdown',300-price*2],['pointermove',300-price*2+dy],['pointerup',300-price*2+dy]]) {
-            const event={button:0,clientX:100,clientY:y,pointerId:1,target:host,preventDefault(){},stopImmediatePropagation(){}};
-            for (const handler of host.listeners[type]) handler(event);
+            pointer(panel,type,y);
         }
     };
-    return {node, panels, drag, writes, controller, state, notices};
+    const key = (key, shiftKey=false) => {
+        let consumed=false;
+        for (const fn of node('document').listeners.keydown) fn({key,shiftKey,target:node('daily-chart'),
+            preventDefault(){},stopImmediatePropagation(){consumed=true;}});
+        return consumed;
+    };
+    return {node, panels, drag, pointer, key, writes, controller, state, notices};
 }
+test('price drag preserves grab offset, locks Intraday and switches Shift without jumps', async () => {
+    const {node,panels:[daily,intra],pointer,writes}=await ticket();
+    node('long').onclick();
+    pointer(intra,'pointerdown',98); // 2px below 102
+    assert.equal(intra.scale.autoScale,false);
+    assert.ok(intra.tradeDragging && daily.tradeDragging);
+    pointer(intra,'pointermove',88);
+    assert.equal(daily.tradePrices[1],107);
+    pointer(intra,'pointermove',78,true);
+    assert.equal(daily.tradePrices[1],108);
+    pointer(intra,'pointermove',82);
+    assert.equal(daily.tradePrices[1],106);
+    pointer(intra,'pointerup',82);
+    assert.equal(intra.scale.autoScale,true);
+    assert.ok(!intra.tradeDragging && !daily.tradeDragging);
+    intra.scale.autoScale=false;
+    pointer(daily,'pointerdown',88);
+    pointer(daily,'pointermove',78,true);
+    pointer(daily,'pointercancel',78);
+    assert.equal(intra.tradePrices[1],106);
+    assert.equal(intra.scale.autoScale,false);
+    assert.ok(!intra.tradeDragging && !daily.tradeDragging);
+    assert.deepEqual(writes,[]);
+});
+test('arrows edit only the selected line and candle snaps work across both charts and sides', async () => {
+    const {node,controller,state,panels:[daily,intra],drag,key,writes}=await ticket();
+    controller.update({...state,rows:[],orders:[]});
+    node('long').onclick();
+    assert.equal(key('ArrowUp'),false);
+    drag(intra,102,0);
+    assert.equal(key('ArrowUp'),true);
+    assert.deepEqual(daily.tradePrices,[102.01,95]);
+    assert.equal(key('ArrowDown',true),false);
+    assert.ok(daily.onTradeCandle({high:98,low:91}));
+    assert.deepEqual(intra.tradePrices,[100.01,95]);
+    intra.onTradeCandle({high:105,low:90});
+    drag(daily,95,0);
+    intra.onTradeCandle({high:106,low:92});
+    assert.deepEqual(daily.tradePrices,[105.01,91.99]);
+    daily.onTradeCandle();
+    assert.equal(key('ArrowDown'),false);
+    node('short').onclick();
+    drag(intra,95,0);
+    daily.onTradeCandle({high:103,low:100});
+    assert.deepEqual(intra.tradePrices,[98.99,102]);
+    daily.onTradeCandle({high:103,low:91});
+    drag(daily,102,0);
+    intra.onTradeCandle({high:106,low:92});
+    assert.deepEqual(daily.tradePrices,[90.99,106.01]);
+    node('trade-bracket').onclick();
+    assert.equal(key('ArrowUp'),false);
+    assert.equal(daily.onTradeCandle({high:102,low:95}),false);
+    assert.deepEqual(writes,[]);
+});
+test('working Stop requires a draft before snap and invalid snapped prices keep Send disabled', async () => {
+    const {node,panels:[daily,intra],drag,key,writes}=await ticket();
+    drag(intra,80,0);
+    assert.equal(daily.onTradeCandle({low:86,high:92}),false);
+    assert.deepEqual(intra.tradePrices,[80]);
+    drag(daily,80,0);
+    assert.equal(key('ArrowDown'),true);
+    assert.deepEqual(intra.tradePrices,[79.99]);
+    intra.onTradeCandle({low:102,high:108});
+    assert.deepEqual(daily.tradePrices,[101.99]);
+    assert.equal(node('trade-submit').disabled,true);
+    key('Escape');
+    assert.deepEqual(intra.tradePrices,[80]);
+    assert.deepEqual(writes,[]);
+});
 function tradeDashes(panel) {
     const dashes = [];
     const context = {

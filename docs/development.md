@@ -236,6 +236,8 @@ Intraday 左侧信息和 Daily 共享 CSS 表头位置，Monitor 的 Trade ticke
 
 [Trade Feedback](schwab.md#trade-feedback) 沿用 Runtime 的账户活动和 Orders 刷新。Runtime 统一发布 `order_filled` 并异步发声，SchwabService 跟踪已受理动作的订单 ID，`http_api.py` 沿现有 WebSocket 发送瞬态 `trade_notice`。`trade.ts` 保留本次请求上下文，`trade-feedback.ts` 按订单合并回执与确认，从快照计算当天 Fills 和连接状态。无新存储或轮询。
 
-`trade.ts` 用母单 ID 保持同组选择，用各腿订单 ID 记录拖动草稿。双图从现有活动订单快照和本地草稿确定价格及线型，渲染器直接使用草稿标记。`http_api.py` 使用同一交易门禁。Send 时由 `SchwabService` 校验当前原单，保护 Stop 改用原生 PUT，母单改价共用撤单确认和完整触发单提交。见 [交易区与图上操作](schwab.md#交易区与图上操作)。
+`Workbench` 从当前分类和当天清仓记录判断[清仓回归 Focus](list-design.md#清仓回归-focus)。账户更新时由 `Workspace.restore_focus` 批量保存新增成员。`holding_symbols` 只负责名单屏蔽，盘中角色复用该判断，行情和手动 Alert 继续覆盖完整账户范围。
+
+`trade.ts` 用母单 ID 保持同组选择，用各腿订单 ID 记录草稿，统一处理双图选中、键盘和吸附。`trade-lines.ts` 处理拖动位移与结束，`chart.ts` 在交易日联动前判断 K 线命中。见[交易线编辑](schwab.md#交易线编辑)。双图从现有活动订单快照和本地草稿确定价格及线型，渲染器直接使用草稿标记。`http_api.py` 使用同一交易门禁。Send 时由 `SchwabService` 校验当前原单，保护 Stop 改用原生 PUT，母单改价共用撤单确认和完整触发单提交。见 [交易区与图上操作](schwab.md#交易区与图上操作)。
 
 schwab-data.ts 从同一账户行生成单一标记与明细。保护 Stop 按原生子单归属与订单身份去重，和独立 Stop 共用预估函数。schwab-holdings.ts 让表头、主行、明细、Total 共用字段对齐，CSS 按时段隐藏字段。撤单控件随时段放入对应单元格，日期固定用 P/L Day。CSS 按明细类型和相邻行绘制树线，普通报价复用节点。铃铛沿用共用 attention 操作。字段口径只在 [Schwab 账户与交易](schwab.md) 维护，成交归属由 schwab_history.py 计算。前后端支持 PENDING_ACTIVATION 及 AWAITING_RELEASE_TIME 止损的改价和改数量，新 ID 以该状态返回可结束旧改单预览。List 时钟由 main.ts 的既有 view.server_time 更新。

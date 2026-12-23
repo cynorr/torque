@@ -1,12 +1,15 @@
-# List 交互
+# 名单操作与选择
 
-更新于 2026-12-16。
+- **Backend** `data_service/workbench.py` · `data_service/workspace.py`
+- **Frontend** `ui/src/list-controls.ts` · `ui/src/list.ts` · `ui/src/main.ts`
+- **Verify** `tests/test_workspace.py` · `tests/test_scan_integration.py` · `ui/tests/list-interactions.test.mjs`
+- **Shared** [ui-primitives](../shared/ui-primitives.md) · [transport](../shared/transport.md)
 
 ## 背景与设计哲学
 
 Scan 的核心工作是逐只查看候选，决定是否纳入 Focus；Monitor 用于持续看盘。交互直接围绕当前 active symbol，减少“勾选 → 选择目标 → 提交”的操作路径。按键尽量符合直觉，短组合留给高频操作，低频操作使用较长组合；只保留少量常用快捷键，不增加需要记忆的模式或隐式按键优先级。
 
-操作完成后的反馈应一致，但只覆盖明确需要的场景，不为所有刷新、筛选和拖动建立新的全局选择机制。名单归属和刷新分类规则只在 [List 设计](list-design.md) 维护；外观、Tag/Filter 编辑和图标见 [UI](ui.md#list-ui)，独立持仓见 [Schwab 持仓 UI](schwab.md)。
+操作完成后的反馈应一致，但只覆盖明确需要的场景，不为所有刷新、筛选和拖动建立新的全局选择机制。名单归属和刷新分类规则只在 [List 设计](watchlist.md) 维护；外观、Tag/Filter 编辑和图标见 [UI](../shared/ui-primitives.md#list-ui)，独立持仓见 [Schwab 持仓 UI](holdings.md)。
 
 ## 导航与快捷键
 
@@ -14,9 +17,9 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 | 范围 | 按键 | 动作 |
 | --- | --- | --- |
-| Monitor 选中可编辑交易线 | ↑ / ↓ | 优先执行[交易线微调](schwab.md#交易线编辑)，取消选中后恢复名单导航 |
+| Monitor 选中可编辑交易线 | ↑ / ↓ | 优先执行[交易线微调](orders.md#交易线编辑)，取消选中后恢复名单导航 |
 | Scan / Monitor（含 Holdings） / Review | ↑ / ↓ | 按当前名单可见的 Symbol 主行选上一只／下一只，跳过折叠组和订单明细，不循环 |
-| Daily（Scan / Monitor / Review） | 按住 F / 松开 | 纵向适配可见日 K，支持横向平移／在当前位置恢复常规价格比例，完整规则见 [Daily setup scale](chart-ui.md#daily-setup-scale) |
+| Daily（Scan / Monitor / Review） | 按住 F / 松开 | 纵向适配可见日 K，支持横向平移／在当前位置恢复常规价格比例，完整规则见 [Daily setup scale](../shared/chart-engine.md#daily-setup-scale) |
 | Scan / Monitor / Review | R | Reset view & go to latest，同时重置全部可见图表；输入/IME及修饰键除外，不按指针位置分流 |
 | Scan / Monitor Focus / Review | Page Up / Page Down | 展开前／后一个非空 section 并定位第一只，不循环 |
 | Scan / Monitor | End / Command + G | 查看完整Focus中按当前排列最上方的未读Alert symbol |
@@ -38,11 +41,11 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 - 已置顶再按置顶、未置顶再按取消，均无操作、不跳下一只。取消置顶回到真实 section；若当前满足 In Play，仍按现有聚集规则显示。
 - 输入框、搜索及可编辑内容保留文本编辑行为；历史 Scan 与受限会话不可修改名单，导航仍可用。
 - Focus 获得名单焦点时，Delete / Backspace 执行 Release。Monitor 在图表选中手动提醒线后，Backspace 只删除该线。Scan 手动线使用其图表垃圾桶。
-- M 与圆形按钮共用同一暂停动作。长按不重复切换，输入和编辑时保留按键行为。暂停范围与期限见 [Alert](alert.md#暂停自动报警)。
+- M 与圆形按钮共用同一暂停动作。长按不重复切换，输入和编辑时保留按键行为。暂停范围与期限见 [Alert](alerts.md#暂停自动报警)。
 
 ## 未读 Alert 导航
 
-- 每次按键从当前排列找第一只未读symbol；选图即按 [Alert统一已读](alert.md#统一未读提醒) 清除未读，再按就找到下一只。没有未读时保持原选择，不弹提示；不保存遍历游标、队列或另一套排序。
+- 每次按键从当前排列找第一只未读symbol；选图即按 [Alert统一已读](alerts.md#统一未读提醒) 清除未读，再按就找到下一只。没有未读时保持原选择，不弹提示；不保存遍历游标、队列或另一套排序。
 - 已撤回的候选 ADR 报警立即退出未读导航。
 - End与Command+G共用完整Focus导航，不含被Holdings接管显示的symbols；顺序与列表共用Pinned、In Play、原分组及组内顺序。包含折叠组，命中时展开；Scan当前在Discover/Excluded时切到Focus，保持原Tag与Filter。即使目标被Tag筛选隐藏，仍展示其chart，普通后台名单更新保留该选择；目标行可见时滚动定位，不修改筛选、Tag、名单归属或排序。
 - Home与Command+U按当前Holdings主行顺序查找活动 Entry 和真实余仓，同symbol多批次选第一条主行，共享symbol已读；整体折叠时展开。Scan不跳Holdings、不切模式。这两组快捷键均不受当前选择来源限制；输入框、搜索与可编辑内容保留原键盘行为。
@@ -52,7 +55,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 鼠标按钮和快捷键共用同一名单动作。Scan Discover 提供 Add to Focus 与 Hide，机器 Excluded 提供 Add to Focus，Hidden 提供 Add to Focus 与 Release。Scan 和 Monitor 的 Focus 均提供同一个 Release 和自动报警按钮。两模式均保留 Pin/Unpin。
 
-释放不保证返回 Discover：非当天 candidate 退出名单；候选无负面条件进入 Discover，仍有负面条件进入机器 Excluded。入选 Focus 复用后端统一重新匹配及 section 队首规则，不复制来源 Tag。详见 [List 明确操作](list-design.md#明确操作)。
+释放不保证返回 Discover：非当天 candidate 退出名单；候选无负面条件进入 Discover，仍有负面条件进入机器 Excluded。入选 Focus 复用后端统一重新匹配及 section 队首规则，不复制来源 Tag。详见 [List 明确操作](watchlist.md#明确操作)。
 
 没有行勾选框、Space 勾选、批量 Move to 工具栏、选中集合或批量移动接口。操作即时提交，成功后使用后端结果；失败保留原选择并显示错误。
 
@@ -75,7 +78,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 复用已有数据准备流程；Ready 数据跳过下载与特征构建，但每次用户点击 Refresh 都执行与新交易日首次分类共用的人工状态清理，再按保存的规则重新分类并打开最新可用日。
 
-保留范围、Focus 自动淘汰与 Hidden 到期规则只在 [List 每日规则](list-design.md#每日规则) 维护。普通报价更新、切页、浏览器刷新和服务重启不等同于点击 Refresh。Refresh 引起的选择变化保持原实现，不接入自动下一只。
+保留范围、Focus 自动淘汰与 Hidden 到期规则只在 [List 每日规则](watchlist.md#每日规则) 维护。普通报价更新、切页、浏览器刷新和服务重启不等同于点击 Refresh。Refresh 引起的选择变化保持原实现，不接入自动下一只。
 
 ## Search 与 Add
 
@@ -87,7 +90,25 @@ Review 复用同一输入与确认流程。精确匹配已有股票时跳转到�
 - 没有精确本地 ticker 时，停输一秒发起精确查询：Scan 读本地 Daily，Monitor 经后端官方 static_info。查询不保存、不订阅；输入变化或退出后丢弃旧响应。
 - 有效新候选位于本地匹配前，显示蓝色 ticker、公司名和 Add。Enter 优先选择精确已有 ticker；已展示的新候选优先于局部匹配，否则选择首个本地匹配或发起/等待查询。确认新候选后沿用add保存、选图并退出；Scan全局Search新股进入Discover置顶并切到Discover、清除Tag显示筛选，section的+仍按显式目标加入。已有Discover可置顶并选中，已有Focus/Excluded只选择、不移动。
 - 未找到 ticker 保持空结果，查询/保存失败保留行内错误。只支持美股正股，不新增模糊查询和其他市场入口。
-- 上述指定 section 新增针对全新 symbol。已有 Discover/Excluded symbol 明确加入 Focus 时，分类以 [统一入选](list-design.md#统一移入-focus) 为准，不由 Search/section `+` 保留来源结果或强制目标组。
-
+- 上述指定 section 新增针对全新 symbol。已有 Discover/Excluded symbol 明确加入 Focus 时，分类以 [统一入选](watchlist.md#统一移入-focus) 为准，不由 Search/section `+` 保留来源结果或强制目标组。
 
 Trade 复用 Monitor 的 Focus 操作与快捷键；Holdings 未读导航切入独立 Schwab 表，查找活动 Entry 和真实余仓的未读。同 symbol 的图表和手动 Alert 身份不随账户显示来源复制。
+
+## 名单行操作
+
+- 行操作直接针对该行。Focus 在 Scan 和 Monitor 都预留 Pin/Unpin、Release 及暂停自动报警三个圆形按钮。Discover 与 Excluded 按归属提供 Add to Focus、Hide 或 Release。图形见 [Logo / Icon](../shared/ui-primitives.md#logo--icon)，语义见 [单只名单操作](#单只名单操作)。
+- 保存失败显示简短行内错误；未列入自动下一只白名单的外部更新、Filter、拖动等保持既有选择规则。
+
+## 名单动作
+
+workspace.json 的根字段 `pinned:[ticker,...]` 为当日有序软状态；按 ticker 当前归属投影到各 List，保留原 statuses/section/orders。reset_daily_workspace 统一清理当日人工层，inherit_workspace 新日调用并设置 carried，Workspace.reclassify(reset=True) 在显式 Refresh 调用但保留当日 carried；apply_rules 去掉消失或跨 List 的成员。pin_ticker/move_pin 使用原同步保存与错误回滚，置顶动作不重跑分类或获取数据。Workbench board 返回 pinned:boolean、pin_index:number|null；独立 MarketService 仅在自身附带 Workspace 时提供置顶字段，不覆盖 Workbench 持有的名单状态；list_state 增加 holding_symbols（两模式均提供、含当日清仓）与 current_regular_session（calendar.is_open，不依赖个股Quote）。两字段只提供显示信息，不改变后端名单。
+
+List 动作接口：`POST /v1/list`，Content-Type 为 application/json，接受只读候选查询 `{action:"lookup",ticker}`（返回 `{ticker,name}`，不修改 workspace/白名单/订阅/调度）及 `{action:"add",ticker,list_name,section}`、`{action:"hide",ticker}`、`{action:"move",ticker,list_name,section,index}`（section为潜力Tag ID或unclassified），以及`{action:"move",ticker,target}`（target 为 discover/focus，来源取当前 workspace；机器 Excluded 不能手动释放，Hidden 可释放，任一 Excluded 可入 Focus）、`{action:"keep",ticker}`、`{action:"pin",ticker,pinned:boolean}`、`{action:"pin_move",ticker,index}`。pin_move的index为移除主动ticker后、同List完整置顶区的零基位置（含当前筛选不可见成员）。index 为移除主动ticker后目标section的零基位置。修改动作返回 `{board,editable,mode,workspace_error,notice?}`，成功响应前已同步落盘；WS `{type:"list",...}` 复用同一结构。校验同源 Origin；诊断 GET 继续只读。`--symbols` 仅跟踪指定子集，禁用 mutation 以保持验收范围。
+
+## 键盘与异步搜索
+
+Watchlist.handleKey 维护观察名单键盘入口，ScanControls 管理 Tag/Filter、日期与显示偏好。选股导航使用 Symbol 行的键盘焦点，选中行共用已有整行轮廓。行按钮和快捷键通过 actOnTicker/togglePin 共用单只动作。Focus Release 按名单归属路由，Scan/Monitor 复用 move。Delete/Backspace 通过名单焦点与已选图表提醒线分流。mutate 的 advance 参数按 [List 交互](#自动下一只限定白名单) 调用。提交前保存可见顺序，等待期间阻止本次删除引起的首行候补，成功后 advanceSelection 选后项或末行。用户换股、切 List 或切模式后保留其选择。Page 导航使用已渲染非空 section 的首个 symbol，展开目标。
+
+Watchlist 和 Review 在 `list-controls.ts` 共用方向键、Page 导航及预读目标。Holdings 共用相邻 Symbol 查找、行聚焦和滚动定位。各名单提供自己的有序主行与图表选择来源。共同的键盘切股入口隐藏名单指针和悬停层，`main.ts` 在鼠标位置变化或鼠标按下后恢复。
+
+前端只有一套 Search 状态（目标 Section、候选、提示与在途 lookup）。/ 和 + 共用入口；Scan全局Search目标为Discover置顶，显式Focus section的+保留目标。Scan查询本地只读SQLite并截断到所选日，Monitor使用static_info。输入后 1 秒延迟只用于 lookup，写文件仍同步立即执行。输入变化/退出会取消等待及 fetch，并以 Search 对象身份忽略迟到结果；Enter 复用正在执行的 lookup。最终 add 仍由后端验证，不能信任前端传来的证券名称。Shift 换序复用 move，目标 index 为移除主动 ticker 后的位置，不新增 swap 接口。

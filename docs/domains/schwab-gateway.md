@@ -1,199 +1,23 @@
-# Schwab Local Trading Backend
-## 后端设计与 API 规范
+# Schwab 网关与认证
 
-**Torque 的后端网关设计与协议参考。当前产品和集成入口见 [Schwab账户与交易](schwab.md)。本文维护认证、内存状态、恢复、订单规范、风控和零写重试规则。FastAPI/SSE 协议用于网关兼容及离线协议测试。正式服务使用 Torque 同源 HTTP/WebSocket。**
-**语言：Python 3.12+**  
-**运行环境：macOS / Mac mini**  
-**主程序：`data_service/schwab_backend.py`；网关测试：`tests/test_schwab_backend.py`**  
-**正式服务地址见 [Torque 启动](../README.md#启动)，账户授权命令见 [Schwab账户与交易](schwab.md)**
+- **Backend** `data_service/schwab_backend.py` · `data_service/http_api.py`
+- **Frontend** `ui/src/schwab-holdings.ts`
+- **Verify** `tests/test_schwab_backend.py`
+- **Shared** [transport](../shared/transport.md)
 
----
+正式服务使用 Torque 同源 HTTP/WebSocket，详见[交易接口](orders.md#实现入口与接口)。下文 FastAPI/SSE 属于 `create_app()` 独立兼容协议及离线测试，禁止作为额外常驻服务启动。历史归属及 FIFO 见[持仓](holdings.md)。
 
-# Part 1 — 架构与运行机制
+## 1. 网关边界
 
-## 1. 项目目标
+Schwab 是账户、持仓、订单和成交的唯一事实来源。网关缓存仅在内存中，凭据只进 Keychain。仅后端连接 Schwab。通过 httpx、websockets 与 JSON 访问 REST、ACCT_ACTIVITY 和 LEVELONE_EQUITIES，金额用 Decimal。
 
-构建一个运行在个人 Mac mini 上的 Schwab Trading Backend，统一提供：
+## 2. 交易范围
 
-- Schwab 账户、持仓及 Margin 查询。
-- 当前订单查询及状态监控。
-- 实时 Bid/Ask 行情。
-- 当日 High/Low 查询及建议交易价格。
-- 五种固定交易操作。
-- 成交通知与本地事件推送。
+只接收显式提交的股票或 ETF 操作。底层每次至多一次写请求，原生 OTO 算一次。接入层负责[固定流程与风险校验](orders.md#风控与写入契约)，客户端不能自定资产、订单类型、时段或策略结构。不支持期权、Limit、Stop Limit、Trailing Stop、自动借券、卖空限制绕过、多账户切换或本地 Margin 模型。
 
-系统面向个人 Swing Trading。
+## 3. 独立协议
 
-不涉及高频交易、多用户或公网部署。
-
-### 1.1 设计原则
-
-**简单优先**
-
-只实现明确需要的功能，不为理论上的极端情况增加额外架构。
-
-**Schwab 是唯一真实数据源**
-
-账户、持仓、订单及成交状态以 Schwab 为准。
-
-内存缓存不构成独立交易账本。
-
-**底层交易写入边界**
-
-每个底层网关函数最多发起一次 Schwab 写请求；工作台接入层只组合 [Schwab账户与交易](schwab.md) 明确规定的卖出流程。
-
-不隐藏取消、替换或其他交易操作。
-
-Schwab 原生 OTO 父子订单视为一次交易请求。
-
-**最小参数暴露**
-
-客户端不能指定资产类型、订单类型、交易时段或订单策略结构。
-
-**人工确认**
-
-网关只执行明确提交的参数。工作台在 Send 时提交可见草稿，接入层核对持仓、订单、风险及方向，具体规则见 [Schwab账户与交易](schwab.md)。
-
-**最小必要校验**
-
-只保留数量、价格关系、交易金额及风险边界检查。
-
-**正常运行可恢复**
-
-Mac mini 可以锁屏、睡眠、关机或断网。
-
-运行环境恢复后，Backend 自动尝试恢复认证、REST 查询和 Streaming 连接。
-
-不干预设备的电源管理。
-
----
-
-## 2. 功能范围
-
-### 2.1 支持
-
-| 分类 | 功能 |
-|---|---|
-| Authentication | Schwab OAuth |
-| Account | 账户资金、Margin、Buying Power |
-| Positions | 当前股票及 ETF 持仓 |
-| Orders | 当前订单及父子订单 |
-| Quotes | 实时 Bid/Ask |
-| Price Reference | 当日 High/Low、建议突破及止损价 |
-| Market Trading | 市价买入、市价卖出 |
-| Breakout Trading | 多空触发入场 DAY → 反向保护 GTC |
-| Order Management | 修改止损、取消订单 |
-| Streaming | 订单活动、实时行情 |
-| Notification | 成交声音 |
-| Local API | REST + SSE |
-
-### 2.2 不支持
-
-- 期权相关功能。
-- Limit、Stop Limit、Trailing Stop。
-- 自动借券、券源确认或绕过券商卖空限制。
-- Movers、股票扫描器。
-- 自动策略下单。
-- 本地历史行情数据库。
-- 历史交易绩效分析。
-- 本地 Margin 计算模型。
-- 多账户切换。
-- 公网访问及远程用户。
-- 未经明确选择的复合交易操作。
-- 自动重试交易写请求。
-- 复杂交易状态机。
-- 复杂网络安全系统。
-- 专门针对低价股的交易规则。
-- 额外的突破价格偏离度限制。
-- Mac mini 防休眠或唤醒控制。
-
----
-
-## 3. 技术架构
-
-### 3.1 技术栈
-
-| 组件 | 技术 |
-|---|---|
-| Backend | FastAPI |
-| HTTP | httpx |
-| WebSocket | websockets |
-| 本地推送 | SSE |
-| 数据模型 | Pydantic |
-| 金额计算 | Decimal |
-| 凭据存储 | macOS Keychain |
-| Keychain 接口 | keyring |
-| Runtime Storage | RAM |
-| 常驻服务 | launchd LaunchAgent |
-
-不使用专门的 Schwab Python SDK。
-
-使用通用 HTTP、WebSocket 和 JSON 库实现 Schwab 协议。
-
-### 3.2 整体结构
-
-```text
-                  Charles Schwab
-                        |
-               +--------+--------+
-               |                 |
-             REST            WebSocket
-               |                 |
-               |          ACCT_ACTIVITY
-               |          LEVELONE_EQUITIES
-               |                 |
-               +--------+--------+
-                        |
-                        v
-             schwab_backend.py
-             ─────────────────
-             OAuth + Keychain
-             REST Client
-             Streaming Client
-             Runtime Cache
-             Trading Gateway
-             SSE Broadcaster
-             Sound Notification
-                        |
-                        v
-               127.0.0.1:5678
-                        |
-                 REST API + SSE
-                        |
-               +--------+--------+
-               |                 |
-          Local Client A    Local Client B
-```
-
-只有 Backend 连接 Schwab。
-
-客户端不能接触 Schwab Token。
-
-### 3.3 保留的本地协议层
-
-以下为 `create_app()` 保留的 FastAPI/SSE 协议，不是正式工作台的启动配置。正式接入和路由只在 [Schwab账户与交易](schwab.md) 维护。
-
-```text
-Host: 127.0.0.1
-Port: 5678
-```
-
-API Base URL：
-
-```text
-http://127.0.0.1:5678/api/v1
-```
-
-要求：
-
-- 单进程。
-- 单 Uvicorn Worker。
-- 不监听 `0.0.0.0`。
-- 不开放公网端口。
-- 不部署反向代理。
-- 不需要本地 HTTPS 业务服务器。
-
----
+`create_app()` 仅限本机单进程、单 Uvicorn worker，基址 `http://127.0.0.1:5678/api/v1`。不监听公网或使用反向代理。正式服务入口见[运行与维护](../shared/runtime.md)。
 
 ## 4. OAuth 与 Keychain
 
@@ -252,7 +76,7 @@ OAuth 正常刷新由 Token Manager 统一处理，避免 REST 和 WebSocket 同
 
 ### 4.4 手动重新授权
 
-网页入口和 CLI 共用回调校验、授权码兑换和 macOS Keychain。回调地址沿用 Schwab Developer Portal 注册的 `https://127.0.0.1`，由用户从地址栏复制到 Torque 或 CLI。操作步骤见 [重新授权](schwab.md#重新授权)。
+网页入口和 CLI 共用回调校验、授权码兑换和 macOS Keychain。回调地址沿用 Schwab Developer Portal 注册的 `https://127.0.0.1`，由用户从地址栏复制到 Torque 或 CLI。操作步骤见 [重新授权](holdings.md#重新授权)。
 
 网页入口仅接受 Monitor 的本机同源 JSON POST。Origin 必须与访问的回环主机及服务端口一致。后台固定用 Google Chrome 打开 Schwab 授权页，在内存保留最近一次生成的随机 `state`，有效期为 10 分钟。回调地址与 `state` 均通过校验后，先消耗会话，再发起一次兑换。兑换失败时重新发起授权。[OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2) · [OAuth 2.0 Security BCP](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1)
 
@@ -404,7 +228,7 @@ Schwab 已接受的订单继续由 Schwab 管理。
 
 ## 6. Runtime State
 
-网关业务状态保存在内存。[本地只读摘要](runtime-data.md#holdings-快照)不参与网关初始化、状态恢复、风控或订单执行。
+网关业务状态保存在内存。[本地只读摘要](data-access.md#holdings-快照)不参与网关初始化、状态恢复、风控或订单执行。
 
 ```python
 state = {
@@ -461,7 +285,7 @@ toEnteredTime = 当前时间
 
 不添加 `status=WORKING` 过滤。
 
-SchwabREST.transactions(start,end) 仅新增 TRADE 历史 GET，复用原认证与解析。调用、缓存、FIFO 与失败隔离由 schwab.py/schwab_history.py 负责，交易网关不依赖该历史；详细范围只在 [Schwab账户与交易](schwab.md) 维护。
+SchwabREST.transactions(start,end) 仅使用 TRADE 历史 GET，复用原认证与解析。调用、缓存、FIFO 与失败隔离由 schwab.py/schwab_history.py 负责，交易网关不依赖该历史；详细范围只在 [持仓历史](holdings.md) 维护。
 
 正常基础请求量约：
 
@@ -798,7 +622,7 @@ enter_market 按方向读取 REST Quote 的 Ask 或 Bid，校验名义金额上�
 
 ### 10.5 市价平仓
 
-exit_market 重读当前有符号持仓，核对目标方向与数量，再提交 SELL 或 BUY_TO_COVER。工作台核对占用和保护单的顺序见 [减仓与保护单](schwab.md#减仓与保护单)。
+exit_market 重读当前有符号持仓，核对目标方向与数量，再提交 SELL 或 BUY_TO_COVER。工作台核对占用和保护单的顺序见 [减仓与保护单](orders.md#减仓与保护单)。
 
 ### 10.6 显式复合流程
 
@@ -841,14 +665,14 @@ Child
 4. 仅重建 session、duration、orderType、orderStrategyType、stopPrice、orderLegCollection 及必要 releaseTime，保留显式 taxLotMethod/specialInstruction。不回填查询元数据或 positionEffect 等状态字段。
 5. PUT 一次，201 + Location 提取新 ID，触发后台刷新并返回 verified:false。底层函数不自动撤单或重建。
 
-接入层额外刷新持仓/订单，检查新数量不超出可用持仓、平多保护价低于新 Bid 或平空保护价高于新 Ask；普通修改不增加交易时段门禁。完整接入契约见 [Schwab账户与交易](schwab.md)。
+接入层额外刷新持仓/订单，检查新数量不超出可用持仓、平多保护价低于新 Bid 或平空保护价高于新 Ask；普通修改不增加交易时段门禁。完整接入契约见 [交易接入](orders.md)。
 
 ### 12.1 未成交母子单
 
 条件为零成交的活动 NORMAL EQUITY BUY STOP 或 SELL_SHORT STOP `TRIGGER` 母单及其唯一处于 `AWAITING_PARENT_ORDER` 的标准 `SINGLE` 反向保护子单。已替换、已撤销等不活跃的历史子单不参与改单。Send 时读取母单，校验原股票、股数、当前价格和风险。
 
 - 只改保护价时，`replace_equity_stop` 按活动子单 ID 原生 PUT。收到 201 后获取新子单 ID 并正常刷新订单。
-- 改入场触发价时，Schwab PUT 对包含子策略的替换请求返回 HTTP 400。接入层沿用现有撤单、确认和提交函数。DELETE 指向零成交母单，回读确认母单和当前保护子单均已撤销且无入场成交，再以最新 Bid/Ask 核对目标价，POST 一组完整的 `TRIGGER`。只改入场触发价时保留当前保护价，两腿都改时一次提交两个目标价。正常刷新使用新母单 ID。旧组撤销请求或重挂结果未知时禁止自动重发。业务操作见 [Schwab 交易区](schwab.md#交易区与图上操作)。
+- 改入场触发价时，Schwab PUT 对包含子策略的替换请求返回 HTTP 400。接入层沿用现有撤单、确认和提交函数。DELETE 指向零成交母单，回读确认母单和当前保护子单均已撤销且无入场成交，再以最新 Bid/Ask 核对目标价，POST 一组完整的 `TRIGGER`。只改入场触发价时保留当前保护价，两腿都改时一次提交两个目标价。正常刷新使用新母单 ID。旧组撤销请求或重挂结果未知时禁止自动重发。业务操作见 [Schwab 交易区](orders.md#交易区与图上操作)。
 
 ---
 
@@ -976,7 +800,7 @@ ORDER_RESULT_UNKNOWN
 
 # Part 3 — 保留的 REST 与 SSE 协议
 
-以下描述 `create_app()` 的兼容协议和原生字段映射；正式集成的 `/v1/trade` 路由及 WebSocket 接入见 [Schwab账户与交易](schwab.md)，不另起服务。
+以下描述 `create_app()` 的兼容协议和原生字段映射；正式集成的 `/v1/trade` 路由及 WebSocket 接入见 [交易接入](orders.md)，不另起服务。
 
 ## 16. 通用规范
 
@@ -1206,7 +1030,6 @@ GET /api/v1/orders/{id}
 ```
 
 返回对象与 Orders 数组中的单项结构一致。
-
 
 ### 17.5 Quotes
 
@@ -1457,7 +1280,7 @@ Response：
 }
 ```
 
-`subscribed_at` 是当前 Streaming 成功订阅后的本机时间，断线清空。`last_stream_message` 为最近收到的有效 Schwab 消息时间，含心跳。账户与订单各自保留最后一次成功读取时间。展示规则见 [Trade Feedback](schwab.md#trade-feedback)。
+`subscribed_at` 是当前 Streaming 成功订阅后的本机时间，断线清空。`last_stream_message` 为最近收到的有效 Schwab 消息时间，含心跳。账户与订单各自保留最后一次成功读取时间。展示规则见 [Trade Feedback](trade-feedback.md#trade-feedback)。
 
 状态允许：
 
@@ -1502,43 +1325,9 @@ Streaming 断线不意味着整个 Backend 不可用。
 
 ---
 
-## 22. 代码组织
+## 网关验收
 
-采用：
-
-```text
-data_service/schwab_backend.py
-data_service/schwab.py
-tests/test_schwab_backend.py
-tests/test_schwab.py
-```
-
-单个 Backend 文件内部按职责分区：
-
-```text
-01 Configuration
-02 Data Models
-03 Keychain & OAuth
-04 Schwab REST Client
-05 Schwab Streaming Client
-06 Runtime Cache
-07 Trading Gateway
-08 SSE & Notifications
-09 Local API Routes
-10 Startup & CLI
-```
-
-不拆分成多个微服务。
-
-不使用数据库。
-
-不使用 Docker。
-
-不使用自定义加密系统。
-
----
-
-## 23. 上线验收
+下表列出行为要求。开发验证走离线用例，涉及真实交易按[根指令](../../AGENTS.md#实现)逐项确认授权。
 
 | 项目 | 必须通过的测试 |
 |---|---|
@@ -1567,99 +1356,9 @@ tests/test_schwab.py
 
 ---
 
-## 24. 最终设计约束
+## 写入及恢复约束
 
-底层网关配置（正式集成启动与职责见 Schwab账户与交易）：
-
-```text
-Deployment:
-    Mac mini
-    localhost only
-    single process
-
-Backend:
-    Python
-    FastAPI
-    single file
-
-Storage:
-    RAM only
-    macOS Keychain for credentials
-
-Schwab:
-    REST API
-    one WebSocket
-
-Streaming:
-    ACCT_ACTIVITY
-    LEVELONE_EQUITIES (Bid/Ask only)
-
-Local Communication:
-    REST
-    SSE
-
-Trading:
-    Market Buy
-    Market Sell
-    Breakout Buy
-    Replace Stop
-    Place Position Stop
-    Cancel Order
-
-Risk:
-    max order amount
-    max estimated loss
-    max stop ratio
-
-Recovery:
-    automatic REST recovery
-    automatic WebSocket reconnect
-    serialized token refresh
-    automatic Keychain token reload
-
-Excluded:
-    database
-    complex state machine
-    automatic write retry
-    unrequested composite trading operations
-    low-price special rules
-    price deviation limits
-    hardware power management
-```
-
----
-
-## 25. 开发冻结原则
-
-后续开发遵守以下约束：
-
-**一、不得增加隐式交易操作。**
-
-底层函数只执行其名称对应的交易动作；接入层只组合已明确约定的固定交易意图，不增加隐式交易决策。
-
-**二、不得增加通用订单参数。**
-
-新增订单类型必须通过新增独立函数实现。
-
-**三、不得引入业务数据库。**
-
-当前状态通过 Schwab 获取。
-
-**四、不得自动重试交易写请求。**
-
-读取、认证和 Streaming 可以恢复；交易执行不自动重新提交。
-
-**五、不得干预 Mac mini 的睡眠、关机和网络状态。**
-
-程序只负责在恢复运行后重新建立服务。
-
-**六、不得增加未经要求的交易限制。**
-
-保留明确约定的金额和止损边界，不扩展为一般性交易风控引擎。
-
----
-
-需要保留的实现边界是：睡眠和断网期间不提供实时监控，恢复后重新同步；已经提交到 Schwab 的服务器端订单不依赖本地 Backend 持续运行。
+禁止隐式取消、替换或重发交易请求。新订单类型使用独立函数。保留约定的金额和止损边界，不增加低价股或突破偏离度规则。网关不建业务数据库。读取、认证与 Streaming 可恢复。睡眠、关机或断网期间不提供监控，不干预电源或网络，恢复后重新同步。已提交的服务器端订单不依赖本机运行。
 
 **主要核查依据：**
 

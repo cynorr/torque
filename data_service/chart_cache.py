@@ -135,3 +135,24 @@ class ChartCache:
             points = base['series'][name]
             result[name] = latest[name]['value'] if name in latest else points[-1]['value'] if points else None
         return result
+
+    def cached_trade_reference(self, symbol, now, daily):
+        # closed() and trade_reference() can load history or build a missing ATR.
+        key = symbol, '1d'
+        dependency = (self.store.revisions.get(key, 0), self.live_revisions.get(key, 0),
+                      self.calendar.latest_closed('1d', now))
+        if self.dependencies.get(key) != dependency:
+            return {}
+        revision, _, base, _ = self.history[key]
+        result = {}
+        atr = self.trade_atrs.get(symbol)
+        if atr and atr[0] == (revision, datetime.fromtimestamp(now, ET).date()) and atr[1] is not None:
+            result['atr20'] = atr[1]
+        latest = preview(base, daily)
+        for name in ('ema10', 'ema20'):
+            points = base['series'][name]
+            if name in latest:
+                result[name] = latest[name]['value']
+            elif points:
+                result[name] = points[-1]['value']
+        return result

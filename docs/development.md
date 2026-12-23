@@ -1,6 +1,6 @@
 # 开发维护手册
 
-更新于 2026-12-10。开发先遵循 [development-principles.md](development-principles.md)。此文件供 Codex/Claude Code 和维护者使用；产品行为以 [behavior.md](behavior.md) 为准；Longbridge 行情要求只在 [longbridge-data.md](longbridge-data.md) 维护，多账号与访问台账只在 [longbridge-accounts.md](longbridge-accounts.md) 维护，Alert 独立需求见 [alert.md](alert.md)。UI 总入口为 [ui.md](ui.md)，通用图表详细要求只在 [chart-ui.md](chart-ui.md)、持仓 UI 只在 [schwab.md](schwab.md) 维护。历史证据见 [validation.md](validation.md)。
+更新于 2026-12-23。开发先遵循 [development-principles.md](development-principles.md)。此文件供 Codex/Claude Code 和维护者使用；产品行为以 [behavior.md](behavior.md) 为准；Longbridge 行情要求只在 [longbridge-data.md](longbridge-data.md) 维护，多账号与访问台账只在 [longbridge-accounts.md](longbridge-accounts.md) 维护，Alert 独立需求见 [alert.md](alert.md)。UI 总入口为 [ui.md](ui.md)，通用图表详细要求只在 [chart-ui.md](chart-ui.md)、持仓 UI 只在 [schwab.md](schwab.md) 维护。历史证据见 [validation.md](validation.md)。
 
 ## 文件与依赖
 
@@ -12,6 +12,7 @@ Python 3.12+ 从仓库根目录运行。运行及测试依赖共用 `requirement
 | --- | --- |
 | data_service/__main__.py | CLI、单实例锁、生命周期、有限运行报告 |
 | workbench.py | 三个模式、共用 Massive 调度、持续行情与账户后台、名单 API |
+| snapshots.py | [运行快照](#运行快照)的字段提取、定时与发布 |
 | paths.py / network.py | 唯一runtime布局、共用HTTP session创建与显式代理配置；各数据源自行管理连接和额度 |
 | massive/daily.py / splits.py / build.py | 原始Daily补文件、两年split覆盖、新日增量追加；输入修订或失败后从raw全量重建派生SQLite |
 | massive/history.py | 读取 Massive Daily 完成日和图表，Scan 与 Review 共用版本缓存 |
@@ -73,11 +74,21 @@ Tag 外观 metadata 为独立的 `{icon,color,background:'transparent'|'frosted'
 
 后续客户端明确包含 Android 原生 App，iOS 可能接入。迁移时以 behavior/list-design 的产品语义、本文件的接口与保存契约、ui 的设计要求为入口；保留 Tag Icon ID、外观和名单操作含义，按平台重做绘制、密度与触摸交互。Web 的 DOM/CSS/SVG 和 px 仅是当前实现参考；不提前建设移动端原生工程或通用适配层。Alert 后台声音按下节实现。
 
+## 运行快照
+
+正式 Workbench 随后台启动行情和 Holdings 两个独立任务，关闭时取消。切换模式复用原任务。模拟器、Scan Mock 和 `--symbols` 限定运行不发布。输出与时间口径见[本地数据索引](runtime-data.md#运行快照)。
+
+`snapshots.py` 在事件循环中读取 `RealtimeFeed.output`、`ChartCache.forming` 和 `IntradayState.state`。持仓直接从 `SchwabService.rows(now)` 提取展示字段。两者均只用现有内存，不调用整份 `list_state`、加载历史行情或刷新上游。
+
+[指标索引](runtime-data.md#指标索引)中的量比直接来自盘中状态。`ChartCache.cached_trade_reference` 只读与当前行情版本匹配的日线缓存。ATR 限已有的同版本、同美东日期结果。EMA 复用闭合值，有开放日 K 时仅调用一次 `preview`。导出不调用 `closed` 或 `trade_reference`，不准备历史、不填充指标缓存。
+
+每个任务独立计算下一个整十秒，把本轮字段副本交给 `asyncio.to_thread`，复用 [atomic_json](../data_service/storage.py) 同目录写入再替换。只有该任务等待自己的写入。单次失败仅记录文件名和异常类型，保留上一份文件，下一时点继续。
+
 ## Alert 实现
 
 需求只在 [alert.md](alert.md)，模块入口见 [alerts/AGENTS.md](../data_service/alerts/AGENTS.md)。Workbench持有AlertEngine与AlertSound，MarketService只把校验后的Regular Quote交给手动检测，把Intraday State转换交给同一notify入口；不为提醒单独创建行情context。
 
-- `runtime/alerts/alerts.sqlite3` 保存 alerts、unread 和 paused_auto。手动线共用 alerts 表与 expires_at。focus_only 表示只按 Focus 检测，其他线按 Focus/Holdings 并集检测。unread 以 symbol 为主键，保存最新 direction、level、fired_at 与 source。paused_auto 按现有服务时钟和美东日期清理。
+- [Alert 库](runtime-data.md#按任务查文件)的表由提醒模块维护。手动线共用 alerts 表与 expires_at。focus_only 表示只按 Focus 检测，其他线按 Focus/Holdings 并集检测。unread 以 symbol 为主键，保存最新 direction、level、fired_at 与 source。paused_auto 按现有服务时钟和美东日期清理。
 - AlertEngine共用_clean_unread，用已有_regular_day同时校验当前时刻和fired_at是否属于同一Regular，并合并原scope清理。构造、maintain和state输出都经过此入口；跨收盘清理不等待scope_known，不改价格线，不增加期限字段、任务或Massive/Refresh依赖。
 - Workbench 校验 Scan 所选 symbol 并向 AlertEngine 提交创建。AlertEngine 由既有报价入口和当前归属判断资格，退出 Focus 时清理对应 focus_only 线的比较起点。create/rearm/delete 管理同一份价格线。read(symbol) 只清未读。前端 `alerts.ts` 的显示与编辑使用发起手势的图表所显示的 symbol。
 - AlertEngine.notify 是唯一报警入口。自动来源分为 Candidate ADR（Focus、Entry）、持仓 ADR 和 EMA，暂停 gate 在同一入口。手动触发将 Triggered 和未读在同一事务提交。提交成功后交给 sound.play。Intraday State 在 Candidate 首次有效状态及上行降级时调用 withdraw_focus_adr，按来源和触发档位删除失效记录。

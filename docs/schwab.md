@@ -26,6 +26,8 @@
 
 ## 账户字段与持仓表
 
+[Holdings 快照](runtime-data.md#holdings-快照) 直接复用下述行集合和分类。账户状态仍以内存为准，不从快照恢复或触发刷新。
+
 一个 symbol 一行，默认顺序为 Entries、真实 Holdings、其他活动订单、仅 Sold Today 的灰色尾行，不显示 section 标题。持仓、活动开仓单和当天平仓共用同一行。主行当前估值不使用 FIFO 成本重算，来源保持独立：
 
 | 显示 | 来源与口径 |

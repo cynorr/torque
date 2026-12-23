@@ -32,7 +32,7 @@
 .venv/bin/python scripts/pull_massive.py --runtime runtime
 ```
 
-首个脚本只获取这两个文本文件，各请求一次；也可用成对的 `--nasdaq-file` / `--other-file` 导入本地原文。使用项目共用代理，网络失败直接报错。解析必要表头、每行字段数、ETF Y/N、重复证券和最后 File Creation Time，两文件有效才写 `runtime/symbol-directory.json`。不读取 Massive 凭证，不查询券商。
+首个脚本只获取这两个文本文件，各请求一次；也可用成对的 `--nasdaq-file` / `--other-file` 导入本地原文。使用项目共用代理，网络失败直接报错。解析必要表头、每行字段数、ETF Y/N、重复证券和最后 File Creation Time，两文件有效才写[证券目录](runtime-data.md#按任务查文件)。不读取 Massive 凭证，不查询券商。
 
 缓存是普通 JSON，使用 `.US` 标识；Nasdaq 使用 Symbol，其他交易所使用 ACT Symbol，不增加协议别名转换。只保存官方 ETF 布尔标记，不保存或提供 Security Name；公司资料由独立 [Additional Info](additional-info.md) 维护。下载 UTC 时间和文件创建时间仅供查看，不参与规则版本判断。少数供应商符号不匹配时，扫描不接纳未确认类别，不推测映射。
 
@@ -59,17 +59,17 @@ Grouped Daily 仍是一份全市场响应，ETF 筛选节省本地扫描计算�
 
 ## 原始数据与复权
 
-`runtime/massive/daily/YYYY-MM-DD.json` 保存 grouped Daily 的 `adjusted=false&include_otc=false` 原始响应，累积保留，有效已有文件不覆盖。首次按两年交易日获取；以后仅补最近 14 个自然日范围内缺失的文件。目标使用下文的统一成熟日。
+[每日原始文件](runtime-data.md#其他本地资料)保存 grouped Daily 的 `adjusted=false&include_otc=false` 原始响应，累积保留，有效已有文件不覆盖。首次按两年交易日获取；以后仅补最近 14 个自然日范围内缺失的文件。目标使用下文的统一成熟日。
 
 Grouped Daily 接受 `status=OK` 或 `DELAYED`；`DELAYED` 是延迟数据标记，不作为请求失败。下载和本地读取共用相同校验，仍必须为 `adjusted=false`，结果数量、交易日期、必要字段与数值校验保持不变；原始响应保留供应商状态，不改写为 OK。
 
-`runtime/massive/splits.json` 以 Daily 的同一成熟交易日为目标；本地覆盖包含目标日及向前两年窗口时跳过，周末/休市日不重复获取。需要获取时完整分页覆盖目标交易日向前两年窗口，替换该窗口记录并保留更早历史；核对覆盖、比例与唯一 ID 后才原子发布。不得根据候选列表缩减拆股覆盖。Scan 和 Review 共用这份拆股记录。
+[拆股文件](runtime-data.md#其他本地资料)以 Daily 的同一成熟交易日为目标；本地覆盖包含目标日及向前两年窗口时跳过，周末/休市日不重复获取。需要获取时完整分页覆盖目标交易日向前两年窗口，替换该窗口记录并保留更早历史；核对覆盖、比例与唯一 ID 后才原子发布。不得根据候选列表缩减拆股覆盖。Scan 和 Review 共用这份拆股记录。
 
 在执行日前，价格及 VWAP 乘累计 `split_from/split_to`，成交量除该因子后用 Decimal ROUND_HALF_UP 转为 SQLite 非负整数。turnover 仅由可靠同根 VWAP × 未取整的复权量得到，否则 NULL；MDV使用此金额，不再采用 close×整数 volume。Daily 保留 Massive 的供应商时段口径，metadata 写 `session=massive_daily`，不宣称仅 regular。与 Longbridge 不拼接历史或交叉校验，读库/计算/显示不再二次复权。
 
 ## SQLite 增量与全量重建
 
-正式产物是 `runtime/massive/daily.sqlite3`，不建立 bars.parquet。metadata只保存已消费文件的大小/mtime清单、实际split结果摘要、完成日及既有行情口径。普通新日只解析并追加新文件；已有文件和split结果未变时不重新处理历史。
+正式产物是 [Massive 日线库](runtime-data.md#按任务查文件)，不建立 bars.parquet。metadata只保存已消费文件的大小/mtime清单、实际split结果摘要、完成日及既有行情口径。普通新日只解析并追加新文件；已有文件和split结果未变时不重新处理历史。
 
 任何已消费文件变化、移除、插入较早日期，或实际split结果变化，都删除派生SQLite，重新merge截至目标日的全部raw。缺少上述清单的旧库也直接重建，不维护迁移框架或逐ticker修复。每ticker最多1000根，允许短历史，不补造日期。
 
@@ -87,4 +87,4 @@ Massive 请求开始至少间隔 15 秒。网络错误、429 和 5xx 按 2/5/10 
 
 Review 用 5m Custom Bars 查询完整待补区间，`limit=50000` 取 API 允许的最大底层 1m 聚合数量。连续日期查询中的盘前、盘后和供应商提供的夜盘也占用额度。`next_url` 决定是否继续，恰好满额的末页正常完成。续页共用同一请求间隔。见 [Massive Custom Bars](https://massive.com/docs/rest/stocks/aggregates/custom-bars) 与 [聚合计数说明](https://massive.com/blog/aggs-api-updates)。
 
-状态为runtime/pipeline-status.json的daily/splits/bars/features。失败显示错误；同日保留人工状态，新日只继承Focus和有效Hidden，机器Excluded不作为持久成员保存。切页、选图及GET均不下载。开发遵循 [开发准则](development-principles.md)，仅验证本次功能，优先用真实数据和现有服务。
+[进度文件](runtime-data.md#其他本地资料)按 daily、splits、bars、features 记录状态。失败显示错误；同日保留人工状态，新日只继承Focus和有效Hidden，机器Excluded不作为持久成员保存。切页、选图及GET均不下载。开发遵循 [开发准则](development-principles.md)，仅验证本次功能，优先用真实数据和现有服务。

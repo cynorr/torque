@@ -13,6 +13,8 @@
 
 ## 定位与范围
 
+[运行快照](runtime-data.md#行情快照) 仅导出已有内存字段，不作为图表缓存，不新增请求或订阅，不改变选号、历史回补或盘中计算。
+
 Longbridge 服务 Monitor 的 Daily / Intraday、名单、持仓行情、Alert 和 Intraday State，以及 Scan 的最新价格标记。完整行情范围为当前 Focus 及 Schwab 当前持仓、活动订单和 Sold Today 的并集，symbol 去重；只从当前账户/订单快照派生，不使用其他历史成交扩大范围。Schwab账户与订单范围见 [Schwab 账户与交易](schwab.md)。这些 symbol 请求 Quote、Trade 和官方 K 线，并进入既有 Alert 白名单。活动 Entry 已在此完整行情范围内，盘中监控角色见 [Intraday State](intraday-state.md#范围与原则)。
 
 正式服务持续订阅当前 workspace 完整 Discover / Focus / Excluded（含 Hidden）的 Quote。折叠、Filter、选股及切模式都沿用同一范围。Review 名单独立于实时订阅。Focus / Holdings 保留完整行情，其余成员仅 Quote。按 symbol 去重，名单变化按差集增删，切模式复用订阅和缓存。三名单通常少于 200 只，沿用官方批量订阅及快照。价格线的触发资格见 [Alert](alert.md#创建与有效范围)。
@@ -27,7 +29,7 @@ SDK配置显式启用`enable_overnight=True`，Pre、Intraday（Regular）、Pos
 
 各时段在内存保留最后一份有效报价。`RealtimeFeed.output`统一以报价的`timestamp`选取最新值，通过`quote.latest`提供给显示层；无报价为null。不按当前时钟屏蔽旧时段，不按消息到达顺序或固定时段优先级选价；缺少新报价时继续显示最后值。来源直接保留官方`trade_session`，不推断新成交、不增加Last Post等提示。`quote.regular`和`quote.extended`保留原始分时段报价，供既有Regular指标与持仓等消费。
 
-最新Scan日的Daily显示`quote.latest`；历史Scan不显示实时报价。Monitor双图在最新值来自Pre/Post/Overnight时显示独立价格标签，最新值为Intraday时使用图表的candle价格；Intraday顶部价格同样读取latest，不另行选价。标签颜色按报价来源，而非当前时钟，具体外观只维护在Chart UI。所有报价只存内存；扩展报价不生成或更新candle、volume、指标或数据库，不参与Regular Alert/Intraday State。无新报价时不设置价格过期计时或额外恢复机制。
+最新Scan日的Daily显示`quote.latest`；历史Scan不显示实时报价。Monitor双图在最新值来自Pre/Post/Overnight时显示独立价格标签，最新值为Intraday时使用图表的candle价格；Intraday顶部价格同样读取latest，不另行选价。标签颜色按报价来源，而非当前时钟，具体外观只维护在Chart UI。服务以内存报价为准，不从导出文件恢复；扩展报价不生成或更新candle、volume、指标或数据库，不参与Regular Alert/Intraday State。无新报价时不设置价格过期计时或额外恢复机制。
 
 ## 官方接口及特点
 
@@ -80,7 +82,7 @@ SDK推送、Quote或官方历史提交后立即调用既有盘中计算；秒级
 
 ## 缓存、校验与替换
 
-数据库为 `runtime/longbridge/bars.sqlite3`，主键 `(symbol, timeframe, ts)`；`batches`保存最新成功请求日期、时间、数量和rejected诊断。每个symbol/周期独立恢复：`session[0]`判断本交易日整窗是否准备过，数据库该周期的`MAX(ts)`表示已权威确认的最新closed起点；`as_of`仅记录请求时间。不引入另一份水位、逐根来源标记或全局“今天已拉取”开关。SDK暂定行不参与判断历史是否已修复。
+[Monitor 行情库](runtime-data.md#按任务查文件) 使用[共用 Bar 表](upstream-daily-data.md#唯一共用表结构)。`batches`保存最新成功请求日期、时间、数量和rejected诊断。每个symbol/周期独立恢复：`session[0]`判断本交易日整窗是否准备过，数据库该周期的`MAX(ts)`表示已权威确认的最新closed起点；`as_of`仅记录请求时间。不引入另一份水位、逐根来源标记或全局“今天已拉取”开关。SDK暂定行不参与判断历史是否已修复。
 
 全量count1000响应先校验、确认最新应closed目标有效且存在，再用一次SQLite提交删除并替换该symbol/周期整份旧窗口；失败保留旧值。正常增量count2覆盖/追加closed行，仅应用于同一交易日已成功初始化的窗口。盘中自然增长超过1000根无需处理；下一次全量成功后直接用新响应替换，不裁剪、分页或管理旧历史。
 

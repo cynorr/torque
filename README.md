@@ -1,5 +1,7 @@
 # Torque
 
+只读分析从 [本地数据索引](docs/runtime-data.md) 开始，按问题查文件、字段和 K 线周期。
+
 个人美股工作台。Scan 用 Massive 日线筛选，Monitor 用 Longbridge 看盘并整合 Schwab 持仓与交易，Review 用 Massive 历史双图查看成交和历史 Focus。三种模式共用单进程 Python、SQLite 和同源 WebSocket，后台任务持续运行。
 
 [Schwab 账户与交易](docs/schwab.md) · [开发准则](docs/development-principles.md) · [List 需求与设计](docs/list-design.md) · [List UI](docs/ui.md#list-ui) · [List 交互](docs/list-interactions.md) · [Alert 需求](docs/alert.md) · [Chart UI](docs/chart-ui.md) · [Schwab 账户数据](docs/schwab.md) · [Schwab 持仓 UI](docs/schwab.md) · [Logo / Icon](docs/ui.md#logo--icon) · [运行逻辑](docs/behavior.md) · [开发维护](docs/development.md) · [UI 总入口](docs/ui.md) · [验证记录](docs/validation.md) · **[Longbridge 数据要求](docs/longbridge-data.md)** · [Longbridge 多账号与访问台账](docs/longbridge-accounts.md) · **[Massive 数据要求](docs/massive-data.md)** · [共用数据契约](docs/upstream-daily-data.md)
@@ -21,8 +23,8 @@ python3 -m venv .venv
 
 | 启动方式 | 命令 | 数据 |
 | --- | --- | --- |
-| Monitor（默认） | `.venv/bin/python -m data_service serve` | Longbridge双图、Schwab持仓与交易；runtime/longbridge/bars.sqlite3 |
-| Scan | `.venv/bin/python -m data_service serve --mode scan` | 后台准备全市场 runtime/massive/daily.sqlite3 和最新完成日特征 |
+| Monitor（默认） | `.venv/bin/python -m data_service serve` | Longbridge 双图、Schwab 持仓与交易 |
+| Scan | `.venv/bin/python -m data_service serve --mode scan` | 后台准备全市场日线和最新完成日特征 |
 | Review | `.venv/bin/python -m data_service serve --mode review` | 历史成交、Focus、与 Scan 共用的日线及独立盘中历史。见 [Review](docs/review.md) |
 | Scan Mock | `.venv/bin/python -m data_service serve --mode scan --runtime runtime/scan-mock --mock-scan` | 独立合成日 K 和测试名单，MOCK 标记 |
 | Monitor 模拟器 | `./simulator/start.command --speed 30` | 临时库/名单，SIM 标记 |
@@ -52,11 +54,11 @@ Nasdaq Trader 目录更新独立于 Massive，仅保存官方 ETF 标记用于�
 
 默认代理为 `http://127.0.0.1:7899`，Massive 与 Additional Info 共用；`MARKET_PROXY` 覆盖地址，显式空值关闭代理。Massive凭证来自`MASSIVE_API_KEY`或本机`config/credentials.json`的massive.api_key，不输出到日志。Longbridge SDK 的接入不由此配置改变。
 
-行情按模式存于 `runtime/massive/`、`runtime/longbridge/` 和 `runtime/review/`，人工名单和偏好保留原有路径。Massive 原始 Daily 累积保存，`splits.json` 是唯一允许入 Git 的运行数据。来源与存储规则见 [共用 Bar 契约](docs/upstream-daily-data.md)。
+Massive 原始 Daily 累积保存，`splits.json` 是唯一允许入 Git 的运行数据。来源与存储规则见 [共用 Bar 契约](docs/upstream-daily-data.md)。
 
 Scan 正常时仅显示日期下拉，不重复显示 Ready 日期和完成时间；处理中、失败或目标日未完成时显示阶段及目标日期。自动准备完成不切换页面、不抢走历史日期；手动 Refresh 补齐并打开最新可用日，已完成则直接打开。新日第一次生成只继承 Focus 和有效 Hidden，自动 Excluded 从当天候选重建。首份截面准备中可以先打开页面。
 
-默认跟随 `runtime/days/YYYY-MM-DD/workspace.json` 最新日期。新环境可复制既有workspace/preferences，或先生成首份Scan。`--workspace` 固定文件，`--runtime` 修改整个运行目录；原生文件事件自动重读名单与跟随新日期。
+默认跟随最新日期的工作区。新环境可复制既有workspace/preferences，或先生成首份Scan。`--workspace` 固定文件，`--runtime` 修改整个运行目录；原生文件事件自动重读名单与跟随新日期。
 
 Longbridge读取`config/credentials.json`的longbridge分组，不输出凭证。默认官方.cn，`--region global`切换接入点。完整行情只请求/订阅当前Focus及Holdings；Scan/Monitor均覆盖完整三名单Quote，其余成员只订阅Quote，切模式复用主账号报价连接；K线查询和SDK candle按账号归属复用独立context。SDK开启Overnight，价格标签统一显示最后收到的最新报价并按来源着色；无新报价保留最后值，不写行情库。历史库不决定订阅范围。
 

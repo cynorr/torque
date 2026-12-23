@@ -18,6 +18,7 @@ from .preferences import INITIAL_PREFERENCES, tag_role, validate_preferences
 from .scan import candidates, previous_candidates, read_snapshot, build_day, publish_day, workspace_scope, enrich_snapshot
 from .market import MarketService
 from .workspace import derive_day_view, normalize_ticker
+from .snapshots import holdings_snapshot, market_snapshot, publish_snapshot
 from .storage import atomic_json
 from .additional_info import AdditionalInfo
 from .alerts import AlertEngine
@@ -49,6 +50,7 @@ class Workbench:
             self.schwab.reference = self.trade_reference
             self.schwab.review = self.review
         self.schwab_task = None
+        self.snapshot_tasks = []
         self.discover_eligible = set()
         self.returned_exits = {}
         self.focus = ('', '5m')
@@ -225,6 +227,14 @@ class Workbench:
         if self.additional_task is None:
             self.additional_task = asyncio.create_task(self.additional.run())
 
+        if not self.mock and self.only is None and not self.snapshot_tasks:
+            directory = RuntimePaths(self.runtime).snapshots_dir
+            self.snapshot_tasks.append(asyncio.create_task(
+                publish_snapshot(directory / 'market.json', market_snapshot, self.market)))
+            if self.schwab:
+                self.snapshot_tasks.append(asyncio.create_task(
+                    publish_snapshot(directory / 'holdings.json', holdings_snapshot, self.schwab)))
+
     def start_massive(self):
         if self.pipeline_task is None or self.pipeline_task.done():
             self.pipeline_task = asyncio.create_task(self.prepare_massive())
@@ -304,6 +314,10 @@ class Workbench:
         self.refresh_alert_scope()
 
     async def close(self):
+        for task in self.snapshot_tasks:
+            task.cancel()
+        await asyncio.gather(*self.snapshot_tasks, return_exceptions=True)
+        self.snapshot_tasks.clear()
         if self.schwab_task:
             self.schwab_task.cancel()
             await asyncio.gather(self.schwab_task, return_exceptions=True)

@@ -1,12 +1,16 @@
-# Additional Info
+# 公司、行业、市值及财报
 
-更新：2026-11-24。本文件是附加信息定位、数据源、处理和刷新规则的唯一维护入口。模块入口为 [data_service/additional_info/AGENTS.md](../data_service/additional_info/AGENTS.md)，实现契约见 [development.md](development.md)，具体图表排版只在 [chart-ui.md](chart-ui.md#headers-and-information) 维护。
+- **Backend** `data_service/additional_info/service.py` · `data_service/additional_info/nasdaq.py`
+- **Frontend** `ui/src/additional-info.ts`
+- **Verify** `tests/test_additional_info.py` · `tests/test_additional_info_integration.py` · `ui/tests/additional-info.test.mjs`
 
 ## 定位
 
-代码集中在`data_service/additional_info/`：`nasdaq.py`负责公司资料/财报接口，`service.py`负责对应业务缓存与刷新；同目录`symbol_directory.py`管理证券目录与ETF属性，其独立数据要求见 [Massive数据要求](massive-data.md)。目录归并不改变两条获取流程、调用时机或运行数据路径。
+Workbench 安排核心任务后独立调度 `AdditionalInfo.run`，不阻塞启动。正式 serve 自动刷新，Mock 与 `--symbols` 关闭联网。解析和 SQLite 工作通过 `to_thread` 执行，内存读取不触发 I/O。
 
-公司名、行业大类/小类、市值和财报日期都是可缺失的当前参考信息。独立缓存于[公司资料库](runtime-data.md#按任务查文件)，不绑定 Massive 截面、Monitor 行情、Holdings 或 Workspace，不参与候选排名、估值、Alert 或 Ready；下一次财报日期另由Workbench用于当前名单的财报Tag分类，见[List设计](list-design.md#财报排除)。
+代码集中在`data_service/additional_info/`：`nasdaq.py`负责公司资料/财报接口，`service.py`负责对应业务缓存与刷新；同目录`symbol_directory.py`管理证券目录与ETF属性，其独立数据要求见 [Massive数据要求](massive.md)。目录归并不改变两条获取流程、调用时机或运行数据路径。
+
+公司名、行业大类/小类、市值和财报日期都是可缺失的当前参考信息。独立缓存于[公司资料库](data-access.md#按任务查文件)，不绑定 Massive 截面、Monitor 行情、Holdings 或 Workspace，不参与候选排名、估值、Alert 或 Ready；下一次财报日期另由Workbench用于当前名单的财报Tag分类，见[List设计](filters.md#财报排除)。
 
 所有读取只用内存缓存；缺失隐藏相应信息，刷新失败保留上次成功结果。启动核心任务后单独安排附加信息后台任务，不等待其读取或下载。Scan/Monitor/Holdings 选择共用同一 symbol 查询；历史 Scan 仍显示当前参考信息，不冒充所选日历史市值或公司资料。
 
@@ -45,7 +49,7 @@ sector 与 industry 分别保留 Nasdaq 原分类，缓存和传输不截断字�
 
 ## 显示语义
 
-Daily 显示可空公司名和精简分类；公司名在 symbol 右侧底部对齐，分类位于 symbol 下一行，ADR/MDV 顺移一行。市值显示在 Intraday 周期按钮下方，例如 `Market Cap 1.5B`，tooltip 保留完整数值和更新时间。金额格式见 [UI](ui.md#金额格式)。Scan 没有 Intraday，因此不显示市值。财报位于 Daily 右上角 Go to latest 圆形按钮左侧。位置、字号和颜色见 [Chart UI](chart-ui.md#headers-and-information)。
+Daily 显示可空公司名和精简分类；公司名在 symbol 右侧底部对齐，分类位于 symbol 下一行，ADR/MDV 顺移一行。市值显示在 Intraday 周期按钮下方，例如 `Market Cap 1.5B`，tooltip 保留完整数值和更新时间。金额格式见 [UI](../shared/ui-primitives.md#金额格式)。Scan 没有 Intraday，因此不显示市值。财报位于 Daily 右上角 Go to latest 圆形按钮左侧。位置、字号和颜色见 [Chart UI](../shared/chart-engine.md#headers-and-information)。
 
 分类最多显示两个不同名称，以 ` · ` 分隔。分别取 sector 和 industry 第一个冒号前的名称，删除括号内说明并合并空白；两者忽略大小写相同则只显示 sector，不把冒号后的更细分类提升为第二级。缺少一级时只显示已有名称，两者都缺失则隐藏。例如 `Health Care / Biotechnology: Biological Products (No Diagnostic Substances)` 显示 `Health Care · Biotechnology`，`Finance / Finance: Consumer Services` 只显示 `Finance`。tooltip 也使用精简文字，原分类仍在缓存和响应中保留。
 
@@ -55,4 +59,20 @@ Daily 显示可空公司名和精简分类；公司名在 symbol 右侧底部对
 
 长公司名、分类和财报文字单行省略；财报优先省略说明文字，保留天数。tooltip 提供完整文本、实际日期及数据更新时间。字段缺失保持空白，不显示缺失警告，不阻碍现有图表。
 
-刷新失败且超过来源自己的刷新周期时，在仍显示的公司资料、市值或财报日期旁提供局部 [Warning](ui.md#warning)。公司资料用整表成功时间，财报用当前显示事件对应日期的成功时间。财报重试期间，已更新日期的提示解除。当天 Scan 的财报筛选范围内若有日期因刷新失败而未确认，Filters 旁显示一处财报覆盖提示；按当前财报 Tag 条件判断，读取原缓存继续分类。诊断接口与后台日志区分在收到响应头之前超时（含连接阶段）和读取响应正文超时。
+刷新失败且超过来源自己的刷新周期时，在仍显示的公司资料、市值或财报日期旁提供局部 [Warning](../shared/ui-primitives.md#warning)。公司资料用整表成功时间，财报用当前显示事件对应日期的成功时间。财报重试期间，已更新日期的提示解除。当天 Scan 的财报筛选范围内若有日期因刷新失败而未确认，Filters 旁显示一处财报覆盖提示；按当前财报 Tag 条件判断，读取原缓存继续分类。诊断接口与后台日志区分在收到响应头之前超时（含连接阶段）和读取响应正文超时。
+
+## 接口与独立刷新
+
+`GET /v1/additional-info` 返回独立状态，带symbol返回可空company_name/sector/industry/market_cap、earnings.last/next、来源更新时间和server_time。`POST /v1/additional-info` 的action=refresh只安排后台任务并立即返回，复用Origin/JSON规则。WS的additional_info消息带symbol、request_id、mode、source，独立revision控制推送，完全不改变bars revision。前端检查socket和选择身份，用textContent显示；倒计时按服务器时钟及纽约自然日计算。
+
+additional_info/service.py负责独立SQLite及内存缓存、每日/每周调度；同目录nasdaq.py负责固定公开接口、全响应校验与Python名称处理，symbol_directory.py保持独立的证券目录CLI流程，不并入附加信息刷新。每份公司表或每个财报日期成功后普通提交，失败保留原数据。缓存加载成功和财报单日提交/内存更新成功后，通过on_earnings_change通知Workbench；公司资料更新不触发名单分类。Workbench.list_snapshot仅在当前有效日，将候选和已有名单成员的days_to_earnings补入临时分类/显示行，Focus无当日bar也可使用财报日期。features/events.py只接收下一次日期与as_of，返回自然日差或None，不访问AdditionalInfo。原始snapshot缓存和scan.json保持行情数据，历史日不补入当前财报结论。财报变化走既有workspace_changed/reclassify，ET日期变化由Workbench原有循环检测一次并重分类，不新增任务、下载或持久状态。独立CLI与正式服务共用runtime锁，避免同时写缓存；命令见[手动更新](#手动更新)。
+
+## 手动更新
+
+运行中可用 `POST /v1/additional-info`，JSON 为 `{"action":"refresh"}`；立即返回，不等待下载。`GET /v1/additional-info` 查看独立状态，加 `?symbol=AAPL.US` 只读当前信息。服务停止后可独立运行：
+
+```bash
+.venv/bin/python scripts/pull_additional_info.py --runtime runtime
+```
+
+`--companies-only` 只更新公司整表；财报验证可用成对的 `--earnings-start` / `--earnings-end` 限定日期。命令共用 runtime 锁，无需券商或 Massive 凭证。

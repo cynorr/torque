@@ -1,6 +1,8 @@
-# Longbridge 数据说明
+# Longbridge 行情与调度
 
-本文件是 Longbridge 数据需求、官方接口、处理与缓存的唯一维护入口。多账号配置、选号与访问台账只在 [longbridge-accounts.md](longbridge-accounts.md) 维护。模块职责见 [development.md](development.md#longbridge-同步与缓存实现)，图表显示见 [chart-ui.md](chart-ui.md)，下游需求见 [intraday-state.md](intraday-state.md)、[alert.md](alert.md)、[schwab.md](schwab.md)。
+- **Backend** `data_service/longbridge/client.py` · `data_service/longbridge/realtime.py` · `data_service/longbridge/history.py` · `data_service/market.py` · `data_service/chart_cache.py`
+- **Verify** `tests/test_sync.py` · `tests/test_charts.py` · `tests/test_scan_quotes.py`
+- **Shared** [data-contracts](../shared/data-contracts.md)
 
 ## 目标与前置条件
 
@@ -13,11 +15,11 @@
 
 ## 定位与范围
 
-[运行快照](runtime-data.md#行情快照) 仅导出已有内存字段，不作为图表缓存，不新增请求或订阅，不改变选号、历史回补或盘中计算。
+[运行快照](data-access.md#行情快照) 仅导出已有内存字段，不作为图表缓存，不新增请求或订阅，不改变选号、历史回补或盘中计算。
 
-Longbridge 服务 Monitor 的 Daily / Intraday、名单、持仓行情、Alert 和 Intraday State，以及 Scan 的最新价格标记。完整行情范围为当前 Focus 及 Schwab 当前持仓、活动订单和 Sold Today 的并集，symbol 去重；只从当前账户/订单快照派生，不使用其他历史成交扩大范围。Schwab账户与订单范围见 [Schwab 账户与交易](schwab.md)。这些 symbol 请求 Quote、Trade 和官方 K 线，并进入既有 Alert 白名单。活动 Entry 已在此完整行情范围内，盘中监控角色见 [Intraday State](intraday-state.md#范围与原则)。
+Longbridge 服务 Monitor 的 Daily / Intraday、名单、持仓行情、Alert 和 Intraday State，以及 Scan 的最新价格标记。完整行情范围为当前 Focus 及 Schwab 当前持仓、活动订单和 Sold Today 的并集，symbol 去重；只从当前账户/订单快照派生，不使用其他历史成交扩大范围。Schwab账户与订单范围见 [Schwab 账户与交易](holdings.md)。这些 symbol 请求 Quote、Trade 和官方 K 线，并进入既有 Alert 白名单。活动 Entry 已在此完整行情范围内，盘中监控角色见 [Intraday State](intraday.md#范围与原则)。
 
-正式服务持续订阅当前 workspace 完整 Discover / Focus / Excluded（含 Hidden）的 Quote。折叠、Filter、选股及切模式都沿用同一范围。Review 名单独立于实时订阅。Focus / Holdings 保留完整行情，其余成员仅 Quote。按 symbol 去重，名单变化按差集增删，切模式复用订阅和缓存。三名单通常少于 200 只，沿用官方批量订阅及快照。价格线的触发资格见 [Alert](alert.md#创建与有效范围)。
+正式服务持续订阅当前 workspace 完整 Discover / Focus / Excluded（含 Hidden）的 Quote。折叠、Filter、选股及切模式都沿用同一范围。Review 名单独立于实时订阅。Focus / Holdings 保留完整行情，其余成员仅 Quote。按 symbol 去重，名单变化按差集增删，切模式复用订阅和缓存。三名单通常少于 200 只，沿用官方批量订阅及快照。价格线的触发资格见 [Alert](alerts.md#创建与有效范围)。
 
 唯一 SDK 入口为 `data_service/longbridge/client.py`。主账号提供应用使用的报价；官方 K 线与 SDK candle 通过统一入口选择所属账号，各账号独立复用 `AsyncQuoteContext`。context 持有连接、订阅和 candle 内存，关闭网页不停止后台。账号生命周期与访问台账只维护在 [多账号文档](longbridge-accounts.md)。
 
@@ -57,10 +59,12 @@ candle包含timestamp、open/high/low/close、volume、turnover、trade_session�
 
 ## 统一读取与下游计算
 
+原生周期的 closed 缓存依赖 store 版本、SDK 已结束序列版本及当前闭合目标。整点 1h 依赖 30m 版本与整点边界。`/v1/bars` 读取合并结果，`/v1/readiness` 只检查官方历史任务。
+
 内存 `ChartCache.live[(symbol, period)][timestamp]` 保存当天SDK序列；SQLite保存官方closed。统一读取按以下顺序合并：
 
 1. 放入当天已经结束的SDK根。
-2. 用SQLite同周期历史覆盖相同timestamp。
+2. 用 `store.window` 返回的 SQLite 同周期历史覆盖相同 timestamp。
 3. 按timestamp排序，当前开放根独立作为active，来自该周期SDK。
 
 不维护逐根source/final标记。后到SDK包只改内存，读取时仍由数据库自然覆盖，不能把权威值改回去。SDK仅更新open时复用closed指标；SDK换桶、历史修正或替换导致最终closed序列变化时递增图表revision，重建该周期指标及volume参考。最终序列未变不重发历史。
@@ -78,15 +82,15 @@ SDK推送、Quote或官方历史提交后立即调用既有盘中计算；秒级
 - Monitor 的 `1h` 由 `ChartCache` 从合并后的 `30m` 在内存生成。按 XNYS 的纽约时间切分 Regular。首根 `09:30–10:00`，之后 `10:00–11:00`、`11:00–12:00`，以此类推，到实际收盘为止。各根使用实际时段的成交量和成交额。
 - 取第一根的 open、最后一根的 close、区间最高 high 与最低 low，股数和成交额分别求和。任一组成根缺成交额时，该 `1h` 成交额为空。闭合的 `1h` 需要覆盖其整个区间，缺失的组成根沿用 `30m` 回补。
 - 开放根随 SDK `30m` 快照更新。整点第一条有效快照即可显示；半点换根时保留已结束的前半小时，后半小时的快照到达即合并到同一根。当前小时若缺已结束的前半小时，等该根可用后再生成完整口径的数据。官方 `30m` 修正会更新受影响的 `1h` 和图表指标。
-- `1h` 与 `30m` 共用历史窗口和就绪状态，图表均线及五日成交额比较使用整点 `1h`。CumVol / LocalVol 的取数规则见 [Intraday State](intraday-state.md#cumvol全天同进度累计量比)。
+- `1h` 与 `30m` 共用历史窗口和就绪状态，图表均线及五日成交额比较使用整点 `1h`。CumVol / LocalVol 的取数规则见 [Intraday State](intraday.md#cumvol全天同进度累计量比)。
 
 ## 缓存、校验与替换
 
-[Monitor 行情库](runtime-data.md#按任务查文件) 使用[共用 Bar 表](upstream-daily-data.md#唯一共用表结构)。`batches`保存最新成功请求日期、时间、数量和rejected诊断。每个symbol/周期独立恢复：`session[0]`判断本交易日整窗是否准备过，数据库该周期的`MAX(ts)`表示已权威确认的最新closed起点；`as_of`仅记录请求时间。不引入另一份水位、逐根来源标记或全局“今天已拉取”开关。SDK暂定行不参与判断历史是否已修复。
+[Monitor 行情库](data-access.md#按任务查文件) 使用[共用 Bar 表](../shared/data-contracts.md#唯一共用表结构)。`batches`保存最新成功请求日期、时间、数量和rejected诊断。每个symbol/周期独立恢复：`session[0]`判断本交易日整窗是否准备过，数据库该周期的`MAX(ts)`表示已权威确认的最新closed起点；`as_of`仅记录请求时间。不引入另一份水位、逐根来源标记或全局“今天已拉取”开关。SDK暂定行不参与判断历史是否已修复。
 
 全量count1000响应先校验、确认最新应closed目标有效且存在，再用一次SQLite提交删除并替换该symbol/周期整份旧窗口；失败保留旧值。正常增量count2覆盖/追加closed行，仅应用于同一交易日已成功初始化的窗口。盘中自然增长超过1000根无需处理；下一次全量成功后直接用新响应替换，不裁剪、分页或管理旧历史。
 
-Regular时间网格由XNYS决定，包含DST、提前收盘与尾根。OHLC须正数且有限，volume须非负整数，turnover可为空；仅OHLC上下界矛盾保留官方值，追加`invalid_ohlc.jsonl`，不修正、不告警、不重试。非法时间戳、非Regular、非法价格/volume及同响应重复timestamp均拒绝；重复timestamp不任选一条。保留有效行并在当前batch记录rejected；最新closed目标缺失则整次请求失败。窗口内部允许短历史和缺口，不造零根、不用其他周期补K线。字段统一见 [Bar契约](upstream-daily-data.md)。
+Regular时间网格由XNYS决定，包含DST、提前收盘与尾根。OHLC须正数且有限，volume须非负整数，turnover可为空；仅OHLC上下界矛盾保留官方值，追加`invalid_ohlc.jsonl`，不修正、不告警、不重试。非法时间戳、非Regular、非法价格/volume及同响应重复timestamp均拒绝；重复timestamp不任选一条。保留有效行并在当前batch记录rejected；最新closed目标缺失则整次请求失败。窗口内部允许短历史和缺口，不造零根、不用其他周期补K线。字段统一见 [Bar契约](../shared/data-contracts.md)。
 
 ## 初始化、分级与恢复
 
@@ -125,4 +129,20 @@ Daily+5m官方窗口成功后为basic，四个官方窗口都成功后为full。
 
 Daily / Quote日累计量与分钟量口径不同，两者各自与相同口径的历史比较。供应商内部成交分类差额未确认。
 
-SDK在桶中途初始化时，盘中股数可能和最终官方 closed 有差异。用官方闭合值修正统一序列，实际验证见 [validation.md](validation.md)。
+SDK在桶中途初始化时，盘中股数可能和最终官方 closed 有差异。用官方闭合值修正统一序列。
+
+## 同步与提交
+
+`service.sync[(symbol, timeframe)]` 是唯一历史任务记录；启动及成员加入从同日成功batch与`store.latest`恢复complete和权威closed目标，scheduler只补实际缺少的闭合边界。水位仅查SQLite，不读含SDK暂定行的ChartCache。新交易日由现有scheduler零点后整窗准备，Regular开盘不重建订阅；没有9:25额外刷新或解锁监听。恢复复用同一检查，同日成功在途结果不重复排队，跨日新要求不能被旧结果抹掉。reconcile复用调度器，任务完成或本轮耗尽即退出；GET不改变任务。
+
+`downloader.fetch`请求前后只核对交易日，允许跨盘前/Regular；校验最新closed目标及每根结构后提交。`store.upsert(replace=True)`在一次SQLite事务内替换单symbol/周期旧窗口，增量按主键覆盖。bars只含官方closed；batches记录成功请求日期、时间、数量与拒绝行。数据库采用WAL/NORMAL，不裁剪行数或管理旧历史。
+
+图表 `status` 提供 `stage`、`refreshing`、诊断用 `errors` 与按原始周期的简短 `warnings`。名单行只投影成员、展示所需报价和名单字段。列表消息携带 `quote_health` 和按 symbol 的 `quote_warnings`，最新 Scan 与 Monitor 使用同一份报价状态。K 线检查由所选图表和显式诊断接口读取。前端在 `warnings.ts` 共用胶囊与详情交互。附加资料在现有消息中提供缓存过期状态，当前 Scan 财报覆盖在列表消息中提供。Schwab 快照投影读取既有刷新失败状态，订单接口契约由 [Schwab](orders.md#风控与写入契约) 维护。显示规则见 [Warning](../shared/ui-primitives.md#warning)。
+
+## 实时序列与恢复
+
+`RealtimeFeed`在主context注册Quote callback；LongbridgeClient把各所属context的candle统一派发至同一asyncio loop，检查所属context、回调代次和当前范围。Quote/Trade和快照按批建立；`candle_subscribed`、`candle_errors`分别管理周期注册与错误。MarketService提供初始化优先级，规则只在Longbridge数据要求维护。
+
+`subscribe_candlesticks`返回的序列及callback统一以list送入`MarketService.apply_candles`，由`longbridge.history.parse_candle`复用Bar校验；只接收当天有效行。初始化期间用短暂字典接住新推送，返回时按timestamp覆盖起点。全量起点成功后替换该SDK窗口，普通push覆盖单根；volume始终覆盖。NoAdjust隔日行不进入应用缓存，SDK confirmed不写SQLite。
+
+`MarketService.recover`重置报警比较起点、核对历史closed边界并唤醒既有RealtimeFeed循环。循环逐周期本地退订再注册，期间不关闭Quote/Trade或callback，保留已有应用数据直至新起点到达。真正连接失败才进入disconnect/connect；connect的on_reset重置比较起点，on_reconnect只检查历史任务，避免递归恢复。实际网络请求经过所属账号的LongbridgeClient限流，本地candle删除不消耗请求额度；副账号最后一个周期移除后，经过该账号预算退订底层Quote/Trade。

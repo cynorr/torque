@@ -1,0 +1,6 @@
+# Limit broad searches. Query runtime data and archived evidence by explicit path.
+/runtime/
+/plans/
+/.worktrees/
+/ui/public/**/*.js
+/ui/public/vendor/

@@ -1,6 +1,7 @@
-# Longbridge 多账号与访问台账
+# Longbridge 多账号与台账
 
-本文件是 Longbridge 账号配置、K 线选号、访问统计与保存规则的唯一维护入口。行情范围、复权、缓存与恢复见 [Longbridge 数据说明](longbridge-data.md)；实现职责见 [开发维护](development.md)。
+- **Backend** `data_service/longbridge/client.py` · `data_service/longbridge/usage.py`
+- **Verify** `tests/test_longbridge_usage.py`
 
 ## 账号与连接
 
@@ -29,7 +30,7 @@
 
 ## 单份台账
 
-[访问台账](runtime-data.md#其他本地资料)只保存一份，启动读入内存。
+[访问台账](data-access.md#其他本地资料)只保存一份，启动读入内存。
 
 ```json
 {
@@ -42,6 +43,8 @@
 这是从启用起本runtime记录的K线访问数，不是供应商官方用量：不追补启用前的请求，也不合并其他程序或其他runtime的请求。发起失败与SDK缓存返回同样计入。账号ID属于账户身份，更新token沿用ID；不要把相同ID改给另一个实际账号。
 
 ## 保存与退出
+
+`SymbolUsage` 是唯一台账。`close` 只释放 context 供重连，Workbench、CLI 和 live 脚本退出时 await `aclose` 结束保存任务并补存。
 
 访问只更新内存，数据改变时设dirty。单一后台任务每10秒检查，有变化才生成JSON快照并用 `asyncio.to_thread` 直接覆盖文件；没有变化不写。保存中出现新访问保留dirty供下一轮处理，所有保存经过同一个入口并串行执行。
 

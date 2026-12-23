@@ -2,6 +2,8 @@
 
 先读项目根入口与 [开发准则](../docs/development-principles.md)；Longbridge行情需求只在 [docs/longbridge-data.md](../docs/longbridge-data.md) 维护，多账号与访问台账只在 [docs/longbridge-accounts.md](../docs/longbridge-accounts.md) 维护；List需求以 [docs/list-design.md](../docs/list-design.md) 为准，交互见 [docs/list-interactions.md](../docs/list-interactions.md)，Massive特征范围以 [docs/massive-data.md](../docs/massive-data.md#名单完整特征范围) 为准，Holdings数据需求只在 [docs/schwab.md](../docs/schwab.md) 维护。Alert 需求见 [docs/alert.md](../docs/alert.md)，模块维护另读 [alerts/AGENTS.md](alerts/AGENTS.md)。
 
+[运行快照](../docs/development.md#运行快照)由 Workbench 管理。`snapshots.py` 只从已有内存视图取数并单向写出。指标缺失不加载历史、不构建缓存或重算整段序列。字段与读取方式只在[本地数据索引](../docs/runtime-data.md)维护。
+
 Additional Info 的唯一需求见 [docs/additional-info.md](../docs/additional-info.md)，维护模块前另读 [additional_info/AGENTS.md](additional_info/AGENTS.md)。
 
 复盘需求见 [Review](../docs/review.md)。`massive/history.py` 持有 Scan 和 Review 共用的已发布日线版本和图表缓存。`review.py` 管盘中分页续传与覆盖、成交标记、Focus 日期投影及盘中版本。Workbench 在页间安排 Massive 请求，Review 日线和盘中图独立推送，故障归属各自的模式与图表。

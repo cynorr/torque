@@ -4,10 +4,7 @@
 
 ## 路径与所有权
 
-- `runtime/massive/daily.sqlite3` 由 Massive 写入，Scan 和 Review 共用已完成的 Daily。
-- `runtime/review/review.sqlite3` 由 Review 写入，保存 Regular 5m 原始记录和派生盘中 Bar。见 [Review](review.md)。
-- `runtime/longbridge/bars.sqlite3`：Longbridge 唯一写入，只跟踪当前 Focus 与已接受 Holdings 的并集。
-- `--runtime` 修改整个运行根；显式 `--daily-db` 只读消费外部 SQLite 并禁用内置 Massive 获取。
+数据库路径、可用周期和开放根的 JSON 入口统一见 [本地数据索引](runtime-data.md#按任务查文件)。Longbridge、Massive 和 Review 分别写入自己的行情库。Scan 和 Review 共用 Massive Daily。显式 `--daily-db` 只读消费外部 SQLite 并禁用内置 Massive 获取。
 
 行情库共用格式、读取、指标和图表。复权由各自写端完成。
 

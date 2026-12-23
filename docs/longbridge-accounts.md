@@ -29,7 +29,7 @@
 
 ## 单份台账
 
-`runtime/longbridge/usage.json` 是唯一持久化台账，启动读入内存，结构为：
+[访问台账](runtime-data.md#其他本地资料)只保存一份，启动读入内存。
 
 ```json
 {

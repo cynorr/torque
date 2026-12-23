@@ -8,6 +8,10 @@ class RuntimePaths:
     root: Path
 
     @property
+    def snapshots_dir(self) -> Path:
+        return self.root / 'snapshots'
+
+    @property
     def daily_dir(self) -> Path:
         return self.root / 'massive' / 'daily'
 

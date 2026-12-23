@@ -6,7 +6,7 @@
 
 代码集中在`data_service/additional_info/`：`nasdaq.py`负责公司资料/财报接口，`service.py`负责对应业务缓存与刷新；同目录`symbol_directory.py`管理证券目录与ETF属性，其独立数据要求见 [Massive数据要求](massive-data.md)。目录归并不改变两条获取流程、调用时机或运行数据路径。
 
-公司名、行业大类/小类、市值和财报日期都是可缺失的当前参考信息。独立缓存于 `runtime/additional-info/info.sqlite3`，不绑定 Massive 截面、Monitor 行情、Holdings 或 Workspace，不参与候选排名、估值、Alert 或 Ready；下一次财报日期另由Workbench用于当前名单的财报Tag分类，见[List设计](list-design.md#财报排除)。
+公司名、行业大类/小类、市值和财报日期都是可缺失的当前参考信息。独立缓存于[公司资料库](runtime-data.md#按任务查文件)，不绑定 Massive 截面、Monitor 行情、Holdings 或 Workspace，不参与候选排名、估值、Alert 或 Ready；下一次财报日期另由Workbench用于当前名单的财报Tag分类，见[List设计](list-design.md#财报排除)。
 
 所有读取只用内存缓存；缺失隐藏相应信息，刷新失败保留上次成功结果。启动核心任务后单独安排附加信息后台任务，不等待其读取或下载。Scan/Monitor/Holdings 选择共用同一 symbol 查询；历史 Scan 仍显示当前参考信息，不冒充所选日历史市值或公司资料。
 

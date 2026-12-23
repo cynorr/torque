@@ -404,7 +404,7 @@ Schwab 已接受的订单继续由 Schwab 管理。
 
 ## 6. Runtime State
 
-全部业务数据保存于内存。
+网关业务状态保存在内存。[本地只读摘要](runtime-data.md#holdings-快照)不参与网关初始化、状态恢复、风控或订单执行。
 
 ```python
 state = {

@@ -68,7 +68,7 @@
 | 服务/Mac 重启 | 恢复期限内的原状态，按所属线条的范围判断触发资格 |
 
 - Scan 与 Monitor 共用创建或成功重新设置后 `7 × 24` 小时的期限，包含灰线。重启沿用原到期时间。未读按所属 Regular 清理。
-- 在独立 `runtime/alerts/alerts.sqlite3` 中保存 Alert 与最新未读提示，不使用可重建的 Longbridge/Massive 行情库，不把 Alert 写进每日 workspace。
+- 在独立的 [Alert 库](runtime-data.md#按任务查文件)中保存 Alert 与最新未读提示，不使用可重建的 Longbridge/Massive 行情库，不把 Alert 写进每日 workspace。
 - 创建、修改、删除、触发与已读都立即提交 SQLite。成功响应前持久化完成；写失败显示错误，不假装已保存或已触发。
 - Triggered状态与symbol未读提示在同一事务提交，成功后才播放声音和发送WebSocket更新。每份报价只检查该symbol的Active Alert，不逐份报价写库。
 - 同symbol允许多条独立价格线；未读记录只有一条，保存symbol、方向、等级及触发时间，新提醒直接覆盖旧值，不保存历史或逐版本确认。

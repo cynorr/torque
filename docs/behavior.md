@@ -1,6 +1,8 @@
 # 看盘服务运行逻辑
 
-更新于 2026-12-12。见 [实现维护](development.md)、[UI](ui.md)、[图表交互](chart-ui.md) 与 [持仓显示](schwab.md)。
+更新于 2026-12-23。见 [实现维护](development.md)、[UI](ui.md)、[图表交互](chart-ui.md) 与 [持仓显示](schwab.md)。
+
+[运行快照](runtime-data.md#运行快照) 供本地只读分析使用。正式服务在三个模式下都独立更新行情与持仓。行情带可用的盘中量比和 [Monitor 参考指标](runtime-data.md#指标索引)。导出不改变指标的计算时机，名单、监控和交易不依赖快照文件。
 
 ## Alert 与入选规则
 
@@ -20,7 +22,7 @@ Alert 悬停价格胶囊、双图改价及其删除操作见 [Alert 图表交互
 
 正式服务启动选择 `runtime/days/` 下目录名为 YYYY-MM-DD 且含 workspace.json 的最新日期，读取 focus，开始接收当前名单的 Quote 与 SDK 实时 candle，同时初始化近期行情缓存；同时接收Schwab当前展示范围的行情。显式 `--workspace` 则固定使用该文件。Longbridge 的定位、官方前复权、Regular 范围、缓存替换与刷新时机只在 [longbridge-data.md](longbridge-data.md) 维护；多账号归属与本地访问统计只在 [longbridge-accounts.md](longbridge-accounts.md) 维护，不增加看盘UI。
 
-Quote 统一接收和校验，regular 与 extended 按时段保存最新值，quote.latest按timestamp统一提供最后报价，均不落盘；最新价格、ADR盘中状态、持仓估值与手动Alert直接使用Quote。同日重启复用各周期已确认历史；下一交易日准备由现有后台持续调度，不依赖解锁操作。当天各周期SDK序列先用于图表和盘中计算，官方历史随后覆盖已闭合同timestamp，所有下游消费同一份最新值。价格状态与分钟量比独立显示，开盘不重建行情，刷新期间保留有效显示；页面选择只调整待加载数据优先级，不扩大订阅或触发下载。切模式复用三名单Quote订阅与缓存，Focus/Holdings后台持续运行。关闭网页不停止后端。
+Quote 统一接收和校验，regular 与 extended 按时段保存最新值，quote.latest按timestamp统一提供最后报价，不写入 K 线库。最新价格、ADR盘中状态、持仓估值与手动Alert直接使用Quote。同日重启复用各周期已确认历史；下一交易日准备由现有后台持续调度，不依赖解锁操作。当天各周期SDK序列先用于图表和盘中计算，官方历史随后覆盖已闭合同timestamp，所有下游消费同一份最新值。价格状态与分钟量比独立显示，开盘不重建行情，刷新期间保留有效显示；页面选择只调整待加载数据优先级，不扩大订阅或触发下载。切模式复用三名单Quote订阅与缓存，Focus/Holdings后台持续运行。关闭网页不停止后端。
 
 ## Additional Info
 

@@ -675,3 +675,122 @@ def test_research_outside_board_to_focus_and_monitor(app_data):
             await app.list_action(payload)
         await app.close()
     asyncio.run(scenario())
+
+
+def scan_with_intraday(root):
+    from data_service import alpaca
+
+    for path in (root / 'days').glob('*/scan.json'):
+        snapshot = json.loads(path.read_text())
+        path.write_text(json.dumps({**snapshot, 'mock': False}))
+    app, _ = make_app(root, mock=False)
+    ticker = app.scan_board()[0]['ticker']
+    (root / 'massive').mkdir()
+    event = dict(id='split', ticker=ticker, adjustment_type='reverse_split',
+                 execution_date='2026-09-30', split_from=2, split_to=1)
+    (root / 'massive/splits.json').write_text(json.dumps(dict(
+        status='OK', start_date='2026-01-01', end_date='2026-10-01', resultsCount=1, results=[event])))
+    path = app.scan_history.path
+    path.parent.mkdir()
+    db = sqlite3.connect(path)
+    alpaca.setup(db)
+    with db:
+        for day in (date(2026, 9, 29), date(2026, 9, 30), date(2026, 10, 1)):
+            db.execute('INSERT INTO coverage VALUES (?,?,?,?)', (ticker+'.US', '5m', str(day), 'test'))
+            for ts, _ in app.calendar.grid(day, '5m'):
+                db.execute('INSERT INTO raw_5m VALUES (?,?,?,?,?,?,?,?,?)',
+                           (ticker+'.US', ts, 10, 12, 9, 11, 3, 10, 1))
+    db.close()
+    return app, ticker+'.US'
+
+
+async def test_scan_alpaca_history_and_cutoff(app_data):
+    app, symbol = scan_with_intraday(app_data)
+    try:
+        for period, count in [('5m', 156), ('15m', 52), ('30m', 26), ('1h', 14)]:
+            view = await app.read_chart({'symbol': [symbol], 'timeframe': [period]})
+            assert set(view['charts']) == {'1d', period}
+            chart = view['charts'][period]
+            assert chart['active'] is None and len(chart['bars']) == count
+            assert chart['as_of'] == app.calendar.session(date(2026, 9, 30))[1]
+            assert '2/50' in view['status']['warnings'][period]
+            assert chart['bars'][0]['open'] == 20 and chart['bars'][-1]['open'] == 10
+            assert len(chart['indicators']['sma65']) == max(0, count - 64)
+        first, second = chart['bars'][:2]
+        assert second['time'] - first['time'] == 1800
+        assert first['volume'] == 9 and first['turnover'] == 180  # Round once after aggregating.
+        await app.action('scan', {'date': '2026-09-29'})
+        view = await app.read_chart({'symbol': [symbol], 'timeframe': ['1h'], 'only': ['1']})
+        assert set(view['charts']) == {'1h'}
+        assert len(view['charts']['1h']['bars']) == 7
+        assert view['charts']['1h']['bars'][0]['open'] == 10
+        with pytest.raises(ValueError, match='Invalid Scan'):
+            await app.read_chart({'symbol': [symbol], 'timeframe': ['1m']})
+    finally:
+        await app.close()
+
+
+async def test_scan_alpaca_stream_and_local_refresh(app_data):
+    app, symbol = scan_with_intraday(app_data)
+    runner = web.AppRunner(create_app(app))
+    await runner.setup()
+    site = web.TCPSite(runner, '127.0.0.1', 0)
+    await site.start()
+    base = f'http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}'
+    try:
+        async with ClientSession() as client, client.ws_connect(base + '/v1/stream') as stream:
+            await stream.send_json(dict(type='select', mode='scan', symbol=symbol,
+                                        timeframe='15m', request_id=12, limit=8))
+            daily = False
+            async with asyncio.timeout(5):
+                while True:
+                    view = await stream.receive_json()
+                    if view.get('request_id') != 12 or view['type'] != 'view':
+                        continue
+                    daily |= bool(view['charts']['1d'].get('bars'))
+                    if '15m' in view['charts']:
+                        break
+            chart = view['charts']['15m']
+            assert daily and len(chart['bars']) == 8 and chart['window']['total'] == 52
+            async with client.get(base + '/v1/chart', params=dict(symbol=symbol, timeframe='15m',
+                                                                  only=1, limit=8, page=1)) as response:
+                previous = (await response.json())['charts']['15m']
+                assert previous['revision'] == chart['revision']
+                assert previous['bars'][-1]['time'] < chart['bars'][0]['time']
+            app.scan_history.splits.unlink()
+            view = await app.read_chart({'symbol': [symbol], 'timeframe': ['15m']})
+            assert view['charts']['1d']['bars'] and not view['charts']['15m']['bars']
+            assert view['charts']['15m']['revision'] > chart['revision']
+            assert '15m' in view['status']['warnings']
+    finally:
+        await runner.cleanup()
+        await app.close()
+
+
+async def test_scan_alpaca_background_only_after_ready(app_data, monkeypatch):
+    from data_service import alpaca
+
+    app, symbol = scan_with_intraday(app_data)
+    pipeline = app.pipeline = FakePipeline(app_data)
+    pipeline.value.update(target_date='2026-09-30', ready=True)
+    async def ready(**kwargs):
+        return None
+    pipeline.run = ready
+    calls = []
+    def ensure(symbols, start, end, tf, **kwargs):
+        calls.append((symbols, start, end, tf))
+        raise ValueError('test failure')
+    monkeypatch.setattr(alpaca, 'ROOT', app_data / 'alpaca')
+    monkeypatch.setattr(alpaca, 'ensure', ensure)
+    try:
+        await app.read_chart({'symbol': [symbol], 'timeframe': ['1h']})
+        assert not calls
+        await app.prepare_massive()
+        await app.scan_history.task
+        orders = app.workspace.data['orders']
+        assert calls == [(set(orders['discover'] + orders['focus']),
+                          app.calendar.previous_days(date(2026,9,30), 49)[0], date(2026,9,30), '5m')]
+        assert app.list_state()['intraday_error']
+        assert app.view(symbol, '1h')['charts']['1d']['bars']
+    finally:
+        await app.close()

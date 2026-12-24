@@ -5,7 +5,6 @@ import gzip
 import hashlib
 import json
 import os
-import re
 import tempfile
 import time
 from contextlib import closing
@@ -17,6 +16,7 @@ import pandas as pd
 
 from ..additional_info.symbol_directory import read_directory
 from ..calendar import ET, TradingCalendar
+from ..config import normalize_symbol as normalize
 from ..features.screening import add_rank, apply_filter, mark_candidate
 from ..indicators import daily_metrics, ema_step
 from ..massive.history import checked_history, day_start
@@ -25,13 +25,6 @@ from ..storage import connect_readonly
 
 CONTEXT = CONFIG_PATH.with_name('research.json')
 WINDOWS = (1, 5, 21, 63, 126)
-
-
-def normalize(value):
-    ticker = value.removesuffix('.US').removesuffix('.us')
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', ticker):
-        raise ValueError('Invalid US ticker')
-    return (ticker.upper() if ticker.islower() else ticker) + '.US'
 
 
 def facts(bars, windows=WINDOWS):

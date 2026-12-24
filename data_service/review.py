@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-from bisect import bisect_left
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import astuple
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from hashlib import sha256
-from itertools import groupby
 import json
 import logging
 import sqlite3
@@ -18,24 +16,19 @@ from uuid import uuid4
 
 from .calendar import ET, INTRADAY
 from .config import workspace_tickers
-from .indicators import closed_series
-from .massive.build import round_volume
+from .intraday_history import derive_bars as aggregate_history, intraday_chart, session_day
 from .massive.daily import shift_year
 from .massive.intraday import fetch_regular_5m_page
 from .massive.pipeline import RequestFailure, updated_at
 from .massive.settings import post_event_days
-from .massive.splits import read_existing, split_factor, split_factors
+from .massive.splits import read_existing, split_factors
 from .schwab_history import review_trades
-from .storage import BAR_SCHEMA, Bar, aggregate_bar, append_ohlc_log, bar_row, connect_readonly, ohlc_comparison, read_bars
+from .storage import BAR_SCHEMA, append_ohlc_log, connect_readonly, read_bars
 from .workspace import normalize_ticker
 
 TRADE_START = date(2026, 9, 1)
 DAY = timedelta(days=1)
 log = logging.getLogger(__name__)
-
-
-def session_day(ts):
-    return datetime.fromtimestamp(ts, ET).date()
 
 
 def interval_timestamps(start, end):
@@ -57,29 +50,8 @@ def missing_ranges(start, end, covered):
 
 
 def derive_bars(rows, calendar, factors, now):
-    bars, anomalies = [], []
-    for day, daily_rows in groupby(rows, key=lambda row: session_day(row[1])):
-        parts = []
-        for symbol, ts, opened, high, low, closed, volume, vwap in daily_rows:
-            bar = Bar(symbol, '5m', ts, opened, high, low, closed, 0)
-            if bar.invalid_range:
-                anomalies.append(ohlc_comparison(bar, calendar, now, 'Regular',
-                    {'open': opened, 'high': high, 'low': low, 'close': closed, 'volume': volume}))
-            parts.append({'time': ts, 'open': opened, 'high': high, 'low': low, 'close': closed,
-                          'volume': volume, 'turnover': vwap * volume if vwap and vwap > 0 else None})
-        times = [part['time'] for part in parts]
-        factor = split_factor(factors, day.isoformat())
-        for period in INTRADAY:
-            for start, end in calendar.grid(day, period):
-                left, right = bisect_left(times, start), bisect_left(times, end)
-                if left == right:
-                    continue
-                row = aggregate_bar(start, parts[left:right])
-                bar = Bar(symbol, period, start, *(row[key] * factor for key in ('open', 'high', 'low', 'close')),
-                          round_volume(row['volume'] / factor), row['turnover'])
-                bar.validate(calendar, now)
-                bars.append(astuple(bar))
-    return bars, anomalies
+    bars, anomalies = aggregate_history(rows, calendar, factors, now)
+    return list(map(astuple, bars)), anomalies
 
 
 class Review:
@@ -373,12 +345,9 @@ class Review:
                 'trade_sync': self.metadata('trade_sync')}
 
     def _read_chart(self, symbol, period, revision):
-        chart = {'revision': revision, 'active': None, 'indicator_preview': {}}
         with closing(connect_readonly(self.path, timeout=0)) as db:
             bars = read_bars(db, symbol, period, limit=None)
-        rows = [bar_row(bar) for bar in bars]
-        base = closed_series(rows, period, self.calendar)
-        return {**chart, 'bars': rows, 'indicators': base['series']}, None, None
+        return intraday_chart(bars, period, self.calendar, revision), None, None
 
     def keep_active(self, symbol, period=None):
         if symbol != self.active_symbol:

@@ -298,3 +298,20 @@ test('linked crosshair volume follows the peer candle and clears to each latest 
     assert.equal(daily.chart.crosshairPrice, 7.5);
     assert.equal(daily.chart.crosshairSeries, daily.volume);
 });
+
+test('Scan refreshes Alpaca windows independently of Massive Daily', async () => {
+    const { ChartHistory } = await import('../public/chart-history.js');
+    const history = new ChartHistory();
+    history.use('scan', 'day');
+    const daily = { revision: 2, bars: [] };
+    const intraday = { revision: 5, bars: [] };
+    const snapshot = history.receive('scan', {
+        symbol: 'AAON.US', history_id: 'day', charts: { '1d': daily, '5m': intraday, '1h': intraday },
+        status: { warnings: { '5m': 'missing' } },
+    });
+    history.invalidate('scan', 2, 6);
+    assert.deepEqual(snapshot.charts, { '1d': daily });
+    assert.deepEqual(snapshot.warnings, {});
+    history.use('scan', 'older day');
+    assert.equal(history.get('scan', 'AAON.US'), undefined);
+});

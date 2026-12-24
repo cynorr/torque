@@ -10,6 +10,8 @@ import uuid
 from datetime import date, datetime
 from copy import deepcopy
 
+from . import alpaca
+from .scan_intraday import ScanIntraday
 from .calendar import TradingCalendar, ET, INTRADAY
 from .massive.daily import target_date
 from .massive.history import MassiveDaily, latest_completed_date
@@ -41,6 +43,7 @@ class Workbench:
         self.bars_path = bars_path or RuntimePaths(runtime).bars_db
         self.pipeline = pipeline if not mock and only is None else None
         self.pipeline_task = None
+        self.scan_history = ScanIntraday(RuntimePaths(runtime), self.calendar) if not mock and only is None else None
         self.review, self.review_task = review, None
         self.review_error = review_error
         self.daily = review.daily if review else MassiveDaily(daily_path, self.calendar)
@@ -253,7 +256,15 @@ class Workbench:
         if self.review_task:
             await asyncio.shield(self.review_task)
         await self.pipeline.run(on_publish=self.scan_published, on_daily=self.daily.refresh)
-        self.massive_target = date.fromisoformat(self.pipeline.state()['target_date'])
+        state = self.pipeline.state()
+        self.massive_target = date.fromisoformat(state['target_date'])
+        if (state['ready'] and self.scan_history and self.runtime.resolve() == alpaca.ROOT.parent
+                and alpaca.main_checkout()
+                and self.workspace.date == state['features']['date'] and self.has_snapshot(self.workspace.date)
+                and not self.snapshot(self.workspace.date)['mock']):
+            orders = self.workspace.data['orders']
+            symbols = set(orders['discover']) | set(orders['focus'])
+            self.scan_history.prepare(symbols, self.massive_target)
         if self.review:
             await self.run_review(self.review.prepare, self.massive_target)
 
@@ -341,6 +352,10 @@ class Workbench:
             self.pipeline_task.cancel()
             await asyncio.gather(self.pipeline_task, return_exceptions=True)
             self.pipeline_task = None
+        if self.scan_history and self.scan_history.task:
+            self.scan_history.stop.set()
+            self.scan_history.task.cancel()
+            await asyncio.gather(self.scan_history.task, return_exceptions=True)
         if self.review_task:
             self.review_task.cancel()
             await asyncio.gather(self.review_task, return_exceptions=True)
@@ -502,12 +517,18 @@ class Workbench:
         holding_symbols = self.holding_symbols()
         board = self.focus_board() if mode == 'monitor' else self.scan_board()
         research = self.scan_research(board, holding_symbols) if mode == 'scan' else None
+        history = self.scan_history if mode == 'scan' and not self.scan_mock else None
+        if history:
+            history.refresh()
         current_scan = mode == 'scan' and self.selected_date == self.workspace.date and not self.scan_mock
         quote_status = self.market.quote_status() if self.market and (mode == 'monitor' or current_scan) else {}
         return {'board': board, **({'research': research} if research else {}),
                 'mode': self.market.mode if mode == 'monitor' and self.market else mode, 'app_mode': mode,
                 'run_id': self.run_id, 'history_id': history_id,
                 **({'daily_revision': self.daily.revision} if mode == 'scan' else {}),
+                **({'intraday_revision': history.revision,
+                    'intraday_loading': bool(history.task and not history.task.done()),
+                    'intraday_error': history.error} if history else {}),
                 'editable': self.only is None and (mode == 'monitor' or (self.has_snapshot() and self.selected_date == self.workspace.date)),
                 'workspace_error': self.workspace.error, 'date': self.workspace.date if mode == 'monitor' else self.selected_date,
                 'dates': sorted((p.parent.name for p in self.workspace.root.glob('*/scan.json')), reverse=True),
@@ -544,8 +565,8 @@ class Workbench:
             if symbol not in self.symbols:
                 raise ValueError('Ticker is outside this Monitor workspace')
             self.market.select(symbol, timeframe)
-        elif symbol not in self.symbols:
-            raise ValueError('Ticker is outside this Scan workspace')
+        elif symbol not in self.symbols or timeframe not in ('1d', *INTRADAY):
+            raise ValueError('Invalid Scan selection')
         self.focus = symbol, timeframe
 
     def trade_reference(self, symbol):
@@ -566,15 +587,17 @@ class Workbench:
                     'history_id': self.history_id('monitor'),
                     **({'trade_reference': self.trade_reference(symbol)} if tf != '1d' else {})}
         value = self.selected_date
-        return self.scan_view(symbol, tf, value, self.daily.chart(symbol, value, self.daily.revision, (revisions or {}).get('1d')))
+        part = self.daily.chart(symbol, value, self.daily.revision, (revisions or {}).get('1d'))
+        return self.scan_view(symbol, tf, value, {'1d': part})
 
-    def scan_view(self, symbol, tf, value, part):
-        chart, summary, warning = part
+    def scan_view(self, symbol, tf, value, parts):
+        summary = parts['1d'][1] if '1d' in parts else None
+        warnings = {period: part[2] for period, part in parts.items() if part[2]}
         return {'symbol': symbol, 'timeframe': tf, 'app_mode': 'scan', 'mode': 'scan', 'mock': self.scan_mock,
                 'date': value, 'run_id': self.run_id, 'history_id': f'{self.instance_id}/scan/{value}', 'server_time': int(time.time()),
-                'charts': {'1d': chart}, **({'summary': summary} if summary is not None else {}),
-                'status': {'stage': 'loading' if warning else 'full', 'errors': [],
-                           'warnings': {'1d': warning} if warning else {}},
+                'charts': {period: part[0] for period, part in parts.items()},
+                **({'summary': summary} if summary is not None else {}),
+                'status': {'stage': 'loading' if '1d' in warnings else 'full', 'errors': [], 'warnings': warnings},
                 'quote': self.scan_quote(symbol)}
 
     def scan_quote(self, symbol):
@@ -790,5 +813,14 @@ class Workbench:
                 return self.view(symbol, tf)
             return {**self.market.view(symbol, tf, only=only), 'run_id': self.run_id, 'history_id': self.history_id(mode)}
         value = self.selected_date
-        part = await asyncio.to_thread(self.daily.chart, symbol, value, self.daily.revision)
-        return self.scan_view(symbol, '1d' if tf == '1d' else '5m', value, part)
+        if tf != '1d' and tf not in INTRADAY:
+            raise ValueError('Invalid Scan selection')
+        reads = {}
+        if tf == '1d' or not only:
+            reads['1d'] = asyncio.to_thread(self.daily.chart, symbol, value, self.daily.revision)
+        if tf != '1d' and self.scan_history and not self.scan_mock:
+            history = self.scan_history
+            history.refresh()
+            reads[tf] = asyncio.to_thread(history.chart, symbol, value, tf, history.revision)
+        parts = await asyncio.gather(*reads.values())
+        return self.scan_view(symbol, tf, value, dict(zip(reads, parts)))

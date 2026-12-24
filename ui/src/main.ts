@@ -24,7 +24,7 @@ const history = new ChartHistory();
 const dailyWindow = new ChartViewport(daily, history, chartWindowChanged);
 const intradayWindow = new ChartViewport(intraday, history, chartWindowChanged);
 const dayLink = linkTradingDay(daily, intraday, () => { if (appMode === 'review') review.clearEvent(); },
-    (panel, time) => { if (appMode !== 'scan') void (panel === daily ? dailyWindow : intradayWindow).seek(time, undefined, dayKey(time)); });
+    (panel, time) => { if (!$('intraday-panel').hidden) void (panel === daily ? dailyWindow : intradayWindow).seek(time, undefined, dayKey(time)); });
 const additional = new AdditionalInfoDisplay();
 const dailyWarning = warningButton($('daily-warning'), 'Daily data warning');
 const intradayWarning = warningButton($('intraday-warning'), 'Intraday data warning');
@@ -54,7 +54,7 @@ const trade = new TradeController([daily, intraday], () => modePending || !daily
 const intradayReset = $('intraday-latest');
 function resetIntraday() {
     intraday.resetLatest();
-    void trade.refreshQuote(true);
+    if (appMode === 'monitor') void trade.refreshQuote(true);
 }
 $('daily-latest').addEventListener('click', () => daily.resetLatest());
 intradayReset.addEventListener('click', resetIntraday);
@@ -97,8 +97,13 @@ function applyList(data: ListState, preview = false) {
     quoteHealth = data.quote_health ?? null;
     showConnection();
     if (changed) intraday.showPriceDayMarkers(false);
-    $('intraday-panel').hidden = $('chart-gap').hidden = appMode === 'scan';
-    $('daily-state').hidden = $('intraday-state').hidden = appMode !== 'monitor';
+    $('intraday-panel').hidden = $('chart-gap').hidden = appMode === 'scan' && data.intraday_revision === undefined;
+    $('daily-state').hidden = appMode !== 'monitor';
+    $('intraday-state').hidden = appMode === 'review';
+    if (modeChanged) {
+        $('intraday-state').textContent = '';
+        $('intraday-state').className = 'state';
+    }
     intradayReset.title = appMode === 'monitor' ? 'Reset view & refresh Bid/Ask' : 'Reset view & go to latest';
     intradayReset.setAttribute('aria-label', 'Intraday: ' + intradayReset.title);
     layout.setMode(appMode);
@@ -169,7 +174,7 @@ function showState(view: View) {
     const warnings = appDisconnected ? undefined : view.status.warnings;
     setWarning(dailyWarning, warnings?.['1d']);
     const timeframe = view.timeframe === '1h' ? '30m' : view.timeframe;
-    setWarning(intradayWarning, warnings?.[timeframe]);
+    if (appMode === 'monitor') setWarning(intradayWarning, warnings?.[timeframe]);
     if (appMode !== 'monitor') return;
     const key = view.run_id + '/' + symbol;
     if (key !== readyKey || lastStage !== view.status.stage) {
@@ -191,12 +196,12 @@ function showDailyMdv(value?: number | null) {
 function activeTimeframe() { return rememberedTimeframe(appMode, symbol); }
 
 function rememberedTimeframe(mode: AppMode, ticker: string, tab = review.tab) {
-    if (mode === 'scan') return '1d';
+    if (mode === 'scan' && modeLists.get(mode)?.intraday_revision === undefined) return '1d';
     return intradayTimeframes.get(timeframeKey(mode, ticker, tab)) ?? '1h';
 }
 
 function timeframeKey(mode = appMode, ticker = symbol, tab = review.tab) {
-    return mode === 'review' ? tab + '/' + ticker : ticker;
+    return (mode === 'review' ? tab : mode) + '/' + ticker;
 }
 
 function listId(data: ListState) { return data.history_id ?? data.run_id ?? data.review?.session ?? ''; }
@@ -204,7 +209,7 @@ function listId(data: ListState) { return data.history_id ?? data.run_id ?? data
 function storeList(mode: AppMode, data: ListState) {
     modeLists.set(mode, data);
     history.use(mode, listId(data));
-    history.invalidate(mode, data.daily_revision, data.review?.chart_revisions);
+    history.invalidate(mode, data.daily_revision, data.review?.chart_revisions ?? data.intraday_revision);
 }
 
 function entryFor(mode: AppMode, data: ListState): Entry | undefined {
@@ -279,7 +284,7 @@ function warmCharts() {
         history.retain(mode, entry && timeframe ? new Map([[entry.symbol, timeframe]]) : new Map());
         if (entry && timeframe) targets.push(chartTarget(mode, list, entry.symbol, timeframe));
     }
-    if (symbol && dailyWindow.ready && intradayWindow.ready && appMode !== 'scan') {
+    if (symbol && dailyWindow.ready && intradayWindow.ready && activeTimeframe() !== '1d') {
         for (const timeframe of intradayPeriods) if (timeframe !== activeTimeframe())
             targets.push(chartTarget(appMode, data, symbol, timeframe, true));
     }
@@ -311,15 +316,25 @@ function renderSelection() {
         showSummary(snapshot?.summary);
     }
     if (intradayWindow.ready) intradaySymbol = symbol;
-    if (appMode === 'review' && symbol) {
+    if (appMode !== 'monitor' && symbol && timeframe !== '1d') {
         if (intradayWindow.ready)
             $('intraday-panel').querySelector<HTMLElement>('.last-price')!.textContent = money(snapshot?.charts[timeframe]?.bars?.at(-1)?.close);
-        const dailyError = snapshot?.warnings['1d'] ?? review.data?.daily_error ?? undefined;
-        const intradayError = snapshot?.warnings[timeframe] ?? review.data?.errors[symbol];
-        setWarning(dailyWarning, dailyError);
-        setWarning(intradayWarning, intradayError);
-        $('daily-empty').textContent = dailyError ? 'History unavailable' : dailyWindow.ready ? 'No Daily history' : 'Waiting for Daily data';
-        $('intraday-empty').textContent = intradayError ? 'History unavailable' : 'Waiting for intraday history';
+        if (appMode === 'scan') {
+            const data = modeLists.get('scan');
+            const cutoff = snapshot?.charts[timeframe]?.as_of;
+            const stamp = cutoff ? dayKey(cutoff) + ' ' + nyTime.format(cutoff * 1000).slice(0, 5) + ' ET' : '';
+            $('intraday-state').textContent = stamp ? 'Alpaca · ' + stamp : 'Alpaca';
+            const status = data?.intraday_loading ? 'Preparing Alpaca history' : data?.intraday_error;
+            setWarning(intradayWarning, data?.intraday_error || snapshot?.warnings[timeframe]);
+            $('intraday-empty').textContent = status || snapshot?.warnings[timeframe] || 'Loading';
+        } else {
+            const dailyError = snapshot?.warnings['1d'] ?? review.data?.daily_error ?? undefined;
+            const intradayError = snapshot?.warnings[timeframe] ?? review.data?.errors[symbol];
+            setWarning(dailyWarning, dailyError);
+            setWarning(intradayWarning, intradayError);
+            $('daily-empty').textContent = dailyError ? 'History unavailable' : dailyWindow.ready ? 'No Daily history' : 'Waiting for Daily data';
+            $('intraday-empty').textContent = intradayError ? 'History unavailable' : 'Waiting for intraday history';
+        }
     }
     if (dayChanged || intraChanged || appMode === 'review') chartWindowChanged();
 }
@@ -340,7 +355,7 @@ function apply(view: View) {
     if (dailyWindow.ready) daily.setQuotePrice(view.quote, appMode !== 'scan');
     if (appMode !== 'scan' && intradayWindow.ready) intraday.setQuotePrice(view.quote, true);
     const quote = appMode === 'scan' || !intradayWindow.ready ? null : view.quote.latest;
-    if (intradayWindow.ready) document.querySelectorAll<HTMLElement>('.last-price').forEach(node => node.textContent = money(quote?.last_price));
+    if (appMode === 'monitor' && intradayWindow.ready) document.querySelectorAll<HTMLElement>('.last-price').forEach(node => node.textContent = money(quote?.last_price));
     showClock(view.server_time);
     const bid = quote?.bid_price, ask = quote?.ask_price;
     document.querySelectorAll<HTMLElement>('.spread').forEach(node => { node.hidden = !bid && !ask; const sell = node.querySelector<HTMLElement>('.bid')!, buy = node.querySelector<HTMLElement>('.ask')!; sell.hidden = !bid; buy.hidden = !ask; sell.textContent = `Sell ${money(bid)}`; buy.textContent = `Buy ${money(ask)}`; });
@@ -367,7 +382,8 @@ function select(next: string, source: SelectionSource = selectionSource, key = h
     const context = appMode + '/' + (data ? listId(data) : scanDate) + '/' + symbol + '/';
     const target = (period: string) => data && symbol ? chartTarget(appMode, data, symbol, period, true) : undefined;
     dailyWindow.setTarget(target('1d'), context + '1d');
-    intradayWindow.setTarget(appMode === 'scan' ? undefined : target(timeframe), context + timeframe);
+    intradayWindow.setTarget(timeframe === '1d' ? undefined : target(timeframe), context + timeframe);
+    if (appMode === 'scan' && !symbol) $('intraday-state').textContent = '';
     if (source === 'review') reviewCharts.select(position);
     sendSelection();
     additional.update(null);
@@ -479,7 +495,7 @@ document.addEventListener('keydown', event => {
     }
     if (!event.metaKey && event.code === 'KeyR') {
         event.preventDefault();
-        if (!event.repeat) { daily.resetLatest(); if (appMode !== 'scan') resetIntraday(); }
+        if (!event.repeat) { daily.resetLatest(); if (activeTimeframe() !== '1d') resetIntraday(); }
         return;
     }
     if (appMode === 'review') return;

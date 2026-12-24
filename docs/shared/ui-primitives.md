@@ -7,7 +7,7 @@
 
 产品 UI 文案用英文。
 
-- Monitor and Review have Daily, Intraday and List panels. Scan has Daily and List. Panel width rules are defined once in **List UI / 宽度与视觉** below.
+- Scan, Monitor and Review have Daily, Intraday and List panels. Mock and symbol-limited Scan hide Intraday. Panel width rules are defined once in **List UI / 宽度与视觉** below.
 - The horizontal rule below the Chart and List headers aligns across modes. Chart headers follow [Chart UI](chart-engine.md#headers-and-information). Browser and Dock branding follow [Logo / Icon](#品牌与平台实现).
 - White floating cards with generous corners on a neutral background. Black header/column rules and divider handles; internal chart panes follow [Chart UI](chart-engine.md#colors-margins-and-reference-lines).
 - The period selector, price-session labels and resize handles use pills.
@@ -51,7 +51,7 @@
 
 | 模式 | 名单 | 数据与控件 |
 | --- | --- | --- |
-| Scan | Discover / Research / Focus / Excluded | 本地 Massive Daily、日期、Refresh、RFL 排序、名单操作、Tag/Filter |
+| Scan | Discover / Research / Focus / Excluded | 本地 Massive Daily、Alpaca 日内、日期、Refresh、RFL 排序、名单操作、Tag/Filter |
 | Monitor | 上卡为模式工具栏和 Holdings，下卡为 Focus | 实时 Daily/Intraday、Search、名单行操作 |
 | Review | Trades / Focus | 独立就绪的历史双图、Search、Refresh。见 [Review](../domains/review.md) |
 

@@ -16,6 +16,7 @@
 | Entry、持仓、挂单、止损、当天卖出 | `snapshots/holdings.json` → `rows[]`，按 `symbol` 取整行 | [Holdings 字段](#holdings-快照) |
 | Monitor 已闭合 K 线 | `longbridge/bars.sqlite3` → `bars`，`1d / 5m / 15m / 30m` | [Longbridge](longbridge.md#统一读取与下游计算) |
 | Scan 和 Review 历史日线 | `massive/daily.sqlite3` → `bars` 的 `1d`，完成日取 `metadata` 表中 `key='completed_date'` 的 `value` | [完成日](../shared/data-contracts.md#来源与完成状态) |
+| Alpaca 离线 SIP 原始分时 | `alpaca/bars.sqlite3` → `raw_5m`、`raw_1m`、`coverage` | [读取和补数](#alpaca-历史分时) |
 | Review 历史分时、复盘成交 | `review/review.sqlite3` → `bars` 的 `5m / 15m / 30m / 1h`、`coverage`、`trade_markers` | [复盘](review.md#准备与存储) |
 | ADR、MDV、RFL、排名和候选 | `days/<T>/scan.json` → `rows[]`，完整特征范围见 `feature_scope` | [选股指标](../shared/data-contracts.md#唯一指标口径) |
 | ETF 身份、公司、行业、市值、财报 | `symbol-directory.json` → `symbols`。`additional-info/info.sqlite3` → `companies`、`earnings_days` | [证券目录](massive.md#nasdaq-trader-etf-筛查目录) · [公司资料](additional-info.md#定位) |
@@ -92,6 +93,34 @@ ORDER BY ts DESC LIMIT 1;
 | `sold_today` | 当天已有平仓记录时写 `quantity`、`amount`、`average_price`。含回补，按[当天成交口径](holdings.md#展开明细与-sold-today)处理 |
 
 例如部分卖出后仍有余仓和止损，`holding` 同一行保留 `position`、`orders` 和 `sold_today`。当天清仓后仍保留 Sold Today。纯 Entry 有挂单就保留，不需要 `position`。不导出账号、凭证、订单编号、原始券商响应或全量成交历史。
+
+## Alpaca 历史分时
+
+所有 worktree 和 Learn Martin 只读正式 Torque 的 `/Users/cyno/torque/runtime/alpaca/bars.sqlite3`，禁止复制行情库或切片。使用 SQLite `mode=ro`。Scan 日内图读取本库，Review 仍读 Massive。旧研究截面的 split JSON 单独保留。
+
+正式服务启动或更新时，Massive 日线 features 就绪后在后台为 Discover ∪ Focus 补最近 50 个交易日的 5m。失败不阻塞日线发布。选股、切日期、切周期和图表预读只查本地，历史日按所选日期复权和截断。手动补数后图表按库版本刷新。
+
+- `raw_5m` 和 `raw_1m` 以 `symbol`（如 `QS.US`）与 `ts`（UTC 起始秒）为键，存 `open, high, low, close, volume, vwap, trades`。仅含已结束交易日的 Regular，SIP 原代码、不复权。
+- `coverage(symbol, timeframe, day, received_at)` 中 day 是 ET 交易日，received_at 是带偏移的接收时间。覆盖只说明查询完成，可能为空或缺根。按交易日历核对网格，只读截止时刻已闭合的根。缺格不填充，不换源。
+
+**只读复权**　在正式 Torque 根目录运行，也可从 Python 调用 [read_adjusted](../../data_service/alpaca.py)，日期参数用 `date`。只读本地库，不下载、不改原始根。
+
+```bash
+.venv/bin/python -m data_service.alpaca read --symbol NFLX --start 2025-11-14 --end 2025-11-17 --timeframe 5m
+```
+
+- 默认以 `--end` 为股本基准，`--basis` 可指定不早于结束日的日期。按美东交易日 d 到基准 B 之间 `d < 执行日 ≤ B` 的事件复权。只用 Massive 的 `splits.json` 和[既有算法](massive.md#原始数据与复权)，行情全来自 Alpaca。标记为 `torque_massive_events`，含股票股利，不含现金股息。
+- 返回 `basis`、各已查交易日的价格因子 `factors` 和按时间排序的 `bars`。每根 `time` 为 UTC 起始秒，OHLC 和 VWAP 乘因子，量反向调整后按 HALF_UP 取整，成交笔数不变。成交额使用未取整量，无有效 VWAP 时留空。日后聚合须从原始量计算，不能累加取整结果。
+- `missing` 为未查询日，`empty` 为已查空日。日内缺格仍须查网格。事件文件缺失或声明范围未覆盖起始日至基准日时拒绝复权，原始表仍可只读。按原代码精确匹配，不推断改名或代码复用。事件文件无法证明单股事件完整性，历史基准也不能还原当时收到的文件版本。
+
+**独立补数**　Gemini 可为 Learn Martin 缺失的指定历史窗口自主运行下列命令，不需逐股申请。仅允许通过正式 Torque 的 [ensure](../../data_service/alpaca.py) 补库，不直接写库、不接触凭证。显式只读任务仍不采集。普通查询和选图不触发下载。
+
+```bash
+cd /Users/cyno/torque
+.venv/bin/python -m data_service.alpaca ensure --symbols QS --start 2025-08-05 --end 2025-08-05 --timeframe 1m
+```
+
+`--symbols` 可列多股，日期含两端，周期为 `5m` 或 `1m`。使用已配置的 Alpaca 凭证与项目代理。独立写锁与 WAL，无需停服务。按缺失股票集合合并连续交易日，多日请求只留各日 Regular。翻完小批所有页后将行情与覆盖一起提交。失败时按提示处理后重跑原命令，已完成范围跳过，包括已查空的股票日。不会刷新已有记录。输出 cached 和 remaining 按股票日计，bars、pages、empty 只统计本次新增。
 
 ## 其他本地资料
 

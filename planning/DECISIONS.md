@@ -4,7 +4,7 @@
 
 ## 已明确
 
-- **Codex** 负责 Torque 的开发和维护，包括可供学习使用的行情、图表与证据格式。**Gemini** 负责 Learn Martin，包括原课核对、规则拆解、案例扫描和学习反馈。Gemini 对 Torque 保持只读。完整课件和练习材料由学习项目管理，Torque 仅保留可复核引用与影响产品的结论。
+- **Codex** 负责 Torque 的开发和维护，包括可供学习使用的行情、图表与证据格式。**Gemini** 负责 Learn Martin，包括原课核对、规则拆解、案例扫描和学习反馈。除[指定的 Alpaca 历史补数命令](../docs/domains/data-access.md#alpaca-历史分时)外，Gemini 对 Torque 保持只读。完整课件和练习材料由学习项目管理，Torque 仅保留可复核引用与影响产品的结论。
 - 现阶段只统筹与讨论。未授权自动加入 Focus、设置提醒、计算真实仓位或提交交易。已发布的 [Research](../docs/domains/watchlist.md#research) 仍由用户确认加入。
 - Torque 仓库的 planning 是任务分工与提示词的唯一入口。课程项目不另建第二份总表。运行时加载的导师库、提示、旧 CLI 继续在 [scan-v2](../scan-v2/README.md) 维护。
 
@@ -13,7 +13,7 @@
 | 方向 | 一次交接的最小内容 |
 |---|---|
 | Gemini → Codex · 数据需求 | 规则编号、课程秒数、代码、交易日和 ET 窗口、最小粒度、预热长度、可见截止、要判断的先后关系 |
-| Codex → Gemini · 可用数据 | Torque 版本、已授权的只读路径或脱敏切片引用、来源与修订、时段、复权基准、缺根与最晚闭合时间、能回答和不能回答的问题 |
+| Codex → Gemini · 可用数据 | Torque 版本、正式库只读引用，禁止跨项目复制行情、来源与修订、时段、复权基准、缺根与最晚闭合时间、能回答和不能回答的问题 |
 | Codex → Gemini · 视觉 | C 的离线版本及最小示例，N 的时间/面板/数值约定，V 的锚点与可见时刻。尚未交付就明确标缺 |
 | Gemini → Codex · 研究反馈 | 原话与推断分列，附案例和反例引用、可复算条件、未知与失败边界、是否见过结果、希望 Torque 支持的能力 |
 
@@ -21,6 +21,6 @@
 
 ## 本轮建议，尚未拍板
 
-- **历史盘中数据**　优先确定读取能力与缺口，再决定是否扩展已有 Alpaca 采集器。Massive Daily、Massive Review、Longbridge Monitor 与已有 SIP 证据各按原用途工作。在线权限、速率、年限要实测。点击 Scan 只读缓存，不隐式下载。Review 换源不包含在 D 内。
+- **历史盘中数据**　Scan 日内图使用 Alpaca 5m 及其聚合，1m 只按需补充。Massive Daily、Massive Review、Longbridge Monitor 与已有 SIP 证据各按原用途工作。点击 Scan 只读缓存，不隐式下载。Review 换源待独立验收。
 - **Bot 命名**　规划统一用 scan-bot 和 entry-bot。Python 负责可复算事实与正式规则，AI 按固定材料独立解释或挑战假设，Skill 可做简薄入口。相同输入包不能保证自由评审给出相同名单，稳定性与样本外精度分别验证。UI 名称 From Bot 仍是候选。
 - **产品采用**　L 的例图可验证形态与事件，E 负责新样本检验。只把有证据、能在当时识别且经用户确认的规则带入 S/F/X。课程中的百分比、账户规模、MDV、止损、ETF 数量和提醒优先级都不直接成为生产默认值。

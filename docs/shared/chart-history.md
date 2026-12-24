@@ -1,6 +1,6 @@
 # 图表历史窗口
 
-- **Backend** `data_service/chart_cache.py` · `data_service/chart_window.py` · `data_service/massive/history.py`
+- **Backend** `data_service/chart_cache.py` · `data_service/chart_window.py` · `data_service/massive/history.py` · `data_service/scan_intraday.py` · `data_service/intraday_history.py`
 - **Frontend** `ui/src/chart.ts` · `ui/src/chart-history.ts` · `ui/src/chart-viewport.ts` · `ui/src/main.ts`
 - **Verify** `tests/test_charts.py` · `ui/tests/chart.test.mjs`
 - **Shared** [transport](transport.md) · [data-contracts](data-contracts.md)
@@ -10,13 +10,14 @@
 - Chart history follows the mode and data context. Python computes indicators from the complete series before selecting any visible window.
 - Monitor Daily, 5m, 15m and 30m use SDK candles and authoritative closed-history overlay. The backend derives 1h from the same 30m window using the [Longbridge data rules](../domains/longbridge.md#整点-1h).
 - Insufficient SMA65 history leaves the line absent. Longbridge cache freshness and source boundaries follow [longbridge.md](../domains/longbridge.md).
-- Scan and Review share completed Massive Daily bars. Review loads the same symbol history as Scan on the latest published day, plus its downloaded Regular Intraday history for the selected period. Coverage and event markers follow [Review](../domains/review.md).
+- Scan and Review share completed Massive Daily bars. Review loads the same symbol history as Scan on the latest published day, plus its downloaded Massive Regular Intraday history for the selected period. Coverage and event markers follow [Review](../domains/review.md).
 
+- Scan reads the last 50 trading sessions through the selected date T from [Alpaca SIP](../domains/data-access.md#alpaca-历史分时). Scan and Review share Regular 5m aggregation into 15m, 30m and clock-hour 1h. Scan applies split factors through T, shows the last available 5m close time and flags missing coverage. Gaps stay empty. Daily and Intraday have independent revisions.
 - Visible [Research](../domains/watchlist.md#research) rows also qualify for Scan Daily selection and preloading through T. They do not expand the quote board or Monitor coverage.
 
 ## Chart preloading and historical windows
 
-- The browser prepares a window of **256 candles** for every symbol in the active mode's lists. Scan prepares Daily. Monitor prepares Daily and the remembered Intraday period for Focus and Holdings. Review uses that rule for Trades, Focus and Unclassified. Adjacent rows and section jumps receive priority while the rest of each list warms.
+- The browser prepares a window of **256 candles** for every symbol in the active mode's lists. Scan prepares Daily and the remembered Intraday period. Mock and symbol-limited Scan prepare Daily only. Monitor prepares Daily and the remembered Intraday period for Focus and Holdings. Review uses that rule for Trades, Focus and Unclassified. Adjacent rows and section jumps receive priority while the rest of each list warms.
 - Each inactive mode retains one entry selection and its chart windows. A warm entry appears while the backend confirms the mode. Once a symbol is active, its other Intraday periods prepare the same short window. Leaving the symbol releases its extended history and retains Daily and the remembered Intraday window.
 - A warm selection draws directly from the browser cache. A pending chart keeps its previous correctly labelled view until the selected data arrives. Daily and Intraday become ready independently. Monitor streams live prices and changed history for the current selection after the first frame.
 - A viewport wider than the initial window fills its visible left edge from local history. The first pan toward older bars or user zoom out starts reading the rest of that chart's local history. A historical click prepares the window around its timestamp first. Background reads collect successive pages. During a held drag, the chart can prepend older bars while keeping the right edge of the data fixed. Changes to that edge wait until release. Indicators retain their original values.

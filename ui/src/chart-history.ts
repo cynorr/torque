@@ -48,16 +48,19 @@ export class ChartHistory {
         }
     }
 
-    invalidate(mode: AppMode, daily?: number, intraday?: Record<string, number>) {
+    invalidate(mode: AppMode, daily?: number, intraday?: Record<string, number> | number) {
         const symbols = this.modes.get(mode)?.symbols;
         if (!symbols) return;
         for (const [symbol, snapshot] of symbols) {
             if (daily !== undefined && snapshot.charts['1d']?.revision !== daily)
                 delete snapshot.charts['1d'];
-            const revision = intraday?.[symbol];
+            const revision = typeof intraday === 'number' ? intraday : intraday?.[symbol];
             if (revision === undefined) continue;
             for (const [period, chart] of Object.entries(snapshot.charts)) {
-                if (period !== '1d' && chart.revision !== revision) delete snapshot.charts[period];
+                if (period !== '1d' && chart.revision < revision) {
+                    delete snapshot.charts[period];
+                    delete snapshot.warnings[period];
+                }
             }
         }
     }

@@ -62,6 +62,7 @@ export type Point = {
 export type AppMode = 'scan' | 'monitor' | 'review';
 export type SelectionSource = 'watchlist' | 'holdings' | 'review';
 export type ChartData = {
+    as_of?: number;
     revision: number;
     bars?: Row[];
     indicators?: Record<string, Point[]>;

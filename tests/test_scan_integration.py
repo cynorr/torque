@@ -469,6 +469,7 @@ def test_mock_and_bounded_background_never_run_massive(app_data):
                             pipeline=ForbiddenPipeline(), schwab_factory=forbidden_account, **options)
             await app.start_background()
             assert app.pipeline is None and app.list_state()['massive'] is None
+            assert 'research' not in app.list_state()
             assert app.schwab is None and not app.list_state()['trading_enabled']
             if options['mock']:
                 assert not brokers
@@ -602,5 +603,75 @@ def test_failed_refresh_keeps_manual_list_state(app_data, monkeypatch):
         assert state['massive']['features']['status'] == 'error'
         assert app.workspace.path.read_bytes() == before
         assert not brokers
+        await app.close()
+    asyncio.run(scenario())
+
+
+def test_research_outside_board_to_focus_and_monitor(app_data):
+    async def scenario():
+        # Reuse isolated Daily bars and the fake broker, never production credentials or lists.
+        path = app_data / 'days/2026-09-30/scan.json'
+        path.write_text(json.dumps({**json.loads(path.read_text()), 'mock': False}))
+        app, brokers = make_app(app_data, mock=False)
+        symbol = next(row['symbol'] for row in app.snapshot()['rows'] if not row['candidate']
+                      and app.workspace.section(row['symbol'].removesuffix('.US')) is None)
+        ticker = symbol.removesuffix('.US')
+        broker = app.broker_factory({t.symbol for t in app.workspace.tickers()})
+        app.market = MarketService(app.workspace.tickers(), app_data, broker, app.calendar)
+        app.workspace_changed()
+        original = app.list_state()['board']
+        before = app.workspace.path.read_bytes()
+        allowed = set(broker.allowed)
+        assert symbol not in allowed
+        from data_service.research_list import target_session
+        target = target_session(app.calendar, app.workspace.date)
+        run = target + '-0123456789ab'
+        folder = app_data / 'scan-v2' / target / run
+        folder.mkdir(parents=True)
+        (folder / 'daily.md').write_text('unfinished')
+        assert app.list_state()['research']['reports'] == []
+        rule = dict(field='close', op='>', level='pivot', bars=2)
+        plan = dict(symbol=symbol, setup='breakout', thesis='thesis', counterargument='risk', why_now='tight',
+                    expires_at=target+'T16:00:00-04:00', key_levels={'pivot': {'price': 10}},
+                    confirm_in_order=[rule], cancel_at_open=dict(rule, field='open', bars=1),
+                    invalidation=dict(rule, op='<', bars=1))
+        report = dict(schema='research/0.5', run_id=run, source='GPT', snapshot_id='2026-09-30-test',
+                      as_of='2026-09-30T16:00:00-04:00', published_at=target+'T08:31:00-04:00',
+                      target_session=target, historical_only=False, coverage=dict(complete=True, assessed=1, selected=1),
+                      recommendations=[plan])
+        (folder / 'research.json').write_text(json.dumps(report))
+        state = app.list_state()
+        res = state['research']
+        assert res['rows'][0]['can_add'] and res['rows'][0]['membership'] is None
+        assert state['board'] == original and symbol in app.symbols
+        assert 'research' not in app.list_state('monitor')
+        chart = await app.api('/v1/chart', {'symbol': [symbol], 'timeframe': ['1d']})
+        assert chart['charts']['1d']['bars'] and chart['quote']['latest'] is None
+        with pytest.raises(ValueError, match='Scan chart'):
+            await app.action('alerts', dict(action='create', mode='scan', symbol=symbol, price=10))
+        assert before == app.workspace.path.read_bytes() and broker.allowed == allowed and not broker.calls
+        token = dict(source='GPT', run_id=run, version=res['version'])
+        payload = dict(action='add', list_name='focus', ticker=ticker, research=token)
+        for bad in [dict(token, version='stale'), dict(token, source='Gemini'), dict(token, run_id='old')]:
+            with pytest.raises(ValueError, match='Research'):
+                await app.list_action(dict(payload, research=bad))
+        assert before == app.workspace.path.read_bytes()
+        saves = []
+        def changed():
+            saves.append(app.workspace.section(ticker))
+            app.workspace_changed()
+        app.workspace.on_change = changed
+        updated = await app.list_action(payload)
+        assert saves == ['focus']
+        row = next(r for r in updated['board'] if r['symbol'] == symbol)
+        assert row['status'] == 'focus' and 'ema10' in row and not row['pinned']
+        assert not updated['research']['rows'][0]['can_add']
+        with pytest.raises(ValueError, match='Research'):
+            await app.list_action(dict(payload, research=dict(token, version=updated['research']['version'])))
+        assert app.workspace.data['orders']['focus'].count(ticker) == 1
+        await app.switch_mode('monitor')
+        assert symbol in app.symbols and symbol in broker.candle_allowed
+        with pytest.raises(ValueError, match='Research'):
+            await app.list_action(payload)
         await app.close()
     asyncio.run(scenario())

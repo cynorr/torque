@@ -14,6 +14,8 @@
 ## Layout and shared defaults
 
 - Monitor has Daily and Intraday charts; Scan has Daily only. Use local Lightweight Charts 5.2.0, with a main candlestick pane above a smaller turnover pane. The native pane divider remains draggable.
+- [Research](../domains/watchlist.md#research) uses the same Scan Daily panel and gestures. Plan details stay in the List. Switching between sources for the same symbol preserves the viewport.
+
 - Daily shows the enlarged symbol and Intraday shows the headline price or Schwab quotes. Both charts show OHLC and use the shared card layout. The ET clock is in the [List toolbar](ui-primitives.md#宽度与视觉).
 - Scan, Monitor and Review use the same Daily panel. Daily and every Intraday period share one candlestick renderer. Visible history depends on spacing and panel width. Short histories stay aligned right with blank space on the left.
 - Opening a chart, changing its mode, symbol, period or historical date, and using Reset all load the shared default spacing. Panning, resizing, realtime updates and historical window changes preserve the current spacing.

@@ -14,12 +14,12 @@ from .calendar import ET
 from .features.screening import apply_filter, add_rank, mark_candidate
 from .features.snapshot import feature_row, feature_frame
 from .indicators import adr_mdv, return_from_low
-from .storage import atomic_json, connect_readonly, read_bars, ohlc_comparison, append_ohlc_log
+from .storage import atomic_json, connect_readonly
 from .workspace import inherit_workspace, migrate_workspace, is_hidden, persistent_workspace
 from .preferences import INITIAL_PREFERENCES, validate_preferences
 from .list_rules import apply_rules
 from .massive.settings import load_config, directory_for_database
-from .massive.history import day_start
+from .massive.history import checked_history, day_start
 from .additional_info.symbol_directory import read_directory
 
 log = logging.getLogger(__name__)
@@ -69,21 +69,6 @@ def _feature_updates(rows):
     features = feature_frame(rows).drop(columns=['date', 'open', 'high', 'low', 'close', 'volume',
                                                  'adr20', 'mdv20'])
     return {row['symbol']: row for row in json.loads(features.to_json(orient='records', double_precision=15))}
-
-
-def checked_history(db, symbol, cutoff, calendar, now, limit, log_path, log_before=None):
-    history = read_bars(db, symbol, '1d', end=cutoff, limit=limit)
-    if not symbol.endswith('.US'):
-        raise ValueError('Daily symbols must include .US')
-    anomalies = []
-    for bar in history:
-        bar.validate(calendar, now)
-        if bar.invalid_range and log_path and (log_before is None or bar.ts < log_before):
-            anomalies.append(ohlc_comparison(bar, calendar, now, 'Intraday',
-                {key: getattr(bar, key) for key in ('open', 'high', 'low', 'close', 'volume')}))
-    if log_path:
-        append_ohlc_log(log_path, anomalies)
-    return history
 
 
 def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tracked_tickers=(),

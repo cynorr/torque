@@ -32,4 +32,6 @@
 
 名单快照带 app_mode、date、dates、preferences、mock。历史 Scan 与 `--symbols` 限定运行禁写。写入校验同源 Origin，body 上限 64 KiB。名单请求体见[名单动作](../domains/list-interactions.md#名单动作)，券商请求见[交易接口](../domains/orders.md#实现入口与接口)。
 
+Scan 的 GET /v1/scan 与 WS list 在 board 外单列 [research](../domains/watchlist.md#research)。POST /v1/list 从研究加入时只接受 add、list_name=focus、ticker 和 research（version、source、run_id），不指定 section。后端核对工作区版本、选中日期、来源批次、归属、屏蔽和可编辑性。名单外推荐先从本机 Daily 补齐特征，异步完成后复查版本，再统一保存和重分类。
+
 list_state使用schwab字段传递原生账户快照，trading_enabled表达是否启用券商交易接入，Monitor看图不依赖该开关。GET /v1/schwab读取相同成功快照；schwab_quote推送Bid/Ask，保留symbol/request_id/mode/source身份校验。真实金融请求继续使用/v1/trade/orders/...，由原网关单次执行，未知结果不自动重发。

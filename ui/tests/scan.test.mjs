@@ -1,3 +1,4 @@
+import { chartSymbol, researchSections, researchStatus, rowId } from '../public/research.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -261,4 +262,32 @@ test('Growth formats the raw return percentage without changing its meaning at t
     assert.equal(growthValue(130), '2.3x');
     assert.equal(growthValue(234), '3.3x');
     for (const value of [null, undefined, NaN, Infinity, -Infinity, '130']) assert.equal(growthValue(value), '—');
+});
+
+test('Research keeps per-source rows on one chart and respects the original Scan preference', () => {
+    const scan = Object.create(ScanControls.prototype);
+    const rows = ['GPT', 'Gemini'].map(source => ({ symbol: 'A.US', ticker: 'A', source, status: 'research', section: source }));
+    rows.push({ ...rows[0], symbol: 'B.US', ticker: 'B', reason: 'extended', section: 'GPT-excluded' });
+    Object.assign(scan, { enabled: true, researchOpen: true, research: { rows }, holdingSymbols: new Set(),
+        draft: { filters: { close: { min: 99 } } }, preferences: { activeList: 'discover', sort: 'rfl1m', tags: [] } });
+    const board = [{ symbol: 'X.US', status: 'discover', close: 100 }];
+    assert.equal(scan.activeList, 'research');
+    assert.deepEqual(scan.visible(board), rows);
+    assert.deepEqual(researchSections(rows).map(s => s.group.name), ['From GPT', 'From Gemini', 'From GPT · Excluded']);
+    assert.equal(new Set(rows.map(rowId)).size, 3);
+    assert.deepEqual(rows.map(t => chartSymbol(rowId(t))), ['A.US', 'A.US', 'B.US']);
+    scan.researchOpen = false;
+    assert.equal(scan.activeList, 'discover');
+    assert.deepEqual(scan.visible(board), board);
+});
+
+test('Research distinguishes absent, partial, masked, empty and retrospective publications', () => {
+    const data = { reports: [], target_session: '2026-12-22', version: 'current', errors: 0 };
+    assert.match(researchStatus(data), /Not published/);
+    const report = { source: 'GPT', published_at: '2026-12-22T08:36:00-05:00', assessed: 4, selected: 6, visible: 0 };
+    data.reports.push(report);
+    assert.match(researchStatus(data), /08:36 ET · Partial 4\/6 · No recommendations/);
+    Object.assign(report, { hidden: 1, holdings: 2, historical_only: true, complete: true });
+    assert.match(researchStatus(data), /Historical only · 1 hidden · 2 held/);
+    assert.doesNotMatch(researchStatus(data), /No recommendations/);
 });

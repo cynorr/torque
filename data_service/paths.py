@@ -12,6 +12,10 @@ class RuntimePaths:
         return self.root / 'snapshots'
 
     @property
+    def research_dir(self) -> Path:
+        return self.root / 'scan-v2'
+
+    @property
     def daily_dir(self) -> Path:
         return self.root / 'massive' / 'daily'
 

@@ -63,6 +63,7 @@ const scan = new ScanControls(applyList, () => { watchlist.render(); const rows 
 watchlist.scan = scan;
 const alerts = new AlertController([daily, intraday], panel => {
     const ready = panel === daily ? dailyWindow.ready : appMode === 'monitor' && intradayWindow.ready;
+    if (appMode === 'scan' && !watchlist.tickers.some(row => row.symbol === symbol)) return '';
     return !modePending && ready ? symbol : '';
 }, () => appMode, value => {
     watchlist.attention = schwab.attention = attentionState(value);
@@ -236,6 +237,7 @@ function modePeriods(mode: AppMode, data: ListState) {
         for (const ticker of data.review.unclassified) periods.set(ticker, rememberedTimeframe(mode, ticker));
     } else {
         const holdings = new Set(data.holding_symbols ?? []);
+        for (const row of data.research?.rows ?? []) periods.set(row.symbol, rememberedTimeframe(mode, row.symbol));
         for (const row of data.board) if (!holdings.has(row.symbol)) periods.set(row.symbol, rememberedTimeframe(mode, row.symbol));
         for (const row of data.schwab?.rows ?? []) periods.set(row.symbol, rememberedTimeframe(mode, row.symbol));
     }

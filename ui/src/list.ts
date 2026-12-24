@@ -1,3 +1,4 @@
+import { chartSymbol, isResearch, researchCells, researchDetails, researchSections, rowId, type Research, type ResearchRow } from './research.js';
 import { $, money, mdvText, extendedQuote, type AppMode, type Ticker } from './types.js';
 import type { ScanControls } from './scan.js';
 import type { MassiveState } from './types.js';
@@ -11,7 +12,7 @@ import { rankedRows, type IntradayState } from './intraday-state.js';
 import { listSection, navigateList, nearbyListSymbols, searchCandidate, type Candidate } from './list-controls.js';
 import type { ReviewList, ReviewState } from './review.js';
 
-export type ListState = { schwab?: import('./schwab-data.js').SchwabState | null; trading_enabled?: boolean; type?: string; board: Ticker[]; editable: boolean; mode?: string; app_mode?: AppMode; run_id?: string; history_id?: string; daily_revision?: number; mock?: boolean; date?: string; dates?: string[]; preferences?: Preferences; workspace_error?: string | null; notice?: string; holding_symbols?: string[]; current_regular_session?: boolean; massive?: MassiveState | null; scan_running?: boolean; intraday?: IntradayState; quote_health?: string | null; quote_warnings?: Record<string, string>; earnings_warning?: boolean; review_available?: boolean; review_error?: string | null; review?: ReviewState };
+export type ListState = { research?: Research; schwab?: import('./schwab-data.js').SchwabState | null; trading_enabled?: boolean; type?: string; board: Ticker[]; editable: boolean; mode?: string; app_mode?: AppMode; run_id?: string; history_id?: string; daily_revision?: number; mock?: boolean; date?: string; dates?: string[]; preferences?: Preferences; workspace_error?: string | null; notice?: string; holding_symbols?: string[]; current_regular_session?: boolean; massive?: MassiveState | null; scan_running?: boolean; intraday?: IntradayState; quote_health?: string | null; quote_warnings?: Record<string, string>; earnings_warning?: boolean; review_available?: boolean; review_error?: string | null; review?: ReviewState };
 
 type Search = { list: string; section: string; candidate?: Candidate; message: string; lookup?: Promise<Candidate | null> };
 
@@ -36,7 +37,11 @@ export class Watchlist {
     selected = '';
     keyboardEnabled = true;
     private editable = false;
-    private collapsed = new Set<string>();
+    private collapsed = new Set(['scan:research:GPT-excluded', 'scan:research:Gemini-excluded']);
+    private researchSelection = '';
+    private expanded = new Set<string>();
+    private get researching() { return this.scan?.activeList === 'research'; }
+    private get selectedId() { return this.researching ? this.researchSelection : this.selected; }
     private preferences?: Preferences;
     private rows = new Map<string, HTMLElement>();
     private key = '';
@@ -60,7 +65,7 @@ export class Watchlist {
     private get inPlayActive() { return this.stateVisible && !this.search; }
     private get priceEnd() { return this.stateVisible ? 'cum-vol' : 'tags'; }
     canPause(symbol: string) {
-        return this.editable && this.attention.eligible.has(symbol) && this.tickers.some(t => t.symbol === symbol && t.status === 'focus');
+        return !this.researching && this.editable && this.attention.eligible.has(symbol) && this.tickers.some(t => t.symbol === symbol && t.status === 'focus');
     }
 
     constructor(private onSelect: (symbol: string) => void, private onUpdate: (data: ListState) => void,
@@ -91,6 +96,23 @@ export class Watchlist {
             }
             const row = target.closest<HTMLElement>('[data-symbol]');
             if (!row) return;
+            if (this.researching) {
+                const item = this.scan?.research?.rows.find(t => rowId(t) === row.dataset.researchId);
+                if (!item) return;
+                const action = target.closest<HTMLElement>('[data-research-action]')?.dataset.researchAction;
+                if (action === 'focus') void this.addResearch(item);
+                else if (action === 'excluded') void this.openExcluded(item);
+                else if (target.closest('.symbol-disclosure')) {
+                    const id = rowId(item);
+                    if (this.expanded.has(id)) this.expanded.delete(id); else this.expanded.add(id);
+                    this.render();
+                    this.rows.get(id)?.querySelector<HTMLButtonElement>('.symbol-disclosure')?.focus({ preventScroll: true });
+                } else {
+                    if (this.search) this.endSearch();
+                    this.selectResearch(rowId(item));
+                }
+                return;
+            }
             if (target.closest('[data-list-action]')) {
                 const item = this.tickers.find(t => t.symbol === row.dataset.symbol)!;
                 void this.actOnTicker(item, target.closest<HTMLElement>('[data-list-action]')!.dataset.listAction as 'remove' | 'focus');
@@ -102,7 +124,7 @@ export class Watchlist {
         $('symbols').addEventListener('pointerdown', event => {
             const target = event.target as HTMLElement;
             const row = target.closest<HTMLElement>('[data-symbol]');
-            if (!row || target.closest('button:not(.ticker),input') || !this.editable || this.busy || event.button !== 0 ||
+            if (this.researching || !row || target.closest('button:not(.ticker),input') || !this.editable || this.busy || event.button !== 0 ||
                 (row.dataset.pinned !== 'true' && (row.dataset.inPlay === 'true' || !this.scan?.manualOrder || row.dataset.list === 'excluded'))) return;
             this.dragStart = { ticker: row.dataset.ticker!, x: event.clientX, y: event.clientY };
         });
@@ -155,6 +177,28 @@ export class Watchlist {
         document.addEventListener('keydown', event => this.handleKey(event));
     }
 
+    private selectResearch(id: string) {
+        this.researchSelection = id;
+        const symbol = chartSymbol(id);
+        if (symbol !== this.selected) this.onSelect(symbol); else this.render();
+        revealSymbolRow(this.rows.get(id), false);
+    }
+
+    private async openExcluded(item: ResearchRow) {
+        if (this.search) this.endSearch();
+        await this.scan!.showList('excluded');
+        if (this.scan?.activeList === 'excluded') this.showSymbol(item.symbol);
+    }
+
+    private async addResearch(item: ResearchRow) {
+        const research = this.scan?.research;
+        const report = research?.reports.find(r => r.source === item.source);
+        if (!item.can_add || this.busy || this.scan?.busy || !research || !report) return;
+        if (this.search) this.endSearch();
+        await this.mutate({ action: 'add', ticker: item.ticker, list_name: 'focus',
+            research: { version: research.version, source: item.source, run_id: report.run_id } });
+    }
+
     private handleKey(event: KeyboardEvent) {
         if (event.ctrlKey || event.altKey || event.isComposing) return;
         const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
@@ -169,6 +213,17 @@ export class Watchlist {
         if ((event.target as HTMLElement).closest('input,textarea,select,[contenteditable],.warning-icon') ||
             !this.keyboardEnabled || this.search) return;
         if (this.review) { this.review.keydown(event); return; }
+        if (this.researching) {
+            if (event.shiftKey && event.key === 'ArrowRight') {
+                event.preventDefault();
+                const item = this.scan?.research?.rows.find(t => rowId(t) === this.selectedId);
+                if (item && !event.repeat && this.rows.has(this.selectedId)) void this.addResearch(item);
+            } else navigateList(event, this.rows, this.selectedId, (id, section) => {
+                if (section) { this.collapsed.delete(section); this.render(); }
+                this.selectResearch(id);
+            });
+            return;
+        }
         const ticker = this.tickers.find(t => t.symbol === this.selected);
         const canEdit = this.editable && !this.busy && !this.scan?.busy;
         if (pin) {
@@ -205,7 +260,7 @@ export class Watchlist {
     }
 
     nearbySymbols() {
-        return this.review?.nearbySymbols() ?? nearbyListSymbols(this.rows, this.selected);
+        return this.review?.nearbySymbols() ?? nearbyListSymbols(this.rows, this.selectedId).map(chartSymbol);
     }
 
     async jumpUnread() {
@@ -238,6 +293,7 @@ export class Watchlist {
     private visible() { return this.scan ? this.scan.visible(this.tickers) : this.tickers; }
     private matches() { return this.visible().filter(t => t.ticker.includes(this.query())); }
     private canLookup(term: string) {
+        if (this.researching) return false;
         return this.review ? !this.review.find(term) : this.editable && !this.scan?.isHolding(term + '.US');
     }
 
@@ -310,6 +366,14 @@ export class Watchlist {
             if (symbol) this.review.locate(symbol);
             return;
         }
+        if (this.researching) {
+            const match = this.scan?.research?.rows.find(t => t.symbol === symbol);
+            if (match) this.collapsed.delete(collapseKey(true, sectionKey(match)));
+            this.render();
+            if (match) this.selectResearch(rowId(match));
+            this.rows.get(this.selectedId)?.scrollIntoView({ block: 'nearest' });
+            return;
+        }
         const ticker = this.tickers.find(t => t.symbol === symbol);
         if (ticker) this.collapsed.delete(collapseKey(this.scan?.enabled === true, sectionKey(ticker)));
         this.render();
@@ -328,6 +392,11 @@ export class Watchlist {
             if (this.search !== search || !candidate) return;
             const result = await this.mutate({ action: 'add', ticker: candidate.ticker });
             if (result && this.search === search) this.endSearch(candidate.ticker + '.US');
+            return;
+        }
+        if (this.researching) {
+            const match = this.matches().find(t => t.ticker === term) ?? this.matches()[0];
+            if (match) this.endSearch(match.symbol);
             return;
         }
         // Enter selects the exact local ticker, or the first currently displayed local match.
@@ -374,7 +443,7 @@ export class Watchlist {
         $('simulation').hidden = data.mode !== 'simulation';
         $('workspace-error').textContent = data.workspace_error ?? '';
         const visible = this.visible();
-        const members = (this.scan?.available(this.tickers) ?? this.tickers).filter(t => t.status === (this.scan?.activeList ?? 'focus'));
+        const members = this.researching ? visible : (this.scan?.available(this.tickers) ?? this.tickers).filter(t => t.status === (this.scan?.activeList ?? 'focus'));
         if (maintainSelection && !this.isAdvancing() && !members.some(t => t.symbol === this.selected) && (this.selected || visible.length))
             this.onSelect(visible[0]?.symbol ?? '');
         if (redraw) this.render();
@@ -449,6 +518,11 @@ export class Watchlist {
         row.dataset.renderKey = this.rowKey(ticker);
         row.dataset.symbol = ticker.symbol; row.dataset.ticker = ticker.ticker; row.dataset.list = ticker.status;
         row.dataset.pinned = String(!!ticker.pinned);
+        if (isResearch(ticker)) {
+            row.dataset.researchId = rowId(ticker);
+            researchCells(cells, ticker, this.expanded.has(rowId(ticker)));
+            return row;
+        }
         const tags = this.preferences?.tags ?? [];
         const definitions = new Map(tags.map(tag => [tag.id, tag]));
         for (const column of columns) {
@@ -496,13 +570,12 @@ export class Watchlist {
                 if (ticker.status === 'focus') cell.append(autoAlertButton(ticker.symbol, this.toggleAutoPause));
             }
         }
-        this.rows.set(ticker.symbol, row);
         return row;
     }
 
     private updateRow(ticker: Ticker, row: HTMLElement, scan: boolean) {
         const state = this.stateVisible ? this.intraday.symbols[ticker.symbol] : undefined;
-        updateSymbolRow(row, ticker.symbol, ticker.symbol === this.selected, state, this.attention, this.quoteWarnings[ticker.symbol]);
+        updateSymbolRow(row, ticker.symbol, rowId(ticker) === this.selectedId, state, this.attention, this.quoteWarnings[ticker.symbol]);
         row.querySelectorAll<HTMLButtonElement>('.row-actions button').forEach(button => { button.disabled = this.busy || this.scan?.busy === true; });
         const value = (field: string, text: string, title = '', change?: number | null) => {
             const cell = row.querySelector<HTMLElement>(`[data-field="${field}"]`);
@@ -530,10 +603,12 @@ export class Watchlist {
     }
 
     private rowKey(ticker: Ticker) {
+        if (isResearch(ticker)) return JSON.stringify([ticker, this.expanded.has(rowId(ticker))]);
         return JSON.stringify([ticker.symbol, ticker.status, ticker.section, ticker.pinned, rowTags(ticker), ticker.is_new]);
     }
 
     private sections(original: Ticker[], list = this.scan?.activeList ?? 'focus', inPlay = this.inPlayActive) {
+        if (list === 'research') return researchSections(original);
         const visible = inPlay ? rankedRows(original, this.intraday.symbols) : original;
         const extracted = new Set(inPlay ? visible.filter(t => !t.pinned && (this.intraday.symbols[t.symbol]?.rank[0] ?? 0) > 0).map(t => t.symbol) : []);
         const seen = new Set<string>();
@@ -556,20 +631,29 @@ export class Watchlist {
             return;
         }
         const original = this.search ? this.matches() : this.visible();
+        if (this.researching) {
+            const rows = this.scan!.research!.rows;
+            if (!rows.some(t => rowId(t) === this.researchSelection && t.symbol === this.selected)) {
+                const first = rows.find(t => t.symbol === this.selected);
+                this.researchSelection = first ? rowId(first) : '';
+            }
+        }
         const sections = this.sections(original);
         const visible = sections.flatMap(section => section.items);
         $('symbol-count').textContent = String(visible.length);
         this.focusCount.textContent = String(visible.length);
         const scan = this.scan?.enabled === true;
         const columns = listColumns(scan, this.regularSession, this.stateVisible);
-        const columnsKey = JSON.stringify(columns);
+        const columnsKey = JSON.stringify([columns, this.researching]);
         const previousColumnsKey = this.columnsKey;
         const content = $('list-content'), header = $('list-columns');
         if (columnsKey !== this.columnsKey) {
             this.columnsKey = columnsKey;
             setListColumns(content, columns, this.priceEnd);
             listHeader(header, columns, (cell, column) => {
-                if (column.field === 'growth') {
+                if (this.researching && column.field === 'growth') cell.textContent = 'Setup';
+                else if (this.researching && column.field === 'tags') cell.textContent = 'List';
+                else if (column.field === 'growth') {
                     cell.className = 'list-select';
                     cell.append(this.scan!.sortControl);
                 } else if (!scan && column.field === 'symbol') {
@@ -578,19 +662,19 @@ export class Watchlist {
             });
             header.hidden = false;
         }
-        const widthKey = scan ? columnsKey : `monitor:${this.intraday.enabled}`;
+        const widthKey = scan ? JSON.stringify(columns) : `monitor:${this.intraday.enabled}`;
         if (widthKey !== this.widthKey) {
             this.widthKey = widthKey;
             this.width(scan ? listMinimumWidth(header, content) : focusMinimumWidth(content, this.intraday.enabled));
         }
         const candidate = this.search?.candidate;
-        const showCandidate = candidate && !this.scan?.isHolding(candidate.ticker + '.US') && !this.tickers.some(t => t.ticker === candidate.ticker);
+        const showCandidate = !this.researching && candidate && !this.scan?.isHolding(candidate.ticker + '.US') && !this.tickers.some(t => t.ticker === candidate.ticker);
         const tags = this.preferences?.tags ?? [];
         const extracted = new Set(sections.filter(section => section.group.inPlay).flatMap(section => section.items.map(t => t.symbol)));
         header.hidden = !!this.search && !visible.length;
         if (this.search) $('list-notice').textContent = this.search.message;
         const key = JSON.stringify([visible.map(t => [this.rowKey(t), extracted.has(t.symbol)]), columnsKey,
-            [...this.collapsed], this.editable, tags, this.search?.section, showCandidate ? candidate : null]);
+            this.researching && this.scan?.research?.reports, [...this.collapsed], this.editable, tags, this.search?.section, showCandidate ? candidate : null]);
         if (key !== this.key) {
             const scroller = $('list-body'), top = scroller.scrollTop;
             const focused = document.activeElement as HTMLElement | null;
@@ -601,7 +685,7 @@ export class Watchlist {
             for (const { group, items } of sections) {
                 const foldKey = collapseKey(scan, group.key);
                 const collapsed = !this.search && this.collapsed.has(foldKey);
-                const { section, heading } = listSection(foldKey, group.name, items.length, collapsed, items[0].symbol);
+                const { section, heading } = listSection(foldKey, group.name, items.length, collapsed, rowId(items[0]));
                 section.dataset.section = group.id; section.dataset.list = group.list;
                 section.dataset.pinned = String(!!group.pinned);
                 const add = document.createElement('button'); add.dataset.add = group.id; add.dataset.list = group.list; add.textContent = '+';
@@ -611,17 +695,21 @@ export class Watchlist {
                 heading.append(add);
                 if (!collapsed) {
                     for (const ticker of items) {
-                        const old = oldRows.get(ticker.symbol);
+                        const old = oldRows.get(rowId(ticker));
                         const row = reuse && old?.dataset.renderKey === this.rowKey(ticker) ? old : this.createRow(ticker, columns, scan);
                         row.dataset.inPlay = String(!!group.inPlay);
-                        this.rows.set(ticker.symbol, row); section.append(row);
+                        this.rows.set(rowId(ticker), row); section.append(row);
+                        if (isResearch(ticker) && this.expanded.has(rowId(ticker))) {
+                            const report = this.scan!.research!.reports.find(r => r.source === ticker.source)!;
+                            section.append(researchDetails(ticker, report));
+                        }
                     }
                 }
                 fragment.append(section);
             }
             $('symbols').replaceChildren(fragment);
             if (!visible.length && !showCandidate) {
-                const empty = document.createElement('div'); empty.className = 'empty-list'; empty.textContent = 'No symbols'; $('symbols').append(empty);
+                const empty = document.createElement('div'); empty.className = 'empty-list'; empty.textContent = this.researching && !this.search ? 'No visible recommendations' : 'No symbols'; $('symbols').append(empty);
             }
             if (focused?.isConnected) focused.focus({ preventScroll: true });
             scroller.scrollTop = top;
@@ -629,7 +717,7 @@ export class Watchlist {
         const result = $('symbols').querySelector<HTMLButtonElement>('[data-candidate]');
         if (result) result.disabled = this.busy;
         for (const ticker of visible) {
-            const row = this.rows.get(ticker.symbol);
+            const row = this.rows.get(rowId(ticker));
             if (row) this.updateRow(ticker, row, scan);
         }
     }

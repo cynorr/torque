@@ -21,6 +21,8 @@ Longbridge 服务 Monitor 的 Daily / Intraday、名单、持仓行情、Alert �
 
 正式服务持续订阅当前 workspace 完整 Discover / Focus / Excluded（含 Hidden）的 Quote。折叠、Filter、选股及切模式都沿用同一范围。Review 名单独立于实时订阅。Focus / Holdings 保留完整行情，其余成员仅 Quote。按 symbol 去重，名单变化按差集增删，切模式复用订阅和缓存。三名单通常少于 200 只，沿用官方批量订阅及快照。价格线的触发资格见 [Alert](alerts.md#创建与有效范围)。
 
+[Research](watchlist.md#research) 浏览和离线取证不创建 SDK 上下文、不增加行情请求，不改变正式服务的订阅、选号与回补。
+
 唯一 SDK 入口为 `data_service/longbridge/client.py`。主账号提供应用使用的报价；官方 K 线与 SDK candle 通过统一入口选择所属账号，各账号独立复用 `AsyncQuoteContext`。context 持有连接、订阅和 candle 内存，关闭网页不停止后台。账号生命周期与访问台账只维护在 [多账号文档](longbridge-accounts.md)。
 
 Scan 日 K 与指标使用 Massive，Monitor 使用 Longbridge；两源分别存库，共用 Bar、指标与显示，不拼接、交叉验证或补缺。

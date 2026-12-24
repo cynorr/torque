@@ -1,7 +1,7 @@
 # 名单归属、分类与生命周期
 
-- **Backend** `data_service/workspace.py` · `data_service/list_rules.py` · `data_service/workbench.py`
-- **Frontend** `ui/src/list.ts` · `ui/src/board.ts` · `ui/src/scan.ts`
+- **Backend** `data_service/research_list.py` · `data_service/workspace.py` · `data_service/list_rules.py` · `data_service/workbench.py`
+- **Frontend** `ui/src/research.ts` · `ui/src/list.ts` · `ui/src/board.ts` · `ui/src/scan.ts`
 - **Verify** `tests/test_workspace.py` · `tests/test_list_rules.py` · `tests/test_scan_integration.py` · `ui/tests/scan.test.mjs`
 - **Shared** [ui-primitives](../shared/ui-primitives.md)
 
@@ -18,6 +18,14 @@ Scan 和 Monitor 共用一份名单。Tag 条件、用途及财报门槛见[筛�
 同一 symbol 在三个列表中只有一个归属。Holdings 独立，同 ticker 底层行情去重。持仓和活动订单只屏蔽常规名单显示，清仓例外见[清仓回归 Focus](#清仓回归-focus)。
 
 Scan 全局搜索使用本地 Massive bars，确认新股后复用 add 保存为当日人工 Discover，并加入已有 Pinned 区首位、选中日 K。人工 Discover 在普通重新分类和同日重启后保留，点击 Refresh 后清除人工保留资格，Setup/负面 Tag 如实计算，在显式 Refresh 前不因候选门槛或负面规则被移走；不伪造 candidate 或市场排名。新完成日或显式 Refresh 清理时删除人工 Discover 与全部 Pin，无跨日保留要求；需要长期关注时使用现有移入 Focus 操作。已有 Discover 搜索结果可置顶并选中，已有 Focus/Excluded 只选中、不改归属；Focus section 的显式新增保留原用途。
+
+## Research
+
+Scan 的独立视图。按选中完成日 T 查下一交易日 D 的 [发布结果](../../scan-v2/Phase-3.md#留存与成本)。Research 不增加名单归属。当前日期优先各来源最近一次盘前发布，历史日期优先首次盘前发布。没有盘前版时取最早的历史研究。历史研究、历史日期和未就绪的 Scan 只读。模拟器、Scan Mock 和限定会话不加载正式研究。
+
+- GPT 和 Gemini 分开保留。同源同股多项假设合为一行。未发布、部分发布、正式空结果和读取错误分别标明。原 Tag 筛选、RFL 排序与置顶不参与投影。
+- 有效 Hidden 和持仓屏蔽的行分别计数，机器 Excluded 保留原原因，回原名单操作。已在 Focus 不重复加入。Discover 和名单外推荐须人工确认才按[统一入选规则](#统一移入-focus)进入 Focus。
+- 浏览不创建人工 Discover、不取得提醒或交易权限。研究计划不自动改名单、订阅或提醒，过期不删除 Focus。见[操作](list-interactions.md#research)、[显示](../shared/ui-primitives.md#模式布局)和[请求校验](../shared/transport.md#状态与写入)。
 
 ## 清仓回归 Focus
 

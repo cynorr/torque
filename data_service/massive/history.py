@@ -1,4 +1,4 @@
-"""Shared Massive Daily publication and chart reads for Scan and Review."""
+"""Shared Massive Daily publication, validation and chart reads."""
 from contextlib import closing
 from datetime import date
 from functools import lru_cache
@@ -7,7 +7,7 @@ import sqlite3
 
 from .build import metadata
 from ..indicators import closed_series, daily_summary
-from ..storage import bar_row, connect_readonly, read_bars
+from ..storage import append_ohlc_log, bar_row, connect_readonly, ohlc_comparison, read_bars
 
 
 def day_start(calendar, value):
@@ -15,6 +15,21 @@ def day_start(calendar, value):
     if not grid:
         raise ValueError('Choose a trading date')
     return grid[0][0]
+
+
+def checked_history(db, symbol, cutoff, calendar, now, limit, log_path, log_before=None):
+    history = read_bars(db, symbol, '1d', end=cutoff, limit=limit)
+    if not symbol.endswith('.US'):
+        raise ValueError('Daily symbols must include .US')
+    anomalies = []
+    for bar in history:
+        bar.validate(calendar, now)
+        if bar.invalid_range and log_path and (log_before is None or bar.ts < log_before):
+            anomalies.append(ohlc_comparison(bar, calendar, now, 'Intraday',
+                {key: getattr(bar, key) for key in ('open', 'high', 'low', 'close', 'volume')}))
+    if log_path:
+        append_ohlc_log(log_path, anomalies)
+    return history
 
 
 def latest_completed_date(path):

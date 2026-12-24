@@ -1,0 +1,8 @@
+{
+  "context": {
+    "market": ["SPY", "QQQ", "IWM", "DIA", "RSP"],
+    "industry": ["SOXX", "SMH", "XBI", "IBB", "IGV", "KRE", "XME", "GDX"],
+    "sector": ["XLF", "XLE", "XLK", "XLY", "XLP", "XLV", "XLI", "XLU", "XLRE", "XLC", "XLB"]
+  },
+  "index_proxies": {"IXIC": "ONEQ"}
+}

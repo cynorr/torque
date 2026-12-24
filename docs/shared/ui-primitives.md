@@ -51,9 +51,11 @@
 
 | 模式 | 名单 | 数据与控件 |
 | --- | --- | --- |
-| Scan | Discover / Focus / Excluded 三个入口 | 本地 Massive Daily、日期、Refresh、RFL 排序、名单操作、Tag/Filter |
+| Scan | Discover / Research / Focus / Excluded | 本地 Massive Daily、日期、Refresh、RFL 排序、名单操作、Tag/Filter |
 | Monitor | 上卡为模式工具栏和 Holdings，下卡为 Focus | 实时 Daily/Intraday、Search、名单行操作 |
 | Review | Trades / Focus | 独立就绪的历史双图、Search、Refresh。见 [Review](../domains/review.md) |
+
+- [Research](../domains/watchlist.md#research) 用目标日、来源发布时间（ET）、覆盖和屏蔽数量替换筛选区。From GPT、From Gemini 分组，角标统计可见来源行数。沿用 Symbol 行宽，Setup 与 List 占用 RFL 与 Tag 列，显示形态、归属或冲突原因。折角展开依据、反证、开盘撤销、确认、失效、到期和批次。控件为英文，研究内容保留原文。
 
 - 三个模式共用 Section 和 Holdings 的标题样式。悬停底色左端以直角贴齐名单面板左缘，右端以半圆收尾。标题和明细折角共用左侧列，明细折角略靠右。标题文字、Symbol 文字及没有明细的行保持同一起点。Section 以标题行和间距区分。
 
@@ -65,7 +67,7 @@
 | Monitor | Symbol / Last / Chg% / Ext（仅非 regular）/ Tags / 行操作 |
 | Review | Symbol |
 
-- 同 ticker 只有一行，固定行高 **28px**，主体数据列保持同一水平行；Scan Growth、Tags 与行操作不换行、不增加副标题。
+- 常规名单同 ticker 只有一行，固定行高 **28px**，主体数据列保持同一水平行；Scan Growth、Tags 与行操作不换行、不增加副标题。
 - **仅 Scan** 的 Growth 数据列以排序下拉作为列头，显示当前 **RFL 1M / RFL 3M / RFL 6M / Default order**。控件沿用列名的字体与颜色，无背景或边框，右侧使用黑色向下折号。没有独立排序工具行。
 - 该列始终依次显示 **1m / 3m / 6m** 三个值，不随所选排序改变顺序，不显示周期 key。三个等宽子列右对齐，以浅色竖线分隔，所有数据行的竖线位置一致。原始 `rfl=(close/low-1)×100`：小于 100 显示最多一位小数的百分比、去掉 `.0`；大于等于 100 显示 `(1+rfl/100)`，保留一位小数和小写 `x`。例如 `65%`、`12.3%`、100% 显示 `2.0x`、130% 显示 `2.3x`。空值和非有限值显示 `—`；只改变显示，不改变原始数据、排序和筛选。
 - Scan 与 Monitor 共用 Tags 弹性列宽，最小 **80px**，伸展权重 **0.45fr**。列头留空。按规则结果顺序靠左平铺前四个只读图标，图标间隔 **3px**，距列左缘 **4px**。每行首个图标对齐，Ext 与首个图标之间留 **16px**。无 Tag 时留空。图标提供可访问名称，行内仅显示图标。图案、尺寸与配色见 [Logo / Icon](#logo--icon)。

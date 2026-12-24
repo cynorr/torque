@@ -97,7 +97,9 @@ ORDER BY ts DESC LIMIT 1;
 
 - 原始日线 `massive/daily/<T>.json`、`massive/splits.json` 与复盘库的 `raw_5m` 仅在研究原始记录时使用。见 [复权规则](massive.md#原始数据与复权)。
 - `pipeline-status.json` 记录 [Massive 准备进度](massive.md#成熟日与调度)，`longbridge/usage.json` 记录[访问台账](longbridge-accounts.md#单份台账)。两者都不表示实时行情。
-- 已有 Scan V2 数据时，`scan-v2/<D>/<run_id>/research.json` 的 `recommendations` 是目标交易日 D 的计划，`scan-v2/<snapshot_id>/market.json.gz` 是冻结截面，`sip/<日期>/<symbol>.json` 是该截面下可选的 Alpaca 历史分时。只读已存在的文件，不能当作当前 Focus 或实时行情。
+- 已有 [Scan V2](../../scan-v2/Phase-1.md) 数据时，`scan-v2/<D>/<run_id>/research.json` 的 `recommendations` 是目标交易日 D 的计划，`scan-v2/<snapshot_id>/market.json.gz` 是冻结截面，`sip/<日期>/<symbol>.json` 是该截面下可选的 Alpaca 历史分时。只读已存在的文件，不能当作当前 Focus 或实时行情。
+
+AI 只读分析不得触发任何采集、刷新、订阅、授权或交易。禁止调用 /v1/trade/*，其中 GET 也可能主动取上游数据。报告缺口，不根据空值推断无持仓或无保护单。独立研究批次与只读分析隔离，不能把持仓快照写入研究材料。
 
 ## 发布任务
 

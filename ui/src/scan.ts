@@ -1,3 +1,4 @@
+import { researchStatus, type Research } from './research.js';
 import { $, type Ticker } from './types.js';
 import { post } from './api.js';
 import { FilterPanel, matchesFilters, type Field } from './filters.js';
@@ -14,6 +15,8 @@ export const matchesTag = (row: Ticker, tag: Tag, useAssigned = true) =>
 
 export class ScanControls {
     enabled = false;
+    research?: Research;
+    private researchOpen = false;
     readonly sortControl = document.createElement('select');
     preferences?: Preferences;
     private activeTag: string | null = null;
@@ -112,6 +115,8 @@ export class ScanControls {
             this.discard = undefined;
             this.editorOpen = this.deleting = false;
         }
+        this.research = enabled ? data.research : undefined;
+        if (!this.research) this.researchOpen = false;
         this.enabled = enabled; this.rows = data.board;
         this.holdingSymbols = new Set(data.holding_symbols ?? []);
         this.serverRunning = data.scan_running === true;
@@ -135,6 +140,7 @@ export class ScanControls {
     }
 
     visible(rows: Ticker[], list = this.activeList, filtered = true) {
+        if (this.enabled && list === 'research') return this.research?.rows ?? [];
         rows = this.available(rows);
         const sort = this.enabled ? this.preferences?.sort ?? 'default' : 'default';
         const inList = (row: Ticker) => this.enabled ? row.status === list : row.status === 'focus';
@@ -149,9 +155,10 @@ export class ScanControls {
     isHolding(symbol: string) { return this.holdingSymbols.has(symbol); }
     available(rows: Ticker[]) { return rows.filter(row => !this.isHolding(row.symbol)); }
 
-    get activeList() { return this.enabled ? this.preferences?.activeList ?? 'discover' : 'focus'; }
+    get activeList() { return this.researchOpen ? 'research' : this.enabled ? this.preferences?.activeList ?? 'discover' : 'focus'; }
     async showList(list = 'focus', resetTag = true) {
         if (!this.enabled || !this.preferences) return;
+        this.researchOpen = false;
         this.preferences.activeList = list;
         if (resetTag) { this.activeTag = null; this.resetDraft(); }
         this.render();
@@ -196,14 +203,20 @@ export class ScanControls {
 
     private render() {
         if (!this.enabled || !this.preferences || !this.draft) return;
-        $('filter-editor').hidden = !this.editorOpen;
+        $('filter-editor').hidden = this.researchOpen || !this.editorOpen;
+        $('filter-toggle').parentElement!.hidden = this.researchOpen;
+        $('research-status').hidden = !this.researchOpen;
+        if (this.researchOpen) $('research-status').textContent = researchStatus(this.research!);
         $('filter-toggle').setAttribute('aria-expanded', String(this.editorOpen));
         const available = this.available(this.rows);
         const tabs = ['Discover', 'Focus', 'Excluded'].map(label => {
             const id = label.toLowerCase();
             return { id, label, count: available.filter(row => row.status === id && matchesTag(row, this.draft!, this.useAssignedTags())).length };
         });
+        if (this.research) tabs.splice(1, 0, { id: 'research', label: 'Research', count: this.research.rows.length });
         listNavigation('Scan list', tabs, this.activeList, group => {
+            this.researchOpen = group === 'research';
+            if (this.researchOpen) { this.render(); this.changed(); return; }
             this.preferences!.activeList = group;
             this.render(); this.changed(); void this.persist(this.preferences!);
         }, () => { void this.action('scan', { generate: true }); }, {

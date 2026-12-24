@@ -576,3 +576,14 @@ button:disabled { cursor: default; opacity: .45; }
 .holding-cancel { width: 14px; height: 14px; vertical-align: middle; background: var(--color-red); color: var(--color-white); }
 .holding-cancel svg { width: 14px; height: 14px; stroke-width: 3; }
 .holding-cancel:hover { background: var(--color-red-strong); }
+
+/* Research occupies the filter strip and the existing Scan grid. */
+#scan-lists:has([data-list="research"]) button { padding-inline: 6px; }
+#research-status { padding: 4px 10px 8px; color: var(--color-tag-neutral); font-size: var(--font-small); line-height: 18px; }
+.research-origin, .research-excluded { font-size: var(--font-small); color: var(--color-tag-neutral); }
+.research-setup { overflow: hidden; text-overflow: ellipsis; }
+.research-details { margin: 2px 8px 10px var(--list-symbol-indent); padding: 8px 12px; background: var(--surface-muted); border-radius: 8px; font-size: var(--font-row); line-height: 1.6; overflow-wrap: anywhere; }
+.research-details article + article { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.research-details article > div { display: grid; grid-template-columns: 8.5em 1fr; margin-block: 4px; }
+.research-details span, .research-details small { color: var(--color-tag-neutral); }
+.research-details small { display: block; font-size: var(--font-small); }

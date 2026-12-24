@@ -4,6 +4,8 @@
 - **Verify** `tests/test_massive_pipeline.py` · `tests/test_massive_incremental_build.py` · `tests/test_massive_screening.py` · `tests/test_symbol_directory.py`
 - **Shared** [data-contracts](../shared/data-contracts.md)
 
+[离线研究](../../scan-v2/Phase-1.md) 只读已发布的日线和 Review 复权 5m。复用基础门槛和排名算子，独立榜单不参与 Scan 分类、特征范围或下载调度。
+
 ## 独立配置与处理顺序
 
 [ADR、MDV 和 RFL 口径](../shared/data-contracts.md#唯一指标口径)共用。候选条件集中在 [config/scan.json](../../config/scan.json)，每次生成直接重读。修改配置/目录后通过命令行主动重算，操作见 [Massive 操作](../shared/runtime.md#massive-操作)；不跟踪配置/目录版本，不自动重算。配置错误直接报错。

@@ -12,6 +12,8 @@
 - Insufficient SMA65 history leaves the line absent. Longbridge cache freshness and source boundaries follow [longbridge.md](../domains/longbridge.md).
 - Scan and Review share completed Massive Daily bars. Review loads the same symbol history as Scan on the latest published day, plus its downloaded Regular Intraday history for the selected period. Coverage and event markers follow [Review](../domains/review.md).
 
+- Visible [Research](../domains/watchlist.md#research) rows also qualify for Scan Daily selection and preloading through T. They do not expand the quote board or Monitor coverage.
+
 ## Chart preloading and historical windows
 
 - The browser prepares a window of **256 candles** for every symbol in the active mode's lists. Scan prepares Daily. Monitor prepares Daily and the remembered Intraday period for Focus and Holdings. Review uses that rule for Trades, Focus and Unclassified. Adjacent rows and section jumps receive priority while the rest of each list warms.

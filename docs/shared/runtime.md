@@ -15,6 +15,8 @@
 - 工作区变更见[名单](../domains/watchlist.md#持久化与重读)，外部分析读取[本地快照](../domains/data-access.md#运行快照)。模式、来源和历史窗口的版本检查见[传输](transport.md)。
 - 运行依赖由根目录 requirements.txt 管理，pyproject.toml 只放 pytest 设置。正式服务和模拟器从源码使用同一 .venv。UI 随库提供，无需 CDN。
 
+- [盘后研究](../../scan-v2/Phase-3.md) 由本机会话主动执行，独立写入 RuntimePaths.research_dir。启动、切模式、选图和 Refresh 不发起研究。已发布结果随 Scan 名单刷新可见。
+
 ## 隔离运行
 
 | 启动方式 | 命令 | 数据 |

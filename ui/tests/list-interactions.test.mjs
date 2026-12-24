@@ -190,3 +190,25 @@ test('Holdings unread navigation opens the list and includes Entries in account-
     assert.equal(list.canPause('SOLD.US'), false);
     assert.equal(list.collapsed, false);
 });
+
+test('Research keyboard uses the selected source and never edits an overlapping Discover row', () => {
+    const list = listFixture();
+    const rows = ['GPT', 'Gemini'].map(source => ({ ...ticker('A', 'research', source), source, can_add: true }));
+    list.scan.activeList = 'research';
+    list.scan.research = { version: 'date/version', reports: rows.map(r => ({ source: r.source, run_id: r.source + '-run' })), rows };
+    list.researchSelection = 'Gemini:A.US';
+    list.rows = new Map([['GPT:A.US', {}], ['Gemini:A.US', {}]]);
+    const writes = [];
+    list.mutate = payload => writes.push(payload);
+    const add = key('ArrowRight', { shiftKey: true });
+    list.handleKey(add);
+    list.handleKey(key('Delete'));
+    list.handleKey(key('ArrowUp', { shiftKey: true, metaKey: true }));
+    list.handleKey(key('ArrowDown', { shiftKey: true }));
+    list.handleKey({ ...add, repeat: true });
+    rows[1].can_add = false;
+    list.handleKey(add);
+    assert.deepEqual(writes, [{ action: 'add', list_name: 'focus', ticker: 'A',
+        research: { source: 'Gemini', run_id: 'Gemini-run', version: 'date/version' } }]);
+    assert.equal(list.canLookup('A'), false);
+});

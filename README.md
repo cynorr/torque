@@ -2,7 +2,7 @@
 
 个人美股工作台。Scan 用 Massive 日线筛选，Monitor 结合 Longbridge 与 Schwab 看盘交易，Review 按周复盘。只读分析先查[本地数据与快照](docs/domains/data-access.md)，开发按 [AGENTS.md](AGENTS.md) 定位。
 
-Scan 的 [Research](docs/domains/watchlist.md#research) 显示已发布的下一交易日计划。见 [研究命令](scan-v2/Phase-3.md) 和 [选股与入场任务入口](scan-v2/README.md)。
+Scan 的 [Research](docs/domains/watchlist.md#research) 显示已发布的下一交易日计划。见 [研究命令](scan-v2/Phase-3.md) 和 [选股与入场任务入口](planning/INDEX.md)。
 
 ## 启动
 

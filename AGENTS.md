@@ -8,7 +8,7 @@
 - 行情、名单、持仓与 K 线分析先查 [data-access](docs/domains/data-access.md) 对应字段和时效。仅读本地，禁止刷新上游、交易、改名单或提醒。用 Python 本机计算，返回摘要、缺口和必要样本。
 - 按表查 `docs/` 同名 .md，从文件头定位源码与测试，按需读。限定路径和符号，跳过日志、生成 JS、vendor 和归档。
 - UI（含 HTML、CSS、图标）必读 [ui/AGENTS.md](ui/AGENTS.md)。启动和维护查 README。
-- 涉及选股研究、入场规划或案例时，先按 [任务入口](scan-v2/README.md) 选一项。已有 Research 名单规则见 [watchlist](docs/domains/watchlist.md#research)。
+- 涉及选股研究、入场规划或案例时，先按 [任务入口](planning/INDEX.md) 选一项。已有 Research 名单规则见 [watchlist](docs/domains/watchlist.md#research)。
 
 | 任务 | domains/ |
 | --- | --- |

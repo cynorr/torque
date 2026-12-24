@@ -12,7 +12,7 @@
 - Insufficient SMA65 history leaves the line absent. Longbridge cache freshness and source boundaries follow [longbridge.md](../domains/longbridge.md).
 - Scan and Review share completed Massive Daily bars. Review loads the same symbol history as Scan on the latest published day, plus its published Alpaca SIP Regular Intraday history for the selected period. Coverage and event markers follow [Review](../domains/review.md).
 
-- Scan reads the last 50 trading sessions through the selected date T from [Alpaca SIP](../domains/data-access.md#alpaca-历史分时). Scan and Review share Regular 5m aggregation into 15m, 30m and clock-hour 1h. Scan applies split factors through T, shows the last available 5m close time and flags missing coverage. Gaps stay empty. Daily and Intraday have independent revisions.
+- Scan reads the last 50 trading sessions through the selected date T from [Alpaca SIP](../domains/alpaca.md). Scan and Review share Regular 5m aggregation into 15m, 30m and clock-hour 1h. Scan applies split factors through T, shows the last available 5m close time and flags missing coverage. Gaps stay empty. Daily and Intraday have independent revisions.
 - Visible [Research](../domains/watchlist.md#research) rows also qualify for Scan Daily selection and preloading through T. They do not expand the quote board or Monitor coverage.
 
 ## Chart preloading and historical windows

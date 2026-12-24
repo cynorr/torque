@@ -2,15 +2,7 @@
 
 从[总表](INDEX.md)选一项，只复制对应代码块。Codex 在包含该版本规划的 Torque worktree 打开。L 给 Gemini。开场仅讨论，文末有改稿与交接指令。
 
-**最小启动顺序**　Codex 开 D，Gemini 开 L。随后 Codex 可分别开 A、M、C。首次讨论不要求任何一个窗口先完成开发。
-
-## 0 · 明确数据与验证口径
-
-### D 数据与 Alpaca
-
-```text
-在当前 Torque worktree 只讨论 D。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/data.md。数据口径见 docs/domains/data-access.md。交接见 planning/DECISIONS.md。先确定向 Gemini 提供的最小数据。以 CRCL 2025-08-12 的 5m 和 QS 2025-08-05 所需 1m 为例，区分已有能力、缺口和时效，再讨论是否扩展现有 Alpaca 采集器。列出不同 worktree 访问同一份只读证据的办法。只读，不采集、不换 Review 来源、不写文件。
-```
+## 0 · 明确验证口径
 
 ### E 精度评估
 

@@ -1,6 +1,6 @@
 # V｜VWAP 与 AVWAP
 
-数据可用性与来源隔离见 [D](data.md)，导师锚点原意见 [L](cases.md)。
+数据可用性与来源隔离见 [行情口径](../../docs/domains/data-access.md)，导师锚点原意见 [L](cases.md)。
 
 [锚定 VWAP](https://www.tradingview.com/support/solutions/43000669764-anchored-vwap-drawing-tool/) 从选定时点开始累计。普通日内 VWAP 每天 Regular 开盘重置。AVWAP 从已记录锚点起延续。现有字段足以先做研究，无需额外购买一个 AVWAP 字段。
 

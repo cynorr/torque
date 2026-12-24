@@ -14,7 +14,7 @@ Review 与 Scan、Monitor 共用本机进程、WebSocket、图表和名单组件
 ## 数据源与范围
 
 - Daily 与 Scan 共用 Massive 日线读取和缓存。Review 按库发布的最新完成日读取单股历史，启动后即可使用已发布数据。
-- Intraday 与 Scan 共用 [Alpaca SIP 原始 5m](data-access.md#alpaca-历史分时)。首次从成熟日向前取两年，受拆股记录起始日限制。后续保留已发布的历史。
+- Intraday 与 Scan 共用 [Alpaca SIP 原始 5m](alpaca.md)。首次从成熟日向前取两年，受拆股记录起始日限制。后续保留已发布的历史。
 - Trades 和 Focus 共用单股盘中行情。目标截至最后一个已记录事件后 `review.post_event_days` 个自然日，默认 30 天，并受最新成熟交易日限制。新事件延长目标。Unclassified 首次搜索补到最新成熟日，后续由 Review Refresh 更新。
 - Trades 自美东 2026-09-01 起归档正股和 ETF 的实际买卖。复用 Schwab 成功返回的 Transactions，每美东日最多成功归档一次。同账户、订单、股票和方向合一条，取该单最后一次实际成交时间。新订单插入，同订单更新。归档跨过券商的滚动查询窗口后仍保留。详见 [Schwab 成交链](holdings.md#历史范围与成交链)。
 - Focus 从已保存的[每日工作区](data-access.md#按任务查文件)提取同一天同一股票的在列日期。原始快照决定可复盘的日期覆盖。

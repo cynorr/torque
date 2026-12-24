@@ -5,16 +5,16 @@
 ## 定位
 
 - “下面进入开发”即实现、验证并清理。方案与评审只读。先查差异，保护未完成工作。
-- 行情、名单、持仓与 K 线分析先查 [data-access](docs/domains/data-access.md) 对应字段和时效。仅读本地，禁止刷新上游、交易、改名单或提醒。用 Python 本机计算，返回摘要、缺口和必要样本。Gemini 为 Learn Martin 独立补数仅可按 [Alpaca 约定](docs/domains/data-access.md#alpaca-历史分时) 运行正式 Torque 的 ensure，显式只读任务除外。
+- 行情、名单、持仓与 K 线分析先查 [data-access](docs/domains/data-access.md) 对应字段和时效。仅读本地，禁止刷新上游、交易、改名单或提醒。用 Python 本机计算，返回摘要、缺口和必要样本。Gemini 为 Learn Martin 独立补数仅可按 [Alpaca 约定](docs/domains/alpaca.md#独立补数) 运行正式 Torque 的 ensure，显式只读任务除外。
 - 按表查 `docs/` 同名 .md，从文件头定位源码与测试，按需读。限定路径和符号，跳过日志、生成 JS、vendor 和归档。
 - UI（含 HTML、CSS、图标）必读 [ui/AGENTS.md](ui/AGENTS.md)。启动和维护查 README。
-- 涉及选股研究、入场规划或案例时，先按 [任务入口](planning/INDEX.md) 选一项。已有 Research 名单规则见 [watchlist](docs/domains/watchlist.md#research)。
+- 现有选股研究命令见 [research](docs/domains/research.md)。讨论待办、入场规划或案例时，先按 [任务入口](planning/INDEX.md) 选一项。已有 Research 名单规则见 [watchlist](docs/domains/watchlist.md#research)。
 
 | 任务 | domains/ |
 | --- | --- |
 | 持仓、FIFO、交易线与订单、回执、认证网关 | holdings、orders、trade-feedback、schwab-gateway |
 | 名单归属、导航、Tag、复盘 | watchlist、list-interactions、filters、review |
-| 行情、多账号、日线、公司资料 | longbridge、longbridge-accounts、massive、additional-info |
+| 行情、多账号、日线、离线分时、公司资料 | longbridge、longbridge-accounts、massive、alpaca、additional-info |
 | 量比与自动报警、人工线与未读 | intraday、alerts |
 
 `shared/` 下 runtime 生命周期、transport HTTP/WS、data-contracts 行情、ui-primitives 界面、chart-engine 绘制与手势、chart-history 视口缓存。

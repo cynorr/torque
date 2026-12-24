@@ -4,7 +4,7 @@
 - **Verify** `tests/test_massive_pipeline.py` · `tests/test_massive_incremental_build.py` · `tests/test_massive_screening.py` · `tests/test_symbol_directory.py`
 - **Shared** [data-contracts](../shared/data-contracts.md)
 
-[离线研究](../../scan-v2/Phase-1.md) 读取已发布的日线，日内图使用 Alpaca SIP。复用基础门槛和排名算子，独立榜单不参与 Scan 分类、特征范围或下载调度。
+[离线研究](research.md) 读取已发布的日线，日内图使用 Alpaca SIP。复用基础门槛和排名算子，独立榜单不参与 Scan 分类、特征范围或下载调度。
 
 ## 独立配置与处理顺序
 
@@ -74,6 +74,6 @@ Massive 请求开始至少间隔 15 秒。网络错误、429 和 5xx 按 2/5/10 
 
 latest_completed_date只读取上游metadata.completed_date，禁止用MAX(ts)回退推断；缺少完成日则失败并保留原状态。CLI scan未传--date、页面Refresh未传date时用该完成日，build_day继续拒绝未收盘日或无当日bar。成功后同步publish_day、reload workspace并明确选中新生成日期，首次才创建workspace。相同日期重算不重新继承；生成失败释放busy并保留原日期/名单。离线scan和serve共用runtime单实例锁，运行中的生成通过POST /v1/scan。
 
-只保存days/D/scan.json一份截面，不保存逐根指标序列或Parquet。Scan板只传三列表实际成员，snapshot按mtime缓存，前一候选与图表按日期缓存；重算/修订清缓存。run_id在模式/日期/生成变化时更新，WS据此重发完整历史；UI保留mode/request_id/socket身份检查。Scan 没有实时 active 或 Ready 实时状态。日内图独立读取 [Alpaca](data-access.md#alpaca-历史分时)。Workbench.scan_quote只读同一RealtimeFeed.output，最新Scan日与Monitor共用quote.latest；历史日期返回latest=null，行情K线revision不变也随WS更新报价。Panel复用一个价格轴标签，有最新报价时隐藏原closed价标签；报价选择与外观分别见Longbridge数据要求和Chart UI。
+只保存days/D/scan.json一份截面，不保存逐根指标序列或Parquet。Scan板只传三列表实际成员，snapshot按mtime缓存，前一候选与图表按日期缓存；重算/修订清缓存。run_id在模式/日期/生成变化时更新，WS据此重发完整历史；UI保留mode/request_id/socket身份检查。Scan 没有实时 active 或 Ready 实时状态。日内图独立读取 [Alpaca](alpaca.md)。Workbench.scan_quote只读同一RealtimeFeed.output，最新Scan日与Monitor共用quote.latest；历史日期返回latest=null，行情K线revision不变也随WS更新报价。Panel复用一个价格轴标签，有最新报价时隐藏原closed价标签；报价选择与外观分别见Longbridge数据要求和Chart UI。
 
 build.py保留input_revision/metadata/build入口。metadata.raw_files保存已消费文件大小/mtime，split_revision保存实际split结果摘要。旧文件清单匹配且只有较新日期、split结果未变时直接追加；已有raw修订/移除、补入较早日或split结果变化时，删除SQLite后merge全部raw。旧库没有清单也直接重建。使用普通批量写入和commit，不增加事务协调、读快照、逐ticker修复、版本迁移或输入竞态校验。写入失败删除派生库并报错，下次运行重建；原始JSON始终保留。普通日志只记录模式、处理文件数、证券数和耗时。

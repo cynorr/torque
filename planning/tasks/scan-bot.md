@@ -4,7 +4,7 @@ Codex 负责。与 [entry-bot](entry-bot.md) 分工，界面沿用 Scan、Resear
 
 ## 正式筛选和探索
 
-**已实现**　[行情](../../scan-v2/Phase-1.md) → [知识](../../scan-v2/Phase-2.md) → [主动评审和发布](../../scan-v2/Phase-3.md) → [Research](integration.md)。现有流程由模型选择查询、待评集合与结论。冻结行情、引用和一次发布能固定证据，不能保证新会话独立重算选出同一批。现有发布只接受有依据的 5m 条件等约束，不能偷换成尚未支持的 AVWAP 或 1m 计划。
+**现有入口**　[离线研究与发布](../../docs/domains/research.md) → [Research 名单](../../docs/domains/watchlist.md#research)。现有流程由模型选择查询、待评集合与结论。冻结行情、引用和一次发布能固定证据，不能保证新会话独立重算选出同一批。现有发布只接受有依据的 5m 条件等约束，不能偷换成尚未支持的 AVWAP 或 1m 计划。
 
 **下一步**　把探索与正式筛选分开，二者用同一批事实。
 

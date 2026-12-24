@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / 'scan-v2'
+ROOT = Path(__file__).resolve().parents[2] / 'config' / 'research'
 MENTORS = ('kk', 'martin')
 
 

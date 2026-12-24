@@ -199,7 +199,7 @@ class Research:
             raise ValueError('Invalid opportunity ID')
         return dict(opportunity_id=d['opportunity_id'], key_levels=levels, confirm_in_order=confirms,
                     invalidation=stop, cancel_at_open=opening, timeframe='5m', session='Regular',
-                    verification_source='massive_review', priority='invalidation_first', sequence='consecutive')
+                    verification_source='alpaca_sip', priority='invalidation_first', sequence='consecutive')
 
     def decide(self, items):
         self.writable()

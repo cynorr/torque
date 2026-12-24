@@ -4,7 +4,7 @@
 - **Verify** `tests/test_massive_pipeline.py` · `tests/test_massive_incremental_build.py` · `tests/test_massive_screening.py` · `tests/test_symbol_directory.py`
 - **Shared** [data-contracts](../shared/data-contracts.md)
 
-[离线研究](../../scan-v2/Phase-1.md) 只读已发布的日线和 Review 复权 5m。复用基础门槛和排名算子，独立榜单不参与 Scan 分类、特征范围或下载调度。
+[离线研究](../../scan-v2/Phase-1.md) 读取已发布的日线，日内图使用 Alpaca SIP。复用基础门槛和排名算子，独立榜单不参与 Scan 分类、特征范围或下载调度。
 
 ## 独立配置与处理顺序
 
@@ -62,11 +62,9 @@ metadata最终写completed_date、input_revision、split_adjusted、half_up、so
 
 Scan 和 Review 共用 `config/scan.json` 的 `massive.ready_at_et`。到达门槛后按 XNYS 交易日历采用最新完成日。周末和休市日沿用上个交易日。
 
-正式服务启动、成熟交易日变化和手动 Refresh 共用 `Workbench.start_massive`，目标日由 `daily.target_date` 决定，依次准备 Daily → split → bars → features。已完成的阶段跳过。日线发布后即可读取，证券目录与筛选配置在特征阶段检查。Scan 本轮结束且拆股就绪后，Review 继续补缺口。新成熟日和手动 Scan Refresh 优先于下一页 Review 请求。Review 优先级见 [Review](review.md)。普通 CLI 使用相同流程，`massive --force` 重新下载拆股并计算特征，保留原始 Daily。
+正式服务启动、成熟交易日变化和手动 Refresh 共用 `Workbench.start_massive`，目标日由 `daily.target_date` 决定，依次准备 Daily → split → bars → features。已完成的阶段跳过。日线发布后即可读取，证券目录与筛选配置在特征阶段检查。拆股就绪后，[Review](review.md) 独立准备 Alpaca 分时。普通 CLI 使用相同流程，`massive --force` 重新下载拆股并计算特征，保留原始 Daily。
 
-Scan 和 Review 共用 `MassivePipeline._fetch_json`，请求开始至少间隔 15 秒。网络错误、429 和 5xx 按 2/5/10 秒退避，至多四次，同时遵守请求间隔。其他请求或本地错误直接报告。Review 游标失效的恢复规则见 [Review](review.md#准备与存储)。
-
-Review 用 5m Custom Bars 查询完整待补区间，`limit=50000` 取 API 允许的最大底层 1m 聚合数量。连续日期查询中的盘前、盘后和供应商提供的夜盘也占用额度。`next_url` 决定是否继续，恰好满额的末页正常完成。续页共用同一请求间隔。见 [Massive Custom Bars](https://massive.com/docs/rest/stocks/aggregates/custom-bars) 与 [聚合计数说明](https://massive.com/blog/aggs-api-updates)。
+Massive 请求开始至少间隔 15 秒。网络错误、429 和 5xx 按 2/5/10 秒退避，至多四次，同时遵守请求间隔。其他请求或本地错误直接报告。Alpaca 限速独立。
 
 [进度文件](data-access.md#其他本地资料)按 daily、splits、bars、features 记录状态。失败显示错误；同日保留人工状态，新日只继承Focus和有效Hidden，机器Excluded不作为持久成员保存。切页、选图及GET均不下载。
 

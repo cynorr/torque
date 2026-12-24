@@ -32,6 +32,10 @@ class RuntimePaths:
         return self.root / 'longbridge' / 'bars.sqlite3'
 
     @property
+    def alpaca_db(self) -> Path:
+        return self.root / 'alpaca' / 'bars.sqlite3'
+
+    @property
     def review_db(self) -> Path:
         return self.root / 'review' / 'review.sqlite3'
 

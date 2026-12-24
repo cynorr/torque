@@ -17,7 +17,7 @@
 | Monitor 已闭合 K 线 | `longbridge/bars.sqlite3` → `bars`，`1d / 5m / 15m / 30m` | [Longbridge](longbridge.md#统一读取与下游计算) |
 | Scan 和 Review 历史日线 | `massive/daily.sqlite3` → `bars` 的 `1d`，完成日取 `metadata` 表中 `key='completed_date'` 的 `value` | [完成日](../shared/data-contracts.md#来源与完成状态) |
 | Alpaca 离线 SIP 原始分时 | `alpaca/bars.sqlite3` → `raw_5m`、`raw_1m`、`coverage` | [读取和补数](#alpaca-历史分时) |
-| Review 历史分时、复盘成交 | `review/review.sqlite3` → `bars` 的 `5m / 15m / 30m / 1h`、`coverage`、`trade_markers` | [复盘](review.md#准备与存储) |
+| Review 复盘状态 | `review/review.sqlite3` → `trade_markers`、`searches`、`metadata`、`windows` | [复盘](review.md#准备与存储) |
 | ADR、MDV、RFL、排名和候选 | `days/<T>/scan.json` → `rows[]`，完整特征范围见 `feature_scope` | [选股指标](../shared/data-contracts.md#唯一指标口径) |
 | ETF 身份、公司、行业、市值、财报 | `symbol-directory.json` → `symbols`。`additional-info/info.sqlite3` → `companies`、`earnings_days` | [证券目录](massive.md#nasdaq-trader-etf-筛查目录) · [公司资料](additional-info.md#定位) |
 | 手动画线、未读提示、暂停状态 | `alerts/alerts.sqlite3` → `alerts`、`unread`、`paused_auto`。价格提醒不代表止损单 | [Alert](alerts.md#生命周期与持久化) |
@@ -65,7 +65,7 @@ ORDER BY ts DESC LIMIT 1;
 ```
 
 - 换桶时 Monitor 内存可能先收到闭合根，SQLite 稍后才有官方记录。按各自时间读取，不把旧的开放根当成已收盘，不逐股核对或补洞。
-- Monitor 的 [整点 1h](longbridge.md#整点-1h) 由 30m 派生。Review 的 1h 可直接查复盘库。不同来源的行情不拼接、不互补，已复权的 `bars` 不再复权。
+- Monitor 的 [整点 1h](longbridge.md#整点-1h) 由 30m 派生。Scan 和 Review 从 Alpaca 原始 5m 聚合整点 1h。不同来源的行情不拼接、不互补，已复权的 `bars` 不再复权。
 
 ## 运行快照
 
@@ -96,12 +96,12 @@ ORDER BY ts DESC LIMIT 1;
 
 ## Alpaca 历史分时
 
-所有 worktree 和 Learn Martin 只读正式 Torque 的 `/Users/cyno/torque/runtime/alpaca/bars.sqlite3`，禁止复制行情库或切片。使用 SQLite `mode=ro`。Scan 日内图读取本库，Review 仍读 Massive。旧研究截面的 split JSON 单独保留。
+所有 worktree 和 Learn Martin 只读正式 Torque 的 `/Users/cyno/torque/runtime/alpaca/bars.sqlite3`，禁止复制行情库或切片。使用 SQLite `mode=ro`。Scan 和 [Review](review.md) 日内图均读取本库，Review 的事件范围由 `windows` 限定。旧研究截面的 split JSON 单独保留。
 
 正式服务启动或更新时，Massive 日线 features 就绪后在后台为 Discover ∪ Focus 补最近 50 个交易日的 5m。失败不阻塞日线发布。选股、切日期、切周期和图表预读只查本地，历史日按所选日期复权和截断。手动补数后图表按库版本刷新。
 
 - `raw_5m` 和 `raw_1m` 以 `symbol`（如 `QS.US`）与 `ts`（UTC 起始秒）为键，存 `open, high, low, close, volume, vwap, trades`。仅含已结束交易日的 Regular，SIP 原代码、不复权。
-- `coverage(symbol, timeframe, day, received_at)` 中 day 是 ET 交易日，received_at 是带偏移的接收时间。覆盖只说明查询完成，可能为空或缺根。按交易日历核对网格，只读截止时刻已闭合的根。缺格不填充，不换源。
+- `coverage(symbol, timeframe, day, received_at)` 中 day 是 ET 交易日，received_at 是带偏移的接收时间。覆盖只说明查询完成，可能为空或缺根。按交易日历核对网格，只读截止时刻已闭合的根。缺格不填充，不换源。缺格不等于无成交，只有零股等不更新价格的成交时也可能没有 K 线。
 
 **只读复权**　在正式 Torque 根目录运行，也可从 Python 调用 [read_adjusted](../../data_service/alpaca.py)，日期参数用 `date`。只读本地库，不下载、不改原始根。
 

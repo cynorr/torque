@@ -21,6 +21,6 @@
 
 ## 本轮建议，尚未拍板
 
-- **历史盘中数据**　Scan 日内图使用 Alpaca 5m 及其聚合，1m 只按需补充。Massive Daily、Massive Review、Longbridge Monitor 与已有 SIP 证据各按原用途工作。点击 Scan 只读缓存，不隐式下载。Review 换源待独立验收。
+- **历史盘中数据**　Scan 和 Review 共用 Alpaca 5m 及其聚合，1m 仅按需补充。日线和拆股继续用 Massive，Monitor 继续用 Longbridge。选图只读。旧研究证据见 [归档边界](tasks/data.md#旧证据与归档)。
 - **Bot 命名**　规划统一用 scan-bot 和 entry-bot。Python 负责可复算事实与正式规则，AI 按固定材料独立解释或挑战假设，Skill 可做简薄入口。相同输入包不能保证自由评审给出相同名单，稳定性与样本外精度分别验证。UI 名称 From Bot 仍是候选。
 - **产品采用**　L 的例图可验证形态与事件，E 负责新样本检验。只把有证据、能在当时识别且经用户确认的规则带入 S/F/X。课程中的百分比、账户规模、MDV、止损、ETF 数量和提醒优先级都不直接成为生产默认值。

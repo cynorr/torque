@@ -2,23 +2,20 @@
 import asyncio
 import logging
 import sqlite3
-import time
-from contextlib import closing
 from datetime import date, datetime
 from functools import lru_cache
 from threading import Event
 
 from . import alpaca
 from .calendar import ET
-from .intraday_history import derive_bars, intraday_chart
-from .storage import connect_readonly
+from .intraday_history import read_intraday
 
 log = logging.getLogger(__name__)
 
 
 class ScanIntraday:
     def __init__(self, paths, calendar):
-        self.path = paths.root / 'alpaca' / 'bars.sqlite3'
+        self.path = paths.alpaca_db
         self.splits = paths.splits_file
         self.calendar = calendar
         self.task = self.error = self.signature = None
@@ -68,27 +65,17 @@ class ScanIntraday:
                 return empty, None, self.error or 'No Alpaca history'
             end = date.fromisoformat(value)
             start = self.start(end)
-            with closing(connect_readonly(self.path)) as db:
-                db.execute('BEGIN')
-                covered = db.execute("SELECT count(*) FROM coverage WHERE symbol=? AND timeframe='5m' "
-                                     "AND day BETWEEN ? AND ?", (symbol, str(start), value)).fetchone()[0]
-                rows = db.execute('SELECT symbol,ts,open,high,low,close,volume,vwap FROM raw_5m '
-                                  'WHERE symbol=? AND ts>=? AND ts<? ORDER BY ts',
-                                  (symbol, self.calendar.session(start)[0], self.calendar.session(end)[1])).fetchall()
-            if not rows:
-                return empty, None, self.error or 'No Alpaca history'
             factors = self.events(start, end, revision).get(symbol.removesuffix('.US'), ())
-            bars, _ = derive_bars(rows, self.calendar, factors, int(time.time()), (period,))
-            chart = intraday_chart(bars, period, self.calendar, revision)
-            cutoff = self.calendar.bar_end(rows[-1]['ts'], '5m')
-            chart['as_of'] = cutoff
             days = self.calendar.days(start, end)
+            chart, covered, count = read_intraday(self.path, symbol, period, self.calendar, days, factors, revision)
+            if not count:
+                return empty, None, self.error or 'No Alpaca history'
             expected = sum(len(self.calendar.grid(day, '5m')) for day in days)
             warning = None
-            if covered < len(days) or len(rows) < expected:
-                last = datetime.fromtimestamp(cutoff, ET).strftime('%Y-%m-%d %H:%M')
+            if covered < len(days) or count < expected:
+                last = datetime.fromtimestamp(chart['as_of'], ET).strftime('%Y-%m-%d %H:%M')
                 warning = (f'Alpaca through {last} ET · {covered}/{len(days)} sessions queried · '
-                           f'{len(rows)}/{expected} regular 5m bars')
+                           f'{count}/{expected} regular 5m bars')
             return chart, None, warning
         except (OSError, sqlite3.Error, ValueError) as exc:
             log.warning('Scan intraday unavailable for %s: %s', symbol, exc)

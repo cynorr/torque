@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | Monitor（默认） | `.venv/bin/python -m data_service serve` | Longbridge 双图、Schwab 持仓与交易 |
 | Scan | `.venv/bin/python -m data_service serve --mode scan` | 后台准备全市场日线和最新完成日特征 |
-| Review | `.venv/bin/python -m data_service serve --mode review` | 历史成交、Focus、与 Scan 共用的日线及独立盘中历史。见 [Review](../domains/review.md) |
+| Review | `.venv/bin/python -m data_service serve --mode review` | 历史成交、Focus、与 Scan 共用的 Massive 日线及 Alpaca 日内历史。见 [Review](../domains/review.md) |
 | Scan Mock | `.venv/bin/python -m data_service serve --mode scan --runtime runtime/scan-mock --mock-scan` | 独立合成日 K 和测试名单，MOCK 标记 |
 | Monitor 模拟器 | `./simulator/start.command --speed 30` | 临时库/名单，SIM 标记 |
 

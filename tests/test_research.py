@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
+from data_service import alpaca
 from data_service.additional_info.symbol_directory import make_snapshot
 from data_service.calendar import TradingCalendar
 from data_service.paths import RuntimePaths
@@ -110,22 +111,27 @@ def test_reclaim_must_follow_latest_break_and_retest_uses_old_level():
     assert facts(rows([20]*5 + [22, 21]))['retest5']
 
 
-def test_review_freezes_sparse_session_and_never_falls_back(market):
+def test_alpaca_sparse_session_without_copy_or_fallback(market):
     paths, cal, meta = market
     slots = cal.grid(DAY, '5m')
-    paths.review_db.parent.mkdir()
-    with sqlite3.connect(paths.review_db) as db:
-        db.executescript(BAR_SCHEMA)
-        db.executemany('INSERT INTO bars VALUES (?,?,?,?,?,?,?,?,?)',
-                       [('TEST.US', '5m', t, 20, 21, 19, 20, 10, 200) for t, _ in slots[1:]])
-    hourly = history(paths, meta, 'TEST', '1h', source='review')
+    paths.alpaca_db.parent.mkdir()
+    atomic_json(paths.splits_file, dict(status='OK', resultsCount=0, results=[],
+                                        start_date=str(DAY), end_date=str(DAY)))
+    with sqlite3.connect(paths.alpaca_db) as db:
+        alpaca.setup(db)
+        db.execute('INSERT INTO coverage VALUES (?,?,?,?)', ('TEST.US', '5m', str(DAY), 'test'))
+        db.executemany('INSERT INTO raw_5m VALUES (?,?,?,?,?,?,?,?,?)',
+                       [('TEST.US', t, 20, 21, 19, 20, 10, 20, 2) for t, _ in slots[1:]])
+    hourly = history(paths, meta, 'TEST', '1h', source='alpaca')
     assert hourly['coverage'][0]['incomplete_hours'] == ['09:30'] and len(hourly['rows']) == 3
-    paths.review_db.unlink()
-    assert len(history(paths, meta, 'TEST', '5m', source='review')['rows']) == 41
+    assert len(history(paths, meta, 'TEST', '5m', source='alpaca')['rows']) == 41
+    assert not (paths.research_dir / meta['snapshot_id'] / 'alpaca').exists()
+    with pytest.raises(ValueError, match='Choose alpaca'):
+        history(paths, meta, 'TEST', '5m', source='review')
     with pytest.raises(ValueError, match='SIP'):
         history(paths, meta, 'TEST', '5m', source='sip')
     with pytest.raises(ValueError, match='ticker'):
-        history(paths, meta, '../name', '5m', source='review')
+        history(paths, meta, '../name', '5m', source='alpaca')
 
 
 async def test_sip_pages_early_close_and_missing_symbol(tmp_path):
@@ -162,7 +168,7 @@ def test_daily_ema_periods_do_not_change_workbench_metrics(market):
         assert value == pytest.approx(prices.ewm(span=n, adjust=False).mean().iloc[-1])
     assert history(paths, meta, 'NEW', ema=[9, 21])['rows'][0][-2:] == [None, None]
     with pytest.raises(ValueError, match='Daily'):
-        history(paths, meta, 'TEST', '1h', source='review', ema=[9])
+        history(paths, meta, 'TEST', '1h', source='alpaca', ema=[9])
 
 
 def test_context_index_is_not_its_proxy(market):

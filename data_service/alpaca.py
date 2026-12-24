@@ -15,6 +15,7 @@ from .calendar import ET, PERIODS, TradingCalendar
 from .config import normalize_symbol
 from .massive.build import split_adjusted_bar
 from .massive.splits import read_existing, split_factor, split_factors
+from .paths import RuntimePaths
 from .storage import bar_row, connect_readonly
 
 ROOT = Path(__file__).resolve().parents[1] / 'runtime' / 'alpaca'
@@ -34,17 +35,18 @@ def split_events(path, start, basis):
     return split_factors(snapshot)
 
 
-def read_adjusted(symbol, start, end, timeframe, *, basis=None):
+def read_adjusted(symbol, start, end, timeframe, *, basis=None, paths=None):
     """Read one ticker in share units at basis (default end), without fetching or writing."""
     symbol = normalize_symbol(symbol)
     basis = basis or end
     if timeframe not in TIMEFRAMES or not start <= end <= basis:
         raise ValueError('Expected 1m or 5m and start <= end <= basis')
-    events = split_events(ROOT.parent / 'massive' / 'splits.json', start, basis).get(symbol.removesuffix('.US'), ())
+    paths = paths or RuntimePaths(ROOT.parent)
+    events = split_events(paths.splits_file, start, basis).get(symbol.removesuffix('.US'), ())
     calendar = TradingCalendar()
     now = int(time.time())
     bars, factors, missing, empty = [], {}, [], []
-    with closing(connect_readonly(ROOT / 'bars.sqlite3')) as db:
+    with closing(connect_readonly(paths.alpaca_db)) as db:
         db.execute('BEGIN')
         covered = {r[0] for r in db.execute(
             'SELECT day FROM coverage WHERE symbol=? AND timeframe=? AND day BETWEEN ? AND ?',

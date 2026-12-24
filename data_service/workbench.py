@@ -253,8 +253,6 @@ class Workbench:
         return self.pipeline_task
 
     async def prepare_massive(self):
-        if self.review_task:
-            await asyncio.shield(self.review_task)
         await self.pipeline.run(on_publish=self.scan_published, on_daily=self.daily.refresh)
         state = self.pipeline.state()
         self.massive_target = date.fromisoformat(state['target_date'])
@@ -277,11 +275,6 @@ class Workbench:
             self.review.more = False
             self.review.changed()
 
-    async def review_page(self):
-        interval = self.review.next_interval()
-        if interval:
-            await self.review.fill_page(interval, self.pipeline._fetch_json)
-
     def schedule_massive(self):
         minute = int(time.time()) // 60
         if minute != self.massive_minute:
@@ -292,8 +285,9 @@ class Workbench:
             self.review_task.result()
             self.review_task = None
         if (self.review and self.review_task is None and self.pipeline_task.done() and not self.review.error
-                and self.review.target and self.review.more and not self.pipeline.request_delay()):
-            self.review_task = asyncio.create_task(self.run_review(self.review_page))
+                and self.review.target and self.review.more
+                and not (self.scan_history and self.scan_history.task and not self.scan_history.task.done())):
+            self.review_task = asyncio.create_task(self.run_review(self.review.fill_next))
 
     def scan_published(self, *_):
         # reload follows a new day only when the user was already following latest.

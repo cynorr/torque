@@ -17,7 +17,7 @@ research_cli query "$sid" --pool base --where 'higher_lows3=true' --where 'insid
 research_cli query "$sid" --symbols NUVB TRUP QQQ --fields symbol,kind,eligible,momentum,ret21,inside
 research_cli history "$sid" TRUP --period 1d --anchor 2026-12-15 --limit 10
 research_cli history "$sid" NUVB --period 1w --limit 8
-research_cli history "$sid" RBLX --period 1h --source review --sessions 1
+research_cli history "$sid" RBLX --period 1h --source alpaca --sessions 1
 ```
 
 在本机验证时，上述三项条件在全截面命中 330 个，在基础池中命中 45 个，包含 NUVB。TRUP 与 QQQ 可直接补查。条件只用于演示，研究者可以更换。可直接用本轮已生成的 ID 查询历史截面，Daily 升版后补取新序列须重新建快照。
@@ -54,8 +54,8 @@ research_cli history "$sid" RBLX --period 1h --source review --sessions 1
 
 `--period 5m` 或 `1h` 必须选来源。默认 1 个交易日，`--sessions` 向前延伸且包含 T。仅 Regular，按当日开收盘生成网格。每小时必须具备所有组成根，09:30 至 10:00 为首桶。返回缺失时刻和未成桶小时，不推断缺根原因。
 
-- `--source review` 只读本机 Massive Review 已发布的复权 5m 表。首次查询保存该日该股的切片和实际提取时间，同快照复用，空切片也保留。RBLX 在 12 月 18 日有 78 根 5m，聚合出 7 根 1h。
-- `--source sip` 只读明确请求过的独立缓存。日常只读分析不执行采集。独立研究显式采集历史行情仅支持 Alpaca，命令为 `research_cli sip "$sid" RBLX QQQ`，按需加 `--date` 选择不晚于 T 的单个已闭合交易日。只读后端 alpaca 分组，指定历史 SIP、split 复权和 5Min，逐页校验并保存接收时间。已有切片不会覆盖。两种来源互不补缺。2026-12-22 未连通 Alpaca，在线权限与数据覆盖待核实。
+- `--source alpaca` 只读 Torque 共用的原始 5m，以 T 为拆股基准。返回各日的查询覆盖和因子，不另存切片。旧 `review` 证据见[归档边界](../planning/tasks/data.md#旧证据与归档)。
+- `--source sip` 只读明确请求过的独立缓存。日常只读分析不执行采集。独立研究显式采集历史行情仅支持 Alpaca，命令为 `research_cli sip "$sid" RBLX QQQ`，按需加 `--date` 选择不晚于 T 的单个已闭合交易日。只读后端 alpaca 分组，指定历史 SIP、split 复权和 5Min，逐页校验并保存接收时间。已有切片不会覆盖。两种口径互不补缺。
 
 ## 可重复性与成本
 

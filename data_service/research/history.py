@@ -9,10 +9,11 @@ from itertools import groupby
 
 import pandas as pd
 
+from ..alpaca import read_adjusted
 from ..calendar import ET, TradingCalendar
 from ..indicators import add_indicators, ema_step
 from ..massive.history import checked_history
-from ..storage import aggregate_bar, atomic_json, bar_row, connect_readonly, read_bars
+from ..storage import aggregate_bar, bar_row, connect_readonly
 from .market import normalize
 
 
@@ -78,33 +79,33 @@ def daily(paths, metadata, symbol, period, calendar, target, limit, anchor=None,
     return info, rows[-limit:]
 
 
-def minutes(paths, folder, symbol, day, source, calendar):
-    path = folder / source / str(day) / (symbol + '.json')
-    if source == 'review' and not path.exists():
-        opened, closed = calendar.session(day)
-        with closing(connect_readonly(paths.review_db)) as db:
-            bars = read_bars(db, symbol, '5m', opened, closed-1, limit=None)
-        for bar in bars:
-            bar.validate(calendar, closed)
-        atomic_json(path, dict(symbol=symbol, day=str(day), feed='review', adjustment='split',
-                               captured_at=datetime.now(ET).isoformat(), bars=[bar_row(b) for b in bars]))
+def frozen_sip(folder, symbol, day):
+    path = folder / 'sip' / str(day) / (symbol + '.json')
     if not path.exists():
         raise ValueError(f'No frozen SIP data for {symbol} on {day}. Request sip explicitly.')
     payload = json.loads(path.read_text())
-    if (payload['symbol'], payload['day'], payload['feed'], payload['adjustment']) != (symbol, str(day), source, 'split'):
+    if (payload['symbol'], payload['day'], payload['feed'], payload['adjustment']) != (symbol, str(day), 'sip', 'split'):
         raise ValueError('Intraday source mismatch')
     rows = payload.pop('bars')
     return payload, {row['time']: row for row in rows}
 
 
 def intraday(paths, folder, symbol, period, calendar, target, sessions, source):
-    if source not in ('sip', 'review'):
-        raise ValueError('Choose review or sip for intraday bars')
+    if source not in ('sip', 'alpaca'):
+        raise ValueError('Choose alpaca or sip for intraday bars')
     days = (*calendar.previous_days(target, sessions-1), target) if sessions > 1 else (target,)
     result, coverage = [], []
+    if source == 'alpaca':
+        data = read_adjusted(symbol, days[0], target, '5m', paths=paths)
+        by_time = {row['time']: row for row in data['bars']}
     for day in days:
-        meta, bars = minutes(paths, folder, symbol, day, source, calendar)
         grid = [ts for ts, _ in calendar.grid(day, '5m')]
+        if source == 'alpaca':
+            meta = dict(symbol=symbol, day=str(day), feed='sip', basis=data['basis'],
+                        factor=data['factors'].get(str(day)), queried=str(day) not in data['missing'])
+            bars = {ts: by_time[ts] for ts in grid if ts in by_time}
+        else:
+            meta, bars = frozen_sip(folder, symbol, day)
         missing = [local(ts).strftime('%H:%M') for ts in grid if ts not in bars]
         coverage.append(dict(**meta, expected=len(grid), received=len(bars), missing=missing))
         if period == '5m':
@@ -118,7 +119,8 @@ def intraday(paths, folder, symbol, period, calendar, target, sessions, source):
                 else:
                     incomplete.append(local(start).strftime('%H:%M'))
             coverage[-1]['incomplete_hours'] = incomplete
-    return dict(source=source, adjustment='split', coverage=coverage), result
+    adjustment = data['adjustment'] if source == 'alpaca' else 'split'
+    return dict(source=source, adjustment=adjustment, coverage=coverage), result
 
 
 def history(paths, metadata, ticker, period='1d', *, limit=None, sessions=None, source=None, anchor=None, ema=None):

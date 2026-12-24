@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager, closing
 from datetime import date, datetime, timezone
 import json
@@ -171,3 +172,77 @@ def test_repeated_token_and_bad_grid_do_not_mark_coverage(store):
         alpaca.ensure(['A'], WED, WED, '5m')
     with closing(connect_readonly(path)) as db:
         assert db.execute('SELECT count(*) FROM coverage').fetchone()[0] == 0
+
+
+@pytest.fixture
+def review(tmp_path, store):
+    from types import SimpleNamespace
+    from data_service.paths import RuntimePaths
+    from data_service.review import Review
+
+    write_splits(tmp_path, (FRI, 'reverse_split', 2, 1))
+    paths = RuntimePaths(tmp_path)
+    daily = SimpleNamespace(calendar=TradingCalendar(), contains=lambda symbol: True, error=None, revision=1)
+    with closing(Review(paths, daily, paths.days)) as review:
+        yield review
+
+
+async def test_review_uses_shared_coverage_and_publishes_only_its_window(review, store, tmp_path):
+    from data_service.paths import RuntimePaths
+    from data_service.review import Review
+
+    _, pages, calls = store
+    cal = review.calendar
+    monday = date(2025, 12, 1)
+    pages.append({'bars': {'A': [item(t) for d in (WED, FRI, monday) for t, _ in cal.grid(d, '5m')]}})
+    await asyncio.to_thread(alpaca.ensure, ['A'], WED, monday, '5m')
+    review.search('A', FRI, add=True)
+    await review.prepare(monday)
+    await review.fill_next()
+    assert review.next_batch() is None and len(calls) == 1
+    assert review.windows['A.US'] == (WED, FRI)
+    assert {r[0] for r in review.db.execute("SELECT name FROM sqlite_master WHERE type='table'")} == {
+        'windows', 'metadata', 'trade_markers', 'searches'}
+    for period, count in [('5m', 120), ('15m', 40), ('30m', 20), ('1h', 11)]:
+        chart = (await review.view('A.US', period, only=True))['charts'][period]
+        assert len(chart['bars']) == count and chart['as_of'] == cal.session(FRI)[1]
+        assert chart['bars'][0]['open'] == 20 and chart['bars'][-1]['open'] == 10
+    assert chart['bars'][0]['volume'] == 297
+    assert chart['bars'][0]['turnover'] == 6 * 99 * 10.25
+    paths = RuntimePaths(tmp_path)
+    with closing(Review(paths, review.daily, paths.days)) as offline:
+        assert offline.searches == review.searches
+        assert (await offline.view('A.US', '1h', only=True))['charts']['1h']['bars'] == chart['bars']
+    review.refresh(monday)
+    await review.fill_next()
+    latest = (await review.view('A.US', '1h', only=True))['charts']['1h']
+    assert latest['revision'] > chart['revision']
+    assert len(latest['bars']) == 18 and len(calls) == 1
+
+
+async def test_review_search_priority_failure_retry_and_split_revision(review, store):
+    _, pages, calls = store
+    review.focus = {'B.US': [dict(day=str(WED), kind='Focus')]}
+    review.trades = {'C.US': [dict(day=str(WED), kind='Buy')]}
+    review.post_event_days = 0
+    review.search('A', FRI, add=True)
+    await review.prepare(FRI)
+    assert review.next_batch() == (['A.US'], WED, FRI)
+    pages.extend([ValueError('HTTP 429'), {'bars': {}}, {'bars': {'A': [item(review.calendar.session(WED)[0])]}}])
+    await review.fill_next()
+    assert 'A.US' in review.errors and not review.windows
+    assert review.next_batch() == (['B.US', 'C.US'], WED, WED)
+    await review.fill_next()
+    assert review.next_batch() is None
+    review.refresh(FRI)
+    await review.fill_next()
+    assert not review.errors and len(calls) == 3
+    first = (await review.view('A.US', '5m', only=True))['charts']['5m']
+    snapshot = json.loads(review.splits_path.read_text())
+    snapshot['results'][0]['split_from'] = 3
+    review.splits_path.write_text(json.dumps(snapshot))
+    await review.prepare(FRI)
+    updated = (await review.view('A.US', '5m', only=True))['charts']['5m']
+    assert updated['revision'] > first['revision']
+    assert updated['bars'][0]['open'] == 30 and first['bars'][0]['open'] == 20
+    assert len(calls) == 3

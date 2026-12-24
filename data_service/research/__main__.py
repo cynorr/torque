@@ -60,7 +60,7 @@ def parser():
     search.add_argument('--limit', type=int)
     bars.add_argument('ticker')
     bars.add_argument('--period', choices=['1d', '1w', '5m', '1h'], default='1d')
-    bars.add_argument('--source', choices=['review', 'sip'])
+    bars.add_argument('--source', choices=['alpaca', 'sip'])
     bars.add_argument('--limit', type=int)
     bars.add_argument('--sessions', type=int)
     bars.add_argument('--anchor')

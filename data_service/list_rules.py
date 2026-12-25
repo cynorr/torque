@@ -3,7 +3,7 @@ from copy import deepcopy
 import math
 
 from .preferences import tag_role
-from .workspace import is_hidden, migrate_workspace
+from .workspace import is_hidden, migrate_workspace, prune_focus_sections
 
 NEGATIVE_ROLES = ('earnings', 'broken', 'extended', 'under50')
 
@@ -80,6 +80,7 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
         manual_focus = state.get('status') == 'focus' and state.get('manual_focus_date') == selected_date
 
         if negative and not manual_focus and ticker not in manual_discover:
+            state.pop('research_source', None)
             state.update(status='excluded', section=negative)
             state.pop('excluded_at', None)
             state.pop('manual_section_date', None)
@@ -110,4 +111,5 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
     result['orders'] = orders
     result['pinned'] = [ticker for ticker in result['pinned'] if ticker in states and
                         (previous_states.get(ticker, {}).get('status') in (None, states[ticker].get('status')))]
+    prune_focus_sections(result)
     return result

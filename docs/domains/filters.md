@@ -15,7 +15,7 @@ Tag 的用途固定为 Setup、Earnings、Extended、Broken、Under-50 或 Label
 
 Section 支持折叠、内部排序和跨 section 拖拽。新进入 section 的股票放到队首，同 section 内保留人工顺序。允许盘中操作改变 section；本次不新增基于实时 Quote 的形态规则。
 
-Tag 选择和筛选草稿只在当前 Scan 会话生效，切出 Scan 即清空。点击已选 Tag 可取消选择。可保存零到十个命名 Tag 定义，定义参与每日自动分类。筛选和编辑见 [Tag 与 Filter 编辑](#tag-与-filter-编辑)。
+Tag 选择和筛选草稿只在当前 Scan 会话生效，切出 Scan 即清空。点击已选 Tag 可取消选择。命名 Tag 数量无固定上限，定义参与每日自动分类。筛选和编辑见 [Tag 与 Filter 编辑](#tag-与-filter-编辑)。
 
 Filter 仅改变显示，不移动名单、不改变实时订阅。自动分类与显示筛选使用同一字段目录和相同条件含义。
 

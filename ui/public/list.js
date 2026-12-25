@@ -37,6 +37,7 @@ export class Watchlist {
     get researching() { return this.scan?.activeList === 'research'; }
     get selectedId() { return this.researching ? this.researchSelection : this.selected; }
     preferences;
+    focusSections;
     rows = new Map();
     key = '';
     dragged = '';
@@ -145,8 +146,8 @@ export class Watchlist {
         $('symbols').addEventListener('pointerdown', event => {
             const target = event.target;
             const row = target.closest('[data-symbol]');
-            if (this.researching || !row || target.closest('button:not(.ticker),input') || !this.editable || this.busy || event.button !== 0 ||
-                (row.dataset.pinned !== 'true' && (row.dataset.inPlay === 'true' || !this.scan?.manualOrder || row.dataset.list === 'excluded')))
+            if (this.researching || !row || row.dataset.fixed === 'true' || target.closest('button:not(.ticker),input') || !this.editable || this.busy || event.button !== 0 ||
+                (row.dataset.pinned !== 'true' && (!this.scan?.manualOrder || row.dataset.list === 'excluded')))
                 return;
             this.dragStart = { ticker: row.dataset.ticker, x: event.clientX, y: event.clientY };
         });
@@ -449,8 +450,10 @@ export class Watchlist {
             return;
         }
         const ticker = this.tickers.find(t => t.symbol === symbol);
-        if (ticker)
-            this.collapsed.delete(collapseKey(this.scan?.enabled === true, sectionKey(ticker)));
+        if (ticker) {
+            const group = this.reviewGroup(ticker);
+            this.collapsed.delete(collapseKey(this.scan?.enabled === true, group ? 'focus:review:' + group.name : sectionKey(ticker)));
+        }
         this.render();
         if (symbol)
             this.onSelect(symbol);
@@ -504,13 +507,16 @@ export class Watchlist {
                 this.endSearch(added.symbol);
         }
     }
+    reviewGroup(ticker) {
+        return ticker.status === 'focus' && this.focusSections?.find(g => (g.source || !ticker.pinned) && g.tickers.includes(ticker.ticker));
+    }
     async swapSelected(direction) {
         if (!this.editable || this.busy || this.search)
             return;
         const ticker = this.tickers.find(t => t.symbol === this.selected);
-        if (!ticker || (!ticker.pinned && ((this.inPlayActive && (this.intraday.symbols[ticker.symbol]?.rank[0] ?? 0) > 0) || ticker.status === 'excluded' || !this.scan?.manualOrder)))
+        if (!ticker || this.reviewGroup(ticker) || (!ticker.pinned && ((this.inPlayActive && (this.intraday.symbols[ticker.symbol]?.rank[0] ?? 0) > 0) || ticker.status === 'excluded' || !this.scan?.manualOrder)))
             return;
-        const items = this.visible().filter(t => ticker.pinned ? t.pinned && t.status === ticker.status :
+        const items = this.visible().filter(t => !this.reviewGroup(t)).filter(t => ticker.pinned ? t.pinned && t.status === ticker.status :
             !t.pinned && sectionKey(t) === sectionKey(ticker) && !(this.inPlayActive && (this.intraday.symbols[t.symbol]?.rank[0] ?? 0) > 0));
         const neighbor = items[items.indexOf(ticker) + direction];
         if (!neighbor)
@@ -523,6 +529,7 @@ export class Watchlist {
         this.rows.get(this.selected)?.scrollIntoView({ block: 'nearest' });
     }
     update(data, maintainSelection = true, redraw = true) {
+        this.focusSections = data.focus_sections;
         this.tickers = data.board;
         this.preferences = data.preferences ?? this.preferences;
         this.editable = data.editable;
@@ -542,7 +549,7 @@ export class Watchlist {
         document.querySelectorAll('.drop-before,.drop-after,.drop-section').forEach(node => node.classList.remove('drop-before', 'drop-after', 'drop-section'));
     }
     canDrop(group) {
-        if (group.dataset.section === 'in-play')
+        if (group.dataset.fixed === 'true')
             return false;
         const ticker = this.tickers.find(t => t.ticker === this.dragged);
         return ticker?.pinned ? group.dataset.pinned === 'true' && group.dataset.list === ticker.status :
@@ -558,7 +565,8 @@ export class Watchlist {
         if (!this.editable || this.busy || this.scan?.busy || !!item.pinned === pinned)
             return;
         const section = pinned ? `${item.status}:pinned` : sectionKey(item);
-        this.collapsed.delete(collapseKey(this.scan?.enabled === true, section));
+        if (!this.reviewGroup(item))
+            this.collapsed.delete(collapseKey(this.scan?.enabled === true, section));
         await this.mutate({ action: 'pin', ticker: item.ticker, pinned }, item);
     }
     isAdvancing() {
@@ -728,6 +736,25 @@ export class Watchlist {
     sections(original, list = this.scan?.activeList ?? 'focus', inPlay = this.inPlayActive) {
         if (list === 'research')
             return researchSections(original);
+        // Source groups precede pins. Temporary batches only collect unpinned rows.
+        const batches = list === 'focus' ? this.focusSections : undefined;
+        const review = [];
+        let sourceCount = 0;
+        if (batches?.length) {
+            const remaining = new Map(original.map(t => [t.ticker, t]));
+            for (const { name, tickers, source } of batches) {
+                const items = tickers.flatMap(t => remaining.get(t) ?? []).filter(t => source || !t.pinned);
+                if (!items.length)
+                    continue;
+                for (const t of items)
+                    remaining.delete(t.ticker);
+                if (source)
+                    sourceCount++;
+                const id = 'review:' + name;
+                review.push({ group: { list, id, name, key: list + ':' + id, temporary: true }, items });
+            }
+            original = [...remaining.values()];
+        }
         const visible = inPlay ? rankedRows(original, this.intraday.symbols) : original;
         const extracted = new Set(inPlay ? visible.filter(t => !t.pinned && (this.intraday.symbols[t.symbol]?.rank[0] ?? 0) > 0).map(t => t.symbol) : []);
         const seen = new Set();
@@ -738,9 +765,15 @@ export class Watchlist {
         });
         if (extracted.size)
             sections.splice(sections[0]?.pinned ? 1 : 0, 0, { list: 'focus', id: 'in-play', key: 'focus:in-play', name: 'In Play', inPlay: true });
-        return sections.map(group => ({ group, items: visible.filter(t => group.pinned ? t.pinned && t.status === group.list :
+        const grouped = sections.map(group => ({ group, items: visible.filter(t => group.pinned ? t.pinned && t.status === group.list :
                 group.inPlay ? extracted.has(t.symbol) : !t.pinned && !extracted.has(t.symbol) && sectionKey(t) === group.key) }))
             .filter(section => section.items.length);
+        if (review.length) {
+            if (grouped[0]?.group.pinned)
+                review.splice(sourceCount, 0, grouped.shift());
+            grouped.unshift(...review);
+        }
+        return grouped;
     }
     render() {
         if (this.review) {
@@ -797,7 +830,7 @@ export class Watchlist {
         if (this.search)
             $('list-notice').textContent = this.search.message;
         const key = JSON.stringify([visible.map(t => [this.rowKey(t), extracted.has(t.symbol)]), columnsKey,
-            this.researching && this.scan?.research?.reports, [...this.collapsed], this.editable, tags, this.search?.section, showCandidate ? candidate : null]);
+            this.researching && this.scan?.research?.reports, [...this.collapsed], this.editable, tags, this.focusSections, this.search?.section, showCandidate ? candidate : null]);
         if (key !== this.key) {
             const scroller = $('list-body'), top = scroller.scrollTop;
             const focused = document.activeElement;
@@ -814,6 +847,7 @@ export class Watchlist {
                 section.dataset.section = group.id;
                 section.dataset.list = group.list;
                 section.dataset.pinned = String(!!group.pinned);
+                section.dataset.fixed = String(!!group.inPlay || !!group.temporary);
                 const add = document.createElement('button');
                 add.dataset.add = group.id;
                 add.dataset.list = group.list;
@@ -821,13 +855,13 @@ export class Watchlist {
                 add.className = 'add-button';
                 add.setAttribute('aria-label', `Add ticker to ${group.name}`);
                 add.disabled = !this.editable;
-                add.hidden = group.list !== 'focus' || !!group.pinned || !!group.inPlay;
+                add.hidden = group.list !== 'focus' || !!group.pinned || section.dataset.fixed === 'true';
                 heading.append(add);
                 if (!collapsed) {
                     for (const ticker of items) {
                         const old = oldRows.get(rowId(ticker));
                         const row = reuse && old?.dataset.renderKey === this.rowKey(ticker) ? old : this.createRow(ticker, columns, scan);
-                        row.dataset.inPlay = String(!!group.inPlay);
+                        row.dataset.fixed = section.dataset.fixed;
                         this.rows.set(rowId(ticker), row);
                         section.append(row);
                         if (isResearch(ticker) && this.expanded.has(rowId(ticker))) {

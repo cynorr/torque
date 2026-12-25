@@ -9,6 +9,7 @@ import time
 import uuid
 from datetime import date, datetime
 from copy import deepcopy
+from functools import partial
 
 from . import alpaca
 from .scan_intraday import ScanIntraday
@@ -27,6 +28,7 @@ from .additional_info import AdditionalInfo
 from .alerts import AlertEngine
 from .alerts.engine import symbol_key
 from .alerts.sound import AlertSound
+from .list_batch import apply_batch
 from .list_rules import NEGATIVE_ROLES, apply_rules, focus_classification, matches_filters
 from .features.events import days_to_earnings
 
@@ -241,8 +243,9 @@ class Workbench:
 
         if not self.mock and self.only is None and not self.snapshot_tasks:
             directory = RuntimePaths(self.runtime).snapshots_dir
+            collect = partial(market_snapshot, schwab=self.schwab, instance_id=self.instance_id)
             self.snapshot_tasks.append(asyncio.create_task(
-                publish_snapshot(directory / 'market.json', market_snapshot, self.market)))
+                publish_snapshot(directory / 'market.json', collect, self.market)))
             if self.schwab:
                 self.snapshot_tasks.append(asyncio.create_task(
                     publish_snapshot(directory / 'holdings.json', holdings_snapshot, self.schwab)))
@@ -480,13 +483,14 @@ class Workbench:
     def check_research_add(payload, ticker, state):
         research = state.get('research')
         token = payload['research']
+        eligible = {row['source'] for row in research['rows'] if row['ticker'] == ticker and row['can_add']} if research else set()
         if (not research or not state['editable'] or not isinstance(token, dict)
                 or token.get('version') != research['version']
                 or not any(r['run_id'] == token.get('run_id') and r['source'] == token.get('source')
                            for r in research['reports'])
-                or not any(row['ticker'] == ticker and row['source'] == token.get('source') and row['can_add']
-                           for row in research['rows'])):
+                or token.get('source') not in eligible):
             raise ValueError('Research or list changed. Check the current recommendation.')
+        return 'GPT' if 'GPT' in eligible else token['source']
 
     @property
     def scan_mock(self):
@@ -525,6 +529,7 @@ class Workbench:
                     'intraday_error': history.error} if history else {}),
                 'editable': self.only is None and (mode == 'monitor' or (self.has_snapshot() and self.selected_date == self.workspace.date)),
                 'workspace_error': self.workspace.error, 'date': self.workspace.date if mode == 'monitor' else self.selected_date,
+                'focus_sections': self.workspace.focus_sections() if mode == 'monitor' or self.selected_date == self.workspace.date else [],
                 'dates': sorted((p.parent.name for p in self.workspace.root.glob('*/scan.json')), reverse=True),
                 'preferences': self.preferences, 'mock': self.scan_mock if mode == 'scan' else False,
                 'massive': massive,
@@ -605,6 +610,8 @@ class Workbench:
         return self.additional.info(symbol)
 
     async def list_action(self, payload):
+        if payload.get('action') == 'batch':
+            return await apply_batch(self, payload)
         research = 'research' in payload
         if research and (self.mode != 'scan' or payload['action'] != 'add' or payload.get('list_name') != 'focus'
                          or 'section' in payload):
@@ -646,11 +653,14 @@ class Workbench:
                 raise ValueError('Unknown setup section')
             existing = self.workspace.section(ticker)
             if research:
-                self.check_research_add(payload, ticker, state)
+                source = self.check_research_add(payload, ticker, state)
                 if existing is None:
                     # The first save and its synchronous reclassification must see the same features.
                     await self.enrich_lists(self.selected_date, [ticker], research_add=payload)
-            self.workspace.add_ticker(ticker, target, classification=self.focus_classifications([ticker])[ticker])
+            classification = self.focus_classifications([ticker])[ticker]
+            if research:
+                classification['research_source'] = source
+            self.workspace.add_ticker(ticker, target, classification=classification)
             if target == 'focus' and section != 'unclassified' and existing not in ('discover', 'excluded'):
                 self.workspace.move_ticker(ticker, section, 0)
         elif action == 'hide':
@@ -692,6 +702,19 @@ class Workbench:
                 raise ValueError('Alerts are disabled for symbol-subset sessions')
             action = payload.get('action')
             self.refresh_alert_scope()
+            if action == 'merge' or 'expected' in payload:
+                if (payload.get('mode') != self.mode or self.switching or self.mock or
+                        self.mode == 'scan' and (self.selected_date != self.workspace.date or self.scan_mock)):
+                    raise ValueError('Alert mode changed or unavailable')
+                symbol = symbol_key(payload['symbol'])
+                if action == 'merge':
+                    return self.alerts.merge(symbol, payload['price'], payload['expected'],
+                                             focus_only=payload.get('focus_only'),
+                                             reactivate=payload.get('reactivate', False))
+                rows = self.alerts.by_symbol.get(symbol, [])
+                if (action not in ('create', 'rearm') or rows != payload['expected'] or action == 'create' and rows or
+                        action == 'rearm' and (len(rows) != 1 or rows[0]['id'] != payload['id'])):
+                    raise ValueError('Alert set changed')
             if action == 'create':
                 if payload.get('mode') != self.mode:
                     raise ValueError('Alert creation belongs to a previous mode')

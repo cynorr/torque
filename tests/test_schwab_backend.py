@@ -856,6 +856,8 @@ async def test_quotes_refresh_rest_and_preserve_independent_stream_sides(api):
     await runtime.handle_stream_data(
         {"service": "LEVELONE_EQUITIES", "content": [{"key": "NVDA", "1": "100.20"}]}, 0
     )
+    bid_time = runtime.state.stream_quotes["NVDA"]["bid_received_at"]
+    assert "ask_received_at" not in runtime.state.stream_quotes["NVDA"]
     broker.quote["NVDA"]["quote"].update(bidPrice="90", askPrice="100.50", highPrice="102")
     result = (await client.get("/api/v1/quotes/NVDA?refresh=true")).json()
     assert result["bid"] == "100.20" and result["ask"] == "100.50"
@@ -865,6 +867,8 @@ async def test_quotes_refresh_rest_and_preserve_independent_stream_sides(api):
     )
     result = (await client.get("/api/v1/quotes/NVDA")).json()
     assert result["bid"] == "100.20" and result["ask"] == "100.30"
+    assert runtime.state.stream_quotes["NVDA"]["bid_received_at"] == bid_time
+    assert runtime.state.stream_quotes["NVDA"]["ask_received_at"] == result["updated_at"]
     assert runtime.state.subscribed_symbols == {"NVDA"}
     assert len([r for r in broker.requests if r.url.path == "/marketdata/v1/quotes"]) == 2
     broker.read_failure = True

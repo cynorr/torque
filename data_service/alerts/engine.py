@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 import time
@@ -8,6 +9,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from ..calendar import ET
+from ..storage import atomic_json
 from ..workspace import normalize_ticker
 
 LIFETIME = 7 * 24 * 60 * 60
@@ -37,6 +39,7 @@ def price_cents(value):
 class AlertEngine:
     def __init__(self, path, calendar, *, clock=time.time, sound=None):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.backups = path.parent / "merge-backups"
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA journal_mode=WAL')
@@ -177,14 +180,57 @@ class AlertEngine:
             raise ValueError('Alert is no longer available')
         if expected_generation is not None and (type(expected_generation) is not int or expected_generation != alert['generation']):
             raise ValueError('Alert changed; please select it again')
-        now = self.now()
-        updated = dict(alert, price_cents=cents, generation=alert['generation'] + 1, state='active',
-                       updated_at=now, expires_at=now + LIFETIME)
         with self.db:
-            self.db.execute('UPDATE alerts SET price_cents=:price_cents,generation=:generation,state=:state,updated_at=:updated_at,expires_at=:expires_at WHERE id=:id', updated)
+            updated = self._rearm_row(alert, cents)
         self.alerts[key] = updated
         self._baseline(updated)
         self._changed()
+
+    def _rearm_row(self, alert, cents):
+        now = self.now()
+        updated = dict(alert, price_cents=cents, generation=alert['generation'] + 1, state='active',
+                       updated_at=now, expires_at=now + LIFETIME)
+        self.db.execute('UPDATE alerts SET price_cents=:price_cents,generation=:generation,state=:state,updated_at=:updated_at,expires_at=:expires_at WHERE id=:id', updated)
+        return updated
+
+    def merge(self, symbol, price, expected, *, focus_only=None, reactivate=False):
+        """An explicit one-line request. Compare every row, including expiry and triggered state."""
+        symbol, cents = symbol_key(symbol), price_cents(price)
+        rows = self.by_symbol.get(symbol, [])
+        if len(rows) < 2 or expected != rows or any(a['expires_at'] <= self.now() for a in rows):
+            raise ValueError('Alert set changed; inspect again')
+        if focus_only is None and len({a['focus_only'] for a in rows}) > 1:
+            raise ValueError('Mixed alert scopes; choose the scope to retain')
+        if focus_only is not None and type(focus_only) is not bool:
+            raise ValueError('Invalid alert scope')
+        choices = [a for a in rows if (focus_only is None or a['focus_only'] == focus_only)
+                   and self._eligible(a) and (a['state'] == 'active' or reactivate is True)]
+        if not choices:
+            raise ValueError('No eligible active line; check scope and reactivation intent')
+        keep = min(choices, key=lambda a: (a['state'] != 'active', a['price_cents'] != cents, a['id']))
+        removed = [a for a in rows if a != keep]
+        changed = keep['state'] != 'active' or keep['price_cents'] != cents
+        backup = self.backups / (uuid.uuid4().hex + '.json')
+        atomic_json(backup, rows)
+        recovered = json.loads(backup.read_text())
+        if recovered != rows:
+            raise ValueError('Could not verify alert backup')
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            saved = self.db.execute('SELECT * FROM alerts WHERE symbol=?', (symbol,))
+            if {r['id']: dict(r) for r in saved} != {r['id']: r for r in recovered}:
+                raise ValueError('Stored alerts changed')
+            if changed:
+                keep = self._rearm_row(keep, cents)
+            self.db.executemany('DELETE FROM alerts WHERE id=?', [(a['id'],) for a in removed])
+        for item in removed:
+            self.alerts.pop(item['id'])
+            self.baselines.pop(item['id'], None)
+        self.alerts[keep['id']] = keep
+        if changed:
+            self._baseline(keep)
+        self._changed()
+        return dict(kept=keep, removed=removed, backup=backup.name)
 
     def delete(self, key):
         with self.db:

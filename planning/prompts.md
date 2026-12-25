@@ -68,12 +68,6 @@
 在当前 Torque worktree 只讨论 S。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/scan-bot.md。保留现有 v0.5 研究能力，分析同一截面多次选股为什么会不同。比较 Python 固定筛选、无状态单股 AI 评审、Skill 调用各自边界。分别检查输入、评审与正式名单的重复性。说明怎么兼顾重跑稳定、反例发现和样本外精度，给出最小输入输出及验证方案。只读，不发起研究批次、不发布推荐、不动盘中 Bot。
 ```
 
-### R From Bot
-
-```text
-在当前 Torque worktree 只讨论 R。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/from-bot.md。我的目标是少做每日手工标记，关注 Pinned 下方最重要的研究股票。用同一股票连续两天的例子比较今日推荐、入选来源、尚未入 Focus 三种语义，比较 From GPT 与 From Bot 的来源含义。解释与 Pinned、In Play、重复行、过期和订阅范围的关系，列出需要我决定的交互。只读，不改名单、前端或订阅。
-```
-
 ### H Dan 小时结构
 
 ```text

@@ -26,7 +26,6 @@
 | 1 → 2 | [V VWAP / AVWAP](tasks/vwap.md) | 锚点与同源计算，后议跨周期投影 | 行情字段、L 的锚点证据 |
 | 2 | [B 大盘](tasks/market.md) | 最少市场参照与代理标识 | 行情覆盖，行业 ETF 增益后验 |
 | 2 | [S scan-bot](tasks/scan-bot.md) | 正式选股重算稳定，AI 独立复核 | 用 E 和 M 的事实。出图再接 N |
-| 2 | [R From Bot](tasks/from-bot.md) | 来源语义、展示和人工入选 | 可先用现有 Research 讨论 |
 | 2 | [H Dan 小时结构](tasks/hourly.md) | 先定义区间与反例，再静默对照 | 需要来源样例和 E，供 F/X |
 | 3 | [F entry-bot](tasks/entry-bot.md) | 每 5 分钟只读复核全 Focus | 可先用人工计划或 H，Martin 部分单独等 L/E |
 | 3 | [X 结构报警与动效](tasks/alert-design.md) | 哪些结构值得提醒，如何区分来源 | 复用 A，信号逐项验证，动效等用户样例 |

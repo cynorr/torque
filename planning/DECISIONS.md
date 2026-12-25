@@ -4,8 +4,8 @@
 
 ## 已明确
 
-- **Codex** 负责 Torque 的开发和维护，包括可供学习使用的行情、图表与证据格式。**Gemini** 负责 Learn Martin，包括原课核对、规则拆解、案例扫描和学习反馈。除[指定的 Alpaca 历史补数命令](../docs/domains/alpaca.md#独立补数)外，Gemini 对 Torque 保持只读。完整课件和练习材料由学习项目管理，Torque 仅保留可复核引用与影响产品的结论。
-- 现阶段只统筹与讨论。未授权自动加入 Focus、设置提醒、计算真实仓位或提交交易。已发布的 [Research](../docs/domains/watchlist.md#research) 仍由用户确认加入。
+- **Codex** 负责 Torque 的开发和维护，包括可供学习使用的行情、图表与证据格式。**Gemini** 负责 Learn Martin，包括原课核对、规则拆解、案例扫描和学习反馈。在 Learn Martin 任务中，除[指定的 Alpaca 历史补数命令](../docs/domains/alpaca.md#独立补数)外，Gemini 对 Torque 保持只读。两端直接执行 Torque Bot 指令时均遵循 [Bot 入口](../AGENTS.md#bot-入口) 的逐项授权。完整课件和练习材料由学习项目管理，Torque 仅保留可复核引用与影响产品的结论。
+- 研究不自动加入 Focus、设置提醒、计算真实仓位或提交交易。已发布的 [Research](../docs/domains/watchlist.md#research) 仍由用户确认加入。
 - Torque 仓库的 planning 是任务分工与提示词的唯一入口。课程项目不另建第二份总表。运行时材料和研究命令见 [离线研究](../docs/domains/research.md)。
 
 ## Codex 与 Gemini 如何交接
@@ -19,7 +19,7 @@
 
 原课、个人熟悉案例、全市场对照样本要分标。账户或订单原始明细、凭证都不进入交接。缺权限或缺行情回传缺口。新工作树缺库时先确认正式数据根，不能从旧副本或另一供应商填补。
 
-## 本轮建议，尚未拍板
+- **Bot**　入口见 [AGENTS](../AGENTS.md)。可复算事实与执行校验归 Python，AI 评审的重算稳定性和样本外精度分别验证。
 
-- **Bot 命名**　规划统一用 scan-bot 和 entry-bot。Python 负责可复算事实与正式规则，AI 按固定材料独立解释或挑战假设，Skill 可做简薄入口。相同输入包不能保证自由评审给出相同名单，稳定性与样本外精度分别验证。UI 名称 From Bot 仍是候选。
+## 本轮建议，尚未拍板
 - **产品采用**　L 的例图可验证形态与事件，E 负责新样本检验。只把有证据、能在当时识别且经用户确认的规则带入 S/F/X。课程中的百分比、账户规模、MDV、止损、ETF 数量和提醒优先级都不直接成为生产默认值。

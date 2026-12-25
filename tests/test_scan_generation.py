@@ -179,6 +179,11 @@ def test_publish_classifies_candidates_and_preserves_same_day_manual_focus(tmp_p
     assert regenerated['orders']['focus'] == ['LOW', 'ALSO']
 
 
+def test_setup_sections_have_no_fixed_count_limit():
+    tags = [dict(id=str(i), name=f'Setup {i}', role='setup', filters={}) for i in range(25)]
+    assert validate_preferences(dict(activeList='focus', sort='default', tags=tags))['tags'] == tags
+
+
 def test_publish_invalid_preferences_keeps_existing_day(tmp_path):
     days = tmp_path / 'days'
     snapshot = {'date': '2026-10-01', 'rows': [{'symbol': 'TEST.US', 'candidate': True}]}
@@ -186,9 +191,9 @@ def test_publish_invalid_preferences_keeps_existing_day(tmp_path):
     folder = days / snapshot['date']
     before = {name: (folder / name).read_bytes() for name in ('workspace.json', 'scan.json')}
     (tmp_path / 'preferences.json').write_text(json.dumps({
-        'activeList': 'discover', 'sort': 'default', 'tags': [{'id': str(i), 'name': str(i), 'filters': {}} for i in range(11)],
+        'activeList': 'discover', 'sort': 'default', 'tags': [{'id': str(i), 'name': 'Repeated', 'filters': {}} for i in range(2)],
     }))
-    with pytest.raises(ValueError, match='tags'):
+    with pytest.raises(ValueError, match='unique Tag'):
         scan.publish_day(days, snapshot)
     assert before == {name: (folder / name).read_bytes() for name in before}
 

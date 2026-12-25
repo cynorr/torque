@@ -2,7 +2,7 @@ import type { Ticker } from './types.js';
 import { tagRole, type Tag } from './tags.js';
 import { EXT_LIST_MIN_WIDTH, INTRADAY_LIST_COLUMNS, type ListColumn } from './symbol-row.js';
 
-export type ListSection = { list: string; id: string; name: string; key: string; pinned?: boolean; inPlay?: boolean };
+export type ListSection = { list: string; id: string; name: string; key: string; pinned?: boolean; inPlay?: boolean; temporary?: boolean };
 export function listColumns(scan: boolean, regular: boolean, intraday = false): ListColumn[] {
     const symbol = { field: 'symbol', label: 'Symbol', width: 'minmax(84px,1.1fr)' };
     const price = { field: 'price', label: scan ? 'Price' : 'Last', width: 'minmax(62px,.7fr)' };

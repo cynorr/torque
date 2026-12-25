@@ -135,7 +135,7 @@ test('draft edits leave saved filters intact until explicit save, and cancellati
     assert.equal(tagChanged(saved, structuredClone(saved)), false);
 });
 
-test('new Tags have independent filters, unique names and a ten-Tag limit', () => {
+test('new Tags have independent filters, unique names and no fixed count limit', () => {
     const tags = [{ id: 'surf', name: 'Surf-10', filters: { below_days: { min: 2 } } }];
     const result = withSavedTag(tags, { id: 'new', name: ' Bounce ', filters: tags[0].filters });
     assert.equal(result[1].name, 'Bounce');
@@ -143,7 +143,7 @@ test('new Tags have independent filters, unique names and a ten-Tag limit', () =
     assert.equal(tags[0].filters.below_days.min, 2);
     assert.throws(() => withSavedTag(result, { id: 'other', name: 'bounce', filters: {} }));
     const ten = Array.from({ length: 10 }, (_, i) => ({ id: String(i), name: String(i), filters: {} }));
-    assert.throws(() => withSavedTag(ten, { id: 'new', name: 'New', filters: {} }));
+    assert.equal(withSavedTag(ten, { id: 'new', name: 'New', filters: {} }).length, 11);
 });
 
 

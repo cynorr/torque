@@ -31,8 +31,6 @@ def validate_preferences(value):
     if value['activeList'] not in ('discover','focus','excluded') or value['sort'] not in ('default','rfl1m','rfl3m','rfl6m'):
         raise ValueError('Invalid list or sort')
     tags = value['tags']
-    if len(tags) > 10:
-        raise ValueError('Maximum 10 tags')
     names, ids = set(), set()
     for tag in tags:
         name = tag['name'].strip()

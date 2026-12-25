@@ -302,7 +302,7 @@ export class ScanControls {
         $('tag-preview').replaceChildren(tagLogo(this.draft));
         $('tag-unsaved').hidden = !this.dirty();
         $('tag-save').disabled = this.pending || !this.dirty();
-        $('tag-add').disabled = this.pending || this.preferences.tags.length >= 10;
+        $('tag-add').disabled = this.pending;
         $('tag-delete').hidden = !this.preferences.tags.some(tag => tag.id === this.draft.id);
         $('tag-delete').textContent = this.deleting ? 'Confirm delete' : 'Delete Tag';
         $('tag-discard').hidden = !this.discard;

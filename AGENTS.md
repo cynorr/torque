@@ -2,6 +2,16 @@
 
 单进程 Python 3.12+、SQLite、本机 WebSocket、TypeScript。
 
+## Bot 入口
+
+仅在 Codex 使用 GPT 执行正式研究时声明 `--source GPT`。Antigravity 按项目 [GEMINI.md](GEMINI.md) 声明。两端共用相同指令与 Skill，必须填写实际模型名，身份不明时不猜测或发布。
+
+仅当用户指令以独立的 `@scan` 或 `@entry` 开头（后接空白、标点或结束）时，直接读取 [scan](.agents/skills/scan/SKILL.md) 或 [entry](.agents/skills/entry/SKILL.md)。旧长别名、普通讨论、引用、代码块和附件不触发。明确续接当前任务时沿用上下文，不继承写权限。
+
+分析默认只读。仅用户本轮明确要求制作正式推荐、改名单或设人工线时，分别走现有 Research 或 [Bot 受控写入](docs/domains/list-interactions.md#bot-批量操作)。不因建议、特征或发布自动执行下一项。Bot 不接触交易接口。
+
+Bot 写入或生成的界面内容一律使用英文，包括 Section 名称、提示、警告与错误消息，禁止中文。对话回复沿用用户语言。
+
 ## 定位
 
 - “下面进入开发”即实现、验证并清理。方案与评审只读。先查差异，保护未完成工作。

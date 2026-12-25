@@ -607,7 +607,9 @@ def test_failed_refresh_keeps_manual_list_state(app_data, monkeypatch):
     asyncio.run(scenario())
 
 
-def test_research_outside_board_to_focus_and_monitor(app_data):
+@pytest.mark.parametrize('batch', [False, True])
+@pytest.mark.parametrize('source', ['GPT', 'Gemini'])
+def test_research_outside_board_to_focus_and_monitor(app_data, batch, source):
     async def scenario():
         # Reuse isolated Daily bars and the fake broker, never production credentials or lists.
         path = app_data / 'days/2026-09-30/scan.json'
@@ -635,7 +637,7 @@ def test_research_outside_board_to_focus_and_monitor(app_data):
                     expires_at=target+'T16:00:00-04:00', key_levels={'pivot': {'price': 10}},
                     confirm_in_order=[rule], cancel_at_open=dict(rule, field='open', bars=1),
                     invalidation=dict(rule, op='<', bars=1))
-        report = dict(schema='research/0.5', run_id=run, source='GPT', snapshot_id='2026-09-30-test',
+        report = dict(schema='research/0.5', run_id=run, source=source, snapshot_id='2026-09-30-test',
                       as_of='2026-09-30T16:00:00-04:00', published_at=target+'T08:31:00-04:00',
                       target_session=target, historical_only=False, coverage=dict(complete=True, assessed=1, selected=1),
                       recommendations=[plan])
@@ -650,9 +652,9 @@ def test_research_outside_board_to_focus_and_monitor(app_data):
         with pytest.raises(ValueError, match='Scan chart'):
             await app.action('alerts', dict(action='create', mode='scan', symbol=symbol, price=10))
         assert before == app.workspace.path.read_bytes() and broker.allowed == allowed and not broker.calls
-        token = dict(source='GPT', run_id=run, version=res['version'])
+        token = dict(source=source, run_id=run, version=res['version'])
         payload = dict(action='add', list_name='focus', ticker=ticker, research=token)
-        for bad in [dict(token, version='stale'), dict(token, source='Gemini'), dict(token, run_id='old')]:
+        for bad in [dict(token, version='stale'), dict(token, source='Other'), dict(token, run_id='old')]:
             with pytest.raises(ValueError, match='Research'):
                 await app.list_action(dict(payload, research=bad))
         assert before == app.workspace.path.read_bytes()
@@ -661,11 +663,25 @@ def test_research_outside_board_to_focus_and_monitor(app_data):
             saves.append(app.workspace.section(ticker))
             app.workspace_changed()
         app.workspace.on_change = changed
-        updated = await app.list_action(payload)
+        if batch:
+            from data_service.bot_data import workspace_hash
+            result = await app.list_action(dict(action='batch', mode='scan', date=app.workspace.date,
+                                                expected_hash=workspace_hash(app.workspace), add=[ticker],
+                                                research_by_ticker={ticker: token}))
+            assert result['added'] == [ticker]
+            updated = app.list_state()
+        else:
+            updated = await app.list_action(payload)
         assert saves == ['focus']
         row = next(r for r in updated['board'] if r['symbol'] == symbol)
         assert row['status'] == 'focus' and 'ema10' in row and not row['pinned']
         assert not updated['research']['rows'][0]['can_add']
+        assert updated['focus_sections'] == [dict(name='From ' + source, source=source, tickers=[ticker])]
+        assert app.list_state('monitor')['focus_sections'] == updated['focus_sections']
+        from data_service.bot_data import focus_list
+        assert focus_list(app.workspace)['focus_sections'] == updated['focus_sections']
+        if batch:
+            assert result['focus_sections'] == updated['focus_sections']
         with pytest.raises(ValueError, match='Research'):
             await app.list_action(dict(payload, research=dict(token, version=updated['research']['version'])))
         assert app.workspace.data['orders']['focus'].count(ticker) == 1

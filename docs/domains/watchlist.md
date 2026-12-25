@@ -94,9 +94,17 @@ Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新�
 
 更新规则时重评已有本地截面；GET 和切页不触发下载。新 Daily / feature 成功后后台发布分类；失败保留完整旧结果并显示其日期。
 
+## Focus 临时复核
+
+从 Research 入选才记录 `research_source`，双来源优先 GPT。来源随 Focus 成员保留，离开时清除。普通加入或再次推荐不改来源。Research 保留各自结果。
+
+当前工作区的 Scan 和 Monitor 按 From GPT → From Gemini → Pinned → 临时复核组 → In Play → 常规组显示。对剩余未置顶行按 [Bot 指定顺序](list-interactions.md#bot-批量操作) 提取复核成员，每股只显示一次。保留筛选、持仓屏蔽、真实分类、置顶状态和监控范围。行情排名不打散批次。解散后按当前状态恢复展示。
+
+沿用折叠、计数、方向键、翻组、删除和置顶快捷键。复核组不接受新增、拖动或 Shift 换序。Delete 在名单获焦时仍直接释放 Focus，跳过用 ↓。
+
 ## 盘中 In Play 展示
 
-[Intraday State](intraday.md#展示与-in-play)提供当前Focus的In Play section，位于Pinned之后；原分组和Tags继续保留，价格和量能仅改变展示状态/顺序，不改真实三名单、每日Tag、主section、人工顺序或Pin。筛选/折叠不缩减后台监控，空section整个隐藏。完整聚集、稳定排序和编辑边界只在独立需求维护。
+[Intraday State](intraday.md#展示与-in-play)提供当前Focus的In Play section，位于 Pinned 和临时复核组之后；原分组和Tags继续保留，价格和量能仅改变展示状态/顺序，不改真实三名单、每日Tag、主section、人工顺序或Pin。筛选/折叠不缩减后台监控，空section整个隐藏。完整聚集、稳定排序和编辑边界只在独立需求维护。
 
 ## 持久化与重读
 
@@ -112,7 +120,7 @@ watchdog 6 使用平台 Observer（macOS 为 FSEvents），只建一个递归 wa
 - Discover 与全部 Excluded 仅 Scan 展示本地 Massive Daily；明确加入 Focus 后开始实时监控。
 - Scan 与 Monitor 按账户屏蔽名单统一处理可见计数、筛选、搜索、导航和单只操作。符合[清仓回归 Focus](#清仓回归-focus)规则的股票可与 Holdings 灰行同时显示。
 - Discover/Focus 按保存的 **Setup** Tag 顺序分组，最后是 Unclassified；Excluded 固定 **In 14 Days / Broken / Extended / Under-50 / Hidden**；前四类为当天候选的计算结果，仅 Hidden 保存人工屏蔽。一只股票可有多个 Tag、一个主 section。
-- 置顶是独立显示状态，不是 Tag 定义或 section：每个 List 的 Pinned 区域位于该 List 所有 section 之前，支持多个 ticker；原 section 内不重复显示。取消置顶回到仍属的 section 与其原有顺序。置顶遵循 Filter 和持仓屏蔽。Scan/Monitor 共用保存顺序，置顶区可拖动及 Shift+上下重排，不受 RFL 排序影响。Monitor 只展示 Focus 的置顶区。
+- 置顶是独立显示状态，不是 Tag 定义或 section：Pinned 位于来源组之后、其余分组之前，支持多个 ticker；原 section 内不重复显示。取消置顶回到仍属的 section 与其原有顺序。置顶遵循 Filter 和持仓屏蔽。Scan/Monitor 共用保存顺序，置顶区可拖动及 Shift+上下重排，不受 RFL 排序影响。Monitor 只展示 Focus 的置顶区。
 - Scan 与 Monitor 的折叠状态独立。非搜索状态 setup 空组也显示；搜索只显示有结果的组。
 - 新进入 section 的成员放**队首**，留在同组的成员保留人工顺序。人工主 section 仅当天有效，名单归属和保存顺序按 List 设计执行。
 - Default order 下，允许在 Discover/Focus setup 组内及组间拖动。落点显示行前/行后线；落在组头或空组插入队首。筛选/搜索可见行作为完整组顺序的锚点，松手立即保存。

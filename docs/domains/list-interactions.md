@@ -42,10 +42,10 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 | Scan · Excluded（含 Hidden） | Shift + ← | 加入 Focus |
 | Scan · Focus | Shift + ← / → | 无操作 |
 
-- Page 导航只在当前 List 内进行，不切换其他入口。Pinned、In Play 参与 section 导航，空组跳过，目标折叠时展开。
+- Page 导航只在当前 List 内进行，不切换其他入口。Pinned、临时复核组、In Play 参与 section 导航，空组跳过，目标折叠时展开。
 - 点击主行、↑ / ↓ 和 Page 导航让目标 Symbol 行获得键盘焦点，选中外观走整行轮廓。键盘切股后隐藏名单内的鼠标指针和悬停高亮，指针实际移动或鼠标按下时恢复。行内按钮可以单独用 Tab 聚焦。
 - Shift 移动复用原人工排序范围：Default order 的普通 setup section、Pinned；Scan RFL 排序时普通组不重排，机器 Excluded 普通组与 In Play 保持自动顺序。拖动及其原选择行为不变。
-- 已置顶再按置顶、未置顶再按取消，均无操作、不跳下一只。取消置顶回到真实 section；若当前满足 In Play，仍按现有聚集规则显示。
+- 已置顶再按置顶、未置顶再按取消，均无操作、不跳下一只。来源组优先于置顶，置顶优先于临时复核组，取消置顶后按当前分组展示；若当前满足 In Play，仍按现有聚集规则显示。
 - 输入框、搜索及可编辑内容保留文本编辑行为；历史 Scan 与受限会话不可修改名单，导航仍可用。
 - Focus 获得名单焦点时，Delete / Backspace 执行 Release。Monitor 在图表选中手动提醒线后，Backspace 只删除该线。Scan 手动线使用其图表垃圾桶。
 - M 与圆形按钮共用同一暂停动作。长按不重复切换，输入和编辑时保留按键行为。暂停范围与期限见 [Alert](alerts.md#暂停自动报警)。
@@ -54,7 +54,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 - 每次按键从当前排列找第一只未读symbol；选图即按 [Alert统一已读](alerts.md#统一未读提醒) 清除未读，再按就找到下一只。没有未读时保持原选择，不弹提示；不保存遍历游标、队列或另一套排序。
 - 已撤回的候选 ADR 报警立即退出未读导航。
-- End与Command+G共用完整Focus导航，不含被Holdings接管显示的symbols；顺序与列表共用Pinned、In Play、原分组及组内顺序。包含折叠组，命中时展开；Scan当前在Discover/Excluded时切到Focus，保持原Tag与Filter。即使目标被Tag筛选隐藏，仍展示其chart，普通后台名单更新保留该选择；目标行可见时滚动定位，不修改筛选、Tag、名单归属或排序。
+- End与Command+G共用完整Focus导航，不含被Holdings接管显示的symbols；顺序与列表共用Pinned、临时复核组、In Play、原分组及组内顺序。包含折叠组，命中时展开；Scan当前在Discover/Excluded时切到Focus，保持原Tag与Filter。即使目标被Tag筛选隐藏，仍展示其chart，普通后台名单更新保留该选择；目标行可见时滚动定位，不修改筛选、Tag、名单归属或排序。
 - Home与Command+U按当前Holdings主行顺序查找活动 Entry 和真实余仓，同symbol多批次选第一条主行，共享symbol已读；整体折叠时展开。Scan不跳Holdings、不切模式。这两组快捷键均不受当前选择来源限制；输入框、搜索与可编辑内容保留原键盘行为。
 - Home/End仅单键生效，在Scan/Monitor均取消原生页面翻页／滚动，即使没有未读目标也不滚动。带修饰键的Home/End不映射；文本编辑中的行首／行尾行为保留。
 
@@ -105,6 +105,21 @@ Trade 复用 Monitor 的 Focus 操作与快捷键；Holdings 未读导航切入�
 
 - 行操作直接针对该行。Focus 在 Scan 和 Monitor 都预留 Pin/Unpin、Release 及暂停自动报警三个圆形按钮。Discover 与 Excluded 按归属提供 Add to Focus、Hide 或 Release。图形见 [Logo / Icon](../shared/ui-primitives.md#logo--icon)，语义见 [单只名单操作](#单只名单操作)。
 - 保存失败显示简短行内错误；未列入自动下一只白名单的外部更新、Filter、拖动等保持既有选择规则。
+
+## Bot 批量操作
+
+用户明确要求后，在仓库根通过 `.venv/bin/python -m data_service.bot apply list` 从标准输入传单个 JSON。仅连接本机 Workbench，默认端口 8888，可在 apply 后加 `--port`。用[读取结果](data-access.md#bot-读取)中的 date 和 expected_hash，ticker 不带市场后缀。示意如下。
+
+```json
+{"date":"2026-10-05","expected_hash":"替换为读取结果","release":["AAA","BBB"],"pins":{"operation":"add","tickers":["CCC","DDD"]}}
+```
+
+- 明确要求分批看图时先 `read --list-only`，再用 date、expected_hash 和 `"sections":[{"name":"Review 1","tickers":["AAA","BBB"]},{"name":"Review 2","tickers":["CCC"]}]` 一次提交。无需传 pins、release 或 move。结束复核只解散目标组，保留人工决定。展示见 [Focus 临时复核](watchlist.md#focus-临时复核)。
+- 英文组名限 1–24 个可打印 ASCII 字符，忽略大小写，避开 From GPT、From Gemini、Pinned、In Play、Unclassified 和 Setup 名称。新组按顺序追加，同名替换，空 tickers 解散。成员限操作后的 Focus，跨组自动移出旧组，批内重复或越界整批拒绝。回执、read 和界面共用 `focus_sections`。带 source 的组只读，解散时仅传目标临时组。显示另受置顶、筛选和持仓屏蔽影响。离开 Focus 自动出组，空组消失，显式 Refresh 或新工作区日清空临时组。
+- `add` 和 `release` 为 Focus 代码数组。Release 不等于 Hide。按研究加入时另传 `research_by_ticker`，按代码填写原发布的 source 和 run_id，同时列入 add。CLI 在当前 Scan 获取版本，逐股按原规则复查。禁止将被拒绝的研究入选改走普通 add。手动组内移动用 `"move":{"section":"已有 Setup ID","tickers":["CCC"]}`，按给定顺序放组首。
+- pins.operation 为 add（给定顺序置顶并保留其他项）、remove（只取消指定项）、replace（按目标重排并去掉其他）、clear（显式清空，tickers 传空数组）。只处理 Focus 的置顶。替换时目标外旧项即使无报价也取消。Regular 复核点差，超限剔除，未知只保留目标内已置顶者并注明。全部未知或替换会因超限意外清空时拒绝，用户明确清空不依赖行情。
+- [batch](../../data_service/list_batch.py) 复用 POST /v1/list。写前核对模式、工作区、资格与磁盘摘要，名单一次原子提交后回读。检查 added、released、moved、pinned 和 skipped。变更 Focus 会同步监控及报警范围。冲突或超时先重读，不盲目重发。
+- 另行授权设置报警时调用 `.venv/bin/python -m data_service.bot apply alert CCC=12.50 DDD=43 --single --reactivate`，见[人工线合并](alerts.md#bot-人工线)。两种写入分别核对。
 
 ## 名单动作
 

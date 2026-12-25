@@ -11,12 +11,12 @@
 
 在仓库根目录执行。无需启动服务。先按[运行说明](../shared/runtime.md#massive-操作)确认已发布的日线和证券目录。下列 CLI 会写本地研究记录，纯只读任务按[本机数据索引](data-access.md)查看现有材料。
 
-逐步运行下列命令。`snapshot` 默认取最新完成日，也可指定 `--date YYYY-MM-DD`。把输出的 `snapshot_id` 赋给 `sid`，把 `start` 输出的 `run_id` 赋给 `rid`。填写真实模型名、待评代码和发布摘要。凭证不传给模型。
+逐步运行下列命令。`snapshot` 默认取最新完成日，也可指定 `--date YYYY-MM-DD`。把输出的 `snapshot_id` 赋给 `sid`，把 `start` 输出的 `run_id` 赋给 `rid`。按项目准则把执行者的来源赋给 `research_source`，实际模型名赋给 `model_name`。来源仅允许 GPT 或 Gemini，由执行者声明，CLI 不探测宿主。对比时用同一 snapshot_id 独立评审，按 source 和 run_id 比较发布结果，重合股票分别计入各自样本。凭证不传给模型。
 
 ```bash
 research_cli() { .venv/bin/python -m data_service.research "$@"; }
 research_cli snapshot
-research_cli start "$sid" --source GPT --model "$model_name"
+research_cli start "$sid" --source "$research_source" --model "$model_name"
 research_cli query "$sid" --run "$rid" --reason '观察市场广度' --stats --fields ret1,ret5,ret21
 research_cli query "$sid" --run "$rid" --reason '比较行业背景' --pool context --fields symbol,context,ret5
 research_cli query "$sid" --run "$rid" --reason '独立核查收紧后的前高' --pool base --where 'inside=true' --where 'higher_lows3=true' --where 'ret21>0' --assess --fields symbol

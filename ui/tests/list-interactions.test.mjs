@@ -212,3 +212,65 @@ test('Research keyboard uses the selected source and never edits an overlapping 
         research: { source: 'Gemini', run_id: 'Gemini-run', version: 'date/version' } }]);
     assert.equal(list.canLookup('A'), false);
 });
+
+test('Focus review batches follow pins and collect In Play in Bot order, then restore normal grouping', () => {
+    const list = listFixture();
+    list.scan.activeList = 'focus';
+    const rows = [...'ABCDE'].map(name => ({ ...ticker(name, 'focus'), pinned: 'AC'.includes(name) }));
+    list.intraday = { symbols: { 'B.US': { rank: [2] }, 'D.US': { rank: [1] } } };
+    const show = items => list.sections(items, 'focus', true).map(({ group, items }) =>
+        [group.name, items.map(t => t.ticker).join('')]);
+    for (const enabled of [false, true]) {
+        list.scan.enabled = enabled;
+        list.focusSections = [{ name: 'Review 1', tickers: ['B', 'A'] }, { name: 'Review 2', tickers: ['E'] }];
+        assert.deepEqual(show(rows), [['Pinned', 'AC'], ['Review 1', 'B'], ['Review 2', 'E'], ['In Play', 'D']]);
+        assert.deepEqual(show(rows.slice(1, 4)), [['Pinned', 'C'], ['Review 1', 'B'], ['In Play', 'D']]);
+        assert.deepEqual(list.sections(rows, 'focus', false).map(s => s.group.name),
+            ['Pinned', 'Review 1', 'Review 2', 'Unclassified']);
+        list.focusSections = [];
+        assert.deepEqual(show(rows), [['Pinned', 'AC'], ['In Play', 'BD'], ['Unclassified', 'E']]);
+    }
+});
+
+test('Focus review keeps its next row after pin and release, with no underlying manual reorder', async () => {
+    const list = listFixture(), choices = [];
+    list.scan.activeList = 'focus';
+    list.scan.manualOrder = true;
+    list.tickers = [...'ABC'].map(t => ticker(t, 'focus'));
+    list.focusSections = [{ name: 'Review 1', tickers: ['A', 'C'] }, { name: 'Review 2', tickers: ['B'] }];
+    list.visible = () => list.tickers;
+    list.render = () => {
+        list.rows = new Map(list.sections(list.tickers, 'focus', false).flatMap(s =>
+            s.items.map(t => [t.symbol, { focus() {}, scrollIntoView() {} }])));
+    };
+    list.render();
+    list.onSelect = symbol => { list.selected = symbol; choices.push(symbol); };
+    list.onUpdate = data => list.update(data);
+    globalThis.document = { getElementById: () => ({}) };
+    const [a, b, c] = list.tickers;
+    let board = [{ ...a, pinned: true }, b, c];
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ board, editable: true, focus_sections: list.focusSections }) });
+    try {
+        await list.swapSelected(1);
+        assert.deepEqual(choices, []);
+        await list.togglePin(a, true);
+        assert.equal(list.selected, 'C.US');
+        board = board.slice(0, 2);
+        await list.actOnTicker(c, 'remove');
+        assert.deepEqual(choices, ['C.US', 'B.US']);
+        assert.deepEqual([...list.rows.keys()], ['A.US', 'B.US']);
+    } finally { delete globalThis.document; delete globalThis.fetch; }
+});
+
+test('Focus admission sources precede pins and review, with GPT winning overlap', () => {
+    const list = listFixture();
+    list.focusSections = [{ name: 'From GPT', source: 'GPT', tickers: ['A'] },
+        { name: 'From Gemini', source: 'Gemini', tickers: ['A', 'B'] },
+        { name: 'Review 1', tickers: ['A', 'C', 'D'] }];
+    const rows = [...'ABCD'].map(t => ({ ...ticker(t, 'focus'), pinned: t !== 'D' }));
+    for (const enabled of [true, false]) {
+        list.scan.enabled = enabled;
+        assert.deepEqual(list.sections(rows, 'focus', false).map(s => [s.group.name, s.items.map(t => t.ticker)]),
+            [['From GPT', ['A']], ['From Gemini', ['B']], ['Pinned', ['C']], ['Review 1', ['D']]]);
+    }
+});

@@ -1,5 +1,5 @@
 import type { Ticker } from './types.js';
-import { tagRole, type Tag } from './tags.js';
+import type { Tag } from './tags.js';
 import { EXT_LIST_MIN_WIDTH, INTRADAY_LIST_COLUMNS, type ListColumn } from './symbol-row.js';
 
 export type ListSection = { list: string; id: string; name: string; key: string; pinned?: boolean; inPlay?: boolean; temporary?: boolean };
@@ -16,7 +16,7 @@ export function listColumns(scan: boolean, regular: boolean, intraday = false): 
         ...(!regular ? [{ field: 'ext', label: 'Ext', width: `minmax(${EXT_LIST_MIN_WIDTH}px,.8fr)` }] : []), ...state, tags, actions];
 }
 export const rowTags = (row: Ticker) => row.tags ?? [];
-export const potentialTags = (tags: Tag[]) => tags.filter(tag => tagRole(tag) === 'setup');
+export const potentialTags = (tags: Tag[]) => tags.filter(tag => tag.role === 'setup');
 export const collapseKey = (scan: boolean, key: string) => `${scan ? 'scan' : 'monitor'}:${key}`;
 export const sectionKey = (row: Ticker) => `${row.status}:${row.section ?? 'unclassified'}`;
 export function listSections(scan: boolean, list: string, tags: Tag[]): ListSection[] {

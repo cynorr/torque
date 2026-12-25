@@ -136,7 +136,7 @@ def test_quote_scope_keeps_all_lists_in_both_modes_and_keeps_monitor_windows(app
     async def scenario():
         app, brokers = make_app(app_data, mock=False)
         focus = {t.symbol for t in app.workspace.tickers()}
-        core = focus
+        core = focus | {'.IXIC.US', 'QQQ.US'}
         broker = app.broker_factory(core)
         app.market = MarketService(app.workspace.tickers(), app_data, broker, app.calendar)
         app.workspace_changed()
@@ -325,10 +325,10 @@ def test_missing_first_scan_is_a_readonly_view_and_failed_preferences_keep_state
         assert data['app_mode'] == 'scan' and data['board'] == [] and not data['editable']
         assert app.market_task is task and not task.done() and not broker.closed
         before = json.loads(json.dumps(app.preferences))
-        updated = json.loads(json.dumps(before))
+        updated = {'activeList': before['activeList']}
         updated['sort'] = 'rfl3m'
-        app.preferences_path = app_data / 'missing' / 'preferences.json'
-        with pytest.raises(FileNotFoundError):
+        app.preferences_path = app.workspace.path / 'preferences.json'
+        with pytest.raises(FileExistsError):
             await app.action('preferences', updated)
         assert app.preferences == before
         await app.close()
@@ -480,8 +480,7 @@ def test_mock_and_bounded_background_never_run_massive(app_data):
 
 
 @pytest.mark.parametrize('role,name', [('extended', 'Extended'), ('under50', 'Under-50')])
-@pytest.mark.parametrize('trigger', ['startup', 'preferences'])
-def test_local_lists_classify_on_startup_or_tag_save_and_keep_hidden_out_of_matching(app_data, role, name, trigger):
+def test_local_lists_classify_on_startup_and_keep_hidden_out_of_matching(app_data, role, name):
     async def scenario():
         app, brokers = make_app(app_data, mock=False)
         app.workspace.data['statuses']['AAPL'] = {'status': 'excluded', 'section': 'hidden',
@@ -489,22 +488,20 @@ def test_local_lists_classify_on_startup_or_tag_save_and_keep_hidden_out_of_matc
         app.workspace.data['orders']['excluded'] = ['AAPL']
         negative = {'id': 'negative', 'name': name, 'role': role, 'filters': {'adr20': {'min': 0}}}
         try:
-            if trigger == 'startup':
-                app.preferences['tags'].append(negative)
-                await app.start_background()
-            else:
-                await app.start_background()
-                preferences = json.loads(json.dumps(app.preferences))
-                preferences['tags'].append(negative)
-                await app.action('preferences', preferences)
-                saved = json.loads(app.preferences_path.read_text())['tags'][-1]
-                assert saved == negative
+            app.preferences['tags'].append(negative)
+            await app.start_background()
+            with pytest.raises(ValueError, match='Only list'):
+                await app.action('preferences', {**app.preferences, 'tags': []})
+            state = await app.action('preferences', {'activeList': 'focus', 'sort': 'rfl3m'})
+            assert 'filters' not in state['preferences']['tags'][-1]
+            assert json.loads(app.preferences_path.read_text())['tags'][-1] == negative
             assert app.market is not None and brokers
             assert app.workspace.data['statuses']['NVDA']['section'] == role
             assert app.workspace.data['statuses']['NVDA']['status'] == 'excluded'
             assert app.workspace.data['statuses']['AAPL']['section'] == 'hidden'
             assert app.workspace.data['statuses']['AAPL']['tags'] == []
-            assert not app.market.symbols
+            assert set(app.market.symbols) == {'.IXIC.US', 'QQQ.US'}
+            assert not app.alerts.allowed
             assert all(row['status'] == 'excluded' for row in app.scan_board())
         finally:
             await app.close()
@@ -810,3 +807,63 @@ async def test_scan_alpaca_background_only_after_ready(app_data, monkeypatch):
         assert app.view(symbol, '1h')['charts']['1d']['bars']
     finally:
         await app.close()
+
+
+def test_index_is_independent_persistent_and_scan_has_no_future_bars(app_data, monkeypatch):
+    from data_service.storage import Bar
+
+    async def scenario():
+        path = app_data / 'days/2026-09-30/scan.json'
+        path.write_text(json.dumps({**json.loads(path.read_text()), 'mock': False}))
+        app, _ = make_app(app_data, mock=False)
+        app.start_market()
+        try:
+            before = app.workspace.path.read_bytes()
+            scope = set(app.alerts.allowed)
+            ts = [app.calendar.grid(date(2026, 9, d), '1d')[0][0] for d in (29, 30)]
+            app.market.store.upsert([Bar('.IXIC.US', '1d', t, 10, 12, 9, 11 + i, 100)
+                                     for i, t in enumerate(ts)], app.calendar.bar_end(ts[-1], '1d'))
+            app.selected_date = '2026-09-29'
+            state = app.list_state()
+            assert [r['ticker'] for r in state['index_rows']] == ['IXIC', 'QQQ']
+            assert state['index_rows'][0]['close'] == 11
+            key = 'index:IXIC'
+            chart = (await app.read_chart({'symbol': [key], 'timeframe': ['1d']}))['charts']['1d']
+            assert [b['time'] for b in chart['bars']] == ts[:1]
+            assert all(p['time'] <= ts[0] for series in chart['indicators'].values() for p in series)
+            assert chart['active'] is None
+            with pytest.raises(ValueError):
+                await app.list_action(dict(action='remove', list_name='index', ticker='QQQ'))
+            app.selected_date = app.workspace.date
+            await app.switch_mode('monitor')
+            monkeypatch.setattr(app.market, 'quote_status', lambda: {'quote_warnings': {'.IXIC.US': 'Unavailable'}})
+            assert app.list_state()['quote_warnings'] == {'.IXIC.US': 'Unavailable', key: 'Unavailable'}
+            app.select(key, '5m')
+            view = app.view(key, '5m')
+            assert view['symbol'] == key and 'trade_reference' not in view
+            assert set(view['charts']) == {'1d', '5m'}
+            assert '.IXIC.US' not in app.symbols and '.IXIC.US' in app.market.symbols
+            async def change(action, ticker, **extra):
+                return await app.list_action(dict(action=action, ticker=ticker, list_name='index', **extra))
+            await change('move', 'QQQ', index=0)
+            assert app.indices == ['QQQ', 'IXIC']
+            await change('remove', 'IXIC')
+            with pytest.raises(ValueError, match='outside Index'):
+                app.view(key, '5m')
+            with pytest.raises(ValueError, match='outside Index'):
+                app.select(key, '5m')
+            assert key not in app.symbols and '.IXIC.US' not in app.market.symbols
+            await change('remove', 'QQQ')
+            assert app.list_state()['index_rows'] == []
+            assert (await change('lookup', 'IXIC'))['ticker'] == 'IXIC'
+            await change('add', 'IXIC')
+            await change('add', 'NVDA')
+            assert app.market.symbols.count('NVDA.US') == 1
+            assert app.workspace.path.read_bytes() == before and app.alerts.allowed == scope
+            assert json.loads(app.index_path.read_text()) == ['NVDA', 'IXIC']
+        finally:
+            await app.close()
+        reopened, _ = make_app(app_data, mock=False)
+        assert reopened.indices == ['NVDA', 'IXIC']
+        await reopened.close()
+    asyncio.run(scenario())

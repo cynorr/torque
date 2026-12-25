@@ -72,7 +72,7 @@ def update_sections(ws, changes, preferences):
     """Replace named groups in order; leave unrelated groups and real classifications alone."""
     if not isinstance(changes, list) or not changes:
         raise ValueError('Expected named Focus sections')
-    reserved = {'pinned', 'in play', 'unclassified', 'from gpt', 'from gemini'} | {
+    reserved = {'index', 'pinned', 'in play', 'unclassified', 'from gpt', 'from gemini'} | {
         tag['name'].casefold() for tag in preferences['tags'] if tag_role(tag) == 'setup'}
     groups = {g['name'].casefold(): g for g in ws.data.get('focus_sections', [])}
     names, assigned = set(), set()

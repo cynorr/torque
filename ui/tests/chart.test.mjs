@@ -315,3 +315,34 @@ test('Scan refreshes Alpaca windows independently of Massive Daily', async () =>
     history.use('scan', 'older day');
     assert.equal(history.get('scan', 'AAON.US'), undefined);
 });
+
+test('Q swaps the Daily series during a drag and restores stock at the panned date without ending F', async () => {
+    const { ChartViewport } = await import('../public/chart-viewport.js');
+    const panel = new Panel('comparison', true);
+    const scale = panel.chart.timeScale();
+    let offset = -1;
+    scale.scrollPosition = () => offset;
+    scale.scrollToPosition = value => { offset = value; };
+    scale.getVisibleLogicalRange = () => ({ from: panel.rows.length + offset - 3, to: panel.rows.length + offset - 1 });
+    const stock = snapshot([0,1,2,3,4,5].map(n => row(first + n * 86400, 10)));
+    const index = snapshot([-2,-1,0,1,2,3,4,5,6].map(n => row(first + n * 86400, 99)));
+    const viewport = new ChartViewport(panel, {}, () => {});
+    viewport.scheduleWindow = () => {};
+    viewport.key = 'stock'; viewport.target = { symbol: 'A.US' };
+    viewport.receive(stock);
+    offset = -1;
+    panel.dailyView.preview();
+    node('comparison-chart').listeners.pointerdown({ button: 0, isPrimary: true, pointerId: 7 });
+    viewport.compare(index);
+    assert.equal(panel.rows.at(-1).volume, 99);
+    assert.equal(offset, -2);
+    assert.equal(viewport.receive({ ...stock, revision: 2 }), false);
+    offset -= 1;
+    viewport.compare();
+    assert.equal(offset, -2);
+    assert.equal(viewport.pointer, 7);
+    assert.equal(panel.rows.at(-1).volume, 10);
+    assert.equal(panel.dailyView.isPreviewing, true);
+    panel.dailyView.restore();
+    assert.equal(panel.dailyView.isPreviewing, false);
+});

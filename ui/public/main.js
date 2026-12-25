@@ -29,7 +29,7 @@ const dayLink = linkTradingDay(daily, intraday, () => { if (appMode === 'review'
 const additional = new AdditionalInfoDisplay();
 const dailyWarning = warningButton($('daily-warning'), 'Daily data warning');
 const intradayWarning = warningButton($('intraday-warning'), 'Intraday data warning');
-const earningsWarning = warningButton($('earnings-filter-warning'), 'Earnings coverage warning');
+const earningsWarning = warningButton($('earnings-warning'), 'Earnings coverage warning');
 let symbol = '', epoch = 0;
 const intradayTimeframes = new Map();
 let socket = null;
@@ -50,7 +50,7 @@ const review = new ReviewList((next, position) => select(next, 'review', '', pos
 }), () => watchlist.render(), applyList, layout.setWatchlistWidth);
 const reviewCharts = new ReviewCharts(dailyWindow, intradayWindow, dayLink, review);
 const feedback = new TradeFeedback();
-const trade = new TradeController([daily, intraday], () => modePending || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode, notice => feedback.notice(notice));
+const trade = new TradeController([daily, intraday], () => modePending || symbol.startsWith('index:') || !dailyWindow.ready || !intradayWindow.ready ? 'review' : appMode, notice => feedback.notice(notice));
 const intradayReset = $('intraday-latest');
 function resetIntraday() {
     intraday.resetLatest();
@@ -65,6 +65,8 @@ const scan = new ScanControls(applyList, () => { watchlist.render(); const rows 
     select(rows[0]?.symbol ?? ''); });
 watchlist.scan = scan;
 const alerts = new AlertController([daily, intraday], panel => {
+    if (symbol.startsWith('index:') || panel.dailyView?.comparing)
+        return '';
     const ready = panel === daily ? dailyWindow.ready : appMode === 'monitor' && intradayWindow.ready;
     if (appMode === 'scan' && !watchlist.tickers.some(row => row.symbol === symbol))
         return '';
@@ -93,6 +95,8 @@ function applyList(data, preview = false) {
         (!!reviewState && reviewState.session !== review.data?.session);
     if (appMode === 'review' && nextMode !== 'review')
         review.remember();
+    if (changed || !data.index_rows?.some(row => row.symbol === 'index:IXIC'))
+        stopComparison();
     if (changed)
         history.stopPreload();
     const entry = changed ? entryFor(nextMode, data) : undefined;
@@ -104,7 +108,7 @@ function applyList(data, preview = false) {
     showConnection();
     if (changed)
         intraday.showPriceDayMarkers(false);
-    $('intraday-panel').hidden = $('chart-gap').hidden = appMode === 'scan' && data.intraday_revision === undefined;
+    layout.setIntraday(appMode !== 'scan' || (!symbol.startsWith('index:') && data.intraday_revision !== undefined));
     $('daily-state').hidden = appMode !== 'monitor';
     $('intraday-state').hidden = appMode === 'review';
     if (modeChanged) {
@@ -167,11 +171,11 @@ function applyList(data, preview = false) {
     }
     watchlist.update(data, !entry && selectionSource === 'watchlist', !entry);
     if (entry) {
-        const valid = entry.source === 'holdings' ? schwab.has(entry.symbol) : scan.visible(data.board).some(row => row.symbol === entry.symbol);
+        const valid = entry.source === 'holdings' ? schwab.has(entry.symbol) : scan.visible(watchlist.tickers).some(row => row.symbol === entry.symbol);
         if (valid)
             select(entry.symbol, entry.source, entry.symbol);
         else {
-            const first = scan.visible(data.board)[0];
+            const first = scan.visible(watchlist.tickers)[0];
             if (first)
                 select(first.symbol, 'watchlist');
         }
@@ -181,7 +185,7 @@ function applyList(data, preview = false) {
         if (first)
             select(first.symbol, 'holdings', first.key);
         else
-            select(scan.visible(data.board)[0]?.symbol ?? '', 'watchlist');
+            select(scan.visible(watchlist.tickers)[0]?.symbol ?? '', 'watchlist');
     }
     else if (!symbol && schwab.first()) {
         const first = schwab.first();
@@ -205,7 +209,8 @@ function state(text, kind = '') {
 }
 function showState(view) {
     const warnings = appDisconnected ? undefined : view.status.warnings;
-    setWarning(dailyWarning, warnings?.['1d']);
+    if (!comparison)
+        setWarning(dailyWarning, warnings?.['1d']);
     const timeframe = view.timeframe === '1h' ? '30m' : view.timeframe;
     if (appMode === 'monitor')
         setWarning(intradayWarning, warnings?.[timeframe]);
@@ -238,7 +243,7 @@ function showDailyMdv(value) {
 }
 function activeTimeframe() { return rememberedTimeframe(appMode, symbol); }
 function rememberedTimeframe(mode, ticker, tab = review.tab) {
-    if (mode === 'scan' && modeLists.get(mode)?.intraday_revision === undefined)
+    if (mode === 'scan' && (ticker.startsWith('index:') || modeLists.get(mode)?.intraday_revision === undefined))
         return '1d';
     return intradayTimeframes.get(timeframeKey(mode, ticker, tab)) ?? '1h';
 }
@@ -260,6 +265,8 @@ function entryFor(mode, data) {
     const list = mode === 'scan' ? data.preferences?.activeList ?? 'discover' : 'focus';
     const holdings = new Set(data.holding_symbols ?? []);
     const members = data.board.filter(row => row.status === list && !holdings.has(row.symbol));
+    if (list === 'focus')
+        members.push(...(data.index_rows ?? []));
     if (remembered?.source === 'holdings' && data.schwab?.rows.some(row => row.symbol === remembered.symbol))
         return remembered;
     const ticker = members.find(row => row.symbol === remembered?.symbol) ?? members[0];
@@ -286,7 +293,7 @@ function modePeriods(mode, data) {
         const holdings = new Set(data.holding_symbols ?? []);
         for (const row of data.research?.rows ?? [])
             periods.set(row.symbol, rememberedTimeframe(mode, row.symbol));
-        for (const row of data.board)
+        for (const row of [...data.board, ...(data.index_rows ?? [])])
             if (!holdings.has(row.symbol))
                 periods.set(row.symbol, rememberedTimeframe(mode, row.symbol));
         for (const row of data.schwab?.rows ?? [])
@@ -365,12 +372,14 @@ function renderSelection() {
     const timeframe = activeTimeframe();
     const snapshot = history.get(appMode, symbol);
     const dayChanged = dailyWindow.receive(snapshot?.charts['1d']);
-    const intraChanged = intradayWindow.receive(snapshot?.charts[timeframe]);
+    const intraChanged = timeframe !== '1d' && intradayWindow.receive(snapshot?.charts[timeframe]);
     if (dailyWindow.ready) {
-        document.querySelectorAll('.symbol').forEach(node => node.textContent = symbol.replace('.US', '') || '—');
+        document.querySelectorAll('.symbol').forEach(node => node.textContent = symbol.replace(/^index:/, '').replace('.US', '') || '—');
+        if (dailyWindow.comparing)
+            $('daily-panel').querySelector('.symbol').textContent = 'IXIC';
         showSummary(snapshot?.summary);
     }
-    if (intradayWindow.ready)
+    if (intradayWindow.ready && timeframe !== '1d')
         intradaySymbol = symbol;
     if (appMode !== 'monitor' && symbol && timeframe !== '1d') {
         if (intradayWindow.ready)
@@ -411,7 +420,7 @@ function apply(view) {
         return;
     }
     currentView = view;
-    if (dailyWindow.ready)
+    if (dailyWindow.ready && !dailyWindow.comparing)
         daily.setQuotePrice(view.quote, appMode !== 'scan');
     if (appMode !== 'scan' && intradayWindow.ready)
         intraday.setQuotePrice(view.quote, true);
@@ -424,16 +433,21 @@ function apply(view) {
     $('simulation').hidden = view.mode !== 'simulation';
     showState(view);
     trade.setSymbol(symbol);
-    trade.view(view);
+    if (!symbol.startsWith('index:'))
+        trade.view(view);
     alerts.redraw();
-    void alerts.read(view.symbol);
+    if (!symbol.startsWith('index:'))
+        void alerts.read(view.symbol);
 }
 function select(next, source = selectionSource, key = holdingKey, position) {
-    if (appMode !== 'review' && !modePending)
+    stopComparison();
+    if (appMode !== 'review' && !modePending && !next.startsWith('index:'))
         void alerts.read(next);
     if (next !== symbol || source !== selectionSource || position)
         dayLink.clear();
     symbol = next;
+    if (appMode === 'scan')
+        layout.setIntraday(activeTimeframe() !== '1d');
     if (next)
         modeSelections.set(appMode, { symbol: next, source });
     alerts.changeSymbol();
@@ -454,7 +468,7 @@ function select(next, source = selectionSource, key = holdingKey, position) {
     sendSelection();
     additional.update(null);
     document.querySelectorAll('.last-price').forEach(node => node.textContent =
-        !intradayWindow.ready && intradaySymbol ? intradaySymbol.replace('.US', '') : '—');
+        !intradayWindow.ready && intradaySymbol ? intradaySymbol.replace(/^index:/, '').replace('.US', '') : '—');
     document.querySelectorAll('.spread').forEach(node => node.hidden = true);
     setWarning(dailyWarning);
     setWarning(intradayWarning);
@@ -551,13 +565,75 @@ function connect() {
 }
 document.querySelectorAll('[data-tf]').forEach(button => button.addEventListener('click', () => {
     const timeframe = button.dataset.tf;
-    if (!symbol || timeframe === activeTimeframe())
+    if (!symbol || activeTimeframe() === '1d' || timeframe === activeTimeframe())
         return;
     intradayTimeframes.set(timeframeKey(), timeframe);
     select(symbol);
 }));
 const workspace = $('workspace');
 let mousePosition;
+let comparison;
+async function compareIndex() {
+    if (comparison || modePending || appMode === 'review' || !dailyWindow.ready || !daily.rows.length ||
+        symbol === 'index:IXIC' || daily.tradeDragging || alerts.preview ||
+        !modeLists.get(appMode)?.index_rows?.some(row => row.symbol === 'index:IXIC'))
+        return;
+    const request = comparison = new AbortController();
+    const target = chartTarget(appMode, modeLists.get(appMode), 'index:IXIC', '1d', true);
+    try {
+        const view = await history.read(target, request.signal, 'full');
+        if (!view || request.signal.aborted || daily.tradeDragging || alerts.preview)
+            return;
+        const data = view.charts['1d'];
+        if (!data?.bars?.length)
+            throw new Error();
+        dailyWindow.compare(data);
+        if (!dailyWindow.comparing)
+            throw new Error();
+        $('daily-panel').classList.add('comparing');
+        $('trade-ticket').inert = true;
+        $('daily-panel').querySelector('.symbol').textContent = 'IXIC';
+        setWarning(dailyWarning, view.status.warnings?.['1d']);
+        alerts.redraw();
+        trade.render();
+    }
+    catch {
+        if (!request.signal.aborted)
+            setWarning(dailyWarning, 'IXIC history unavailable');
+    }
+}
+function stopComparison() {
+    if (!comparison)
+        return;
+    comparison.abort();
+    comparison = undefined;
+    $('daily-panel').classList.remove('comparing');
+    $('trade-ticket').inert = false;
+    dailyWindow.compare();
+    renderSelection();
+    if (currentView)
+        daily.setQuotePrice(currentView.quote, appMode !== 'scan');
+    setWarning(dailyWarning, currentView?.status.warnings?.['1d']);
+    alerts.redraw();
+    trade.render();
+}
+window.addEventListener('blur', stopComparison);
+document.addEventListener('visibilitychange', () => { if (document.hidden)
+    stopComparison(); });
+document.addEventListener('keyup', event => { if (event.code === 'KeyQ')
+    stopComparison(); });
+document.addEventListener('keydown', event => {
+    if (comparison && ['Delete', 'Backspace'].includes(event.key)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+    }
+    if (event.code !== 'KeyQ' || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        event.isComposing || event.target.closest('input,textarea,select,[contenteditable]'))
+        return;
+    event.preventDefault();
+    void compareIndex();
+}, true);
 function restoreRowHover(event) {
     if (event.pointerType !== 'mouse')
         return;

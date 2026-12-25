@@ -1,13 +1,9 @@
 import { palette } from './palette.js';
-export const TAG_ICONS = [
-    ['surf', 'Surf'], ['bounce', 'Bounce'], ['prior-run', 'Prior-run'],
-    ['orderly-pullback', 'Orderly-pullback'], ['extended', 'Extended'], ['broken', 'Broken'], ['under50', 'Under-50'], ['label', 'Label'],
-] as const;
-export type TagIcon = typeof TAG_ICONS[number][0];
+type TagIcon = keyof typeof paths;
 export type TagAppearance = { icon: TagIcon; color: string; background: 'transparent' | 'frosted'; backgroundColor: string };
 type VisualTag = { name: string; role?: string; appearance?: TagAppearance };
 
-const paths: Record<TagIcon, string> = {
+const paths = {
     surf: '<path d="M3 8L10 5L16 7L24 3L33 4"/><path class="tag-ma" d="M3 16C15 16 21 11 33 10"/>',
     bounce: '<path d="M3 2L15 16L31 2M24 2H31V9"/><path class="tag-ma" d="M3 16Q18 16 33 13"/>',
     'prior-run': '<path d="M3 16H11V12H19V7H27V2H33"/>',
@@ -35,7 +31,6 @@ export function tagLogo(tag: VisualTag) {
     const logo = document.createElement('span'); logo.className = 'tag-logo';
     logo.dataset.icon = appearance.icon; logo.dataset.background = appearance.background;
     logo.style.color = appearance.color;
-    // The user chooses a hue; opacity stays subtle so tags remain secondary.
     logo.style.backgroundColor = appearance.background === 'transparent' ? 'transparent' : appearance.backgroundColor + '33';
     logo.setAttribute('role', 'img'); logo.setAttribute('aria-label', tag.name);
     logo.innerHTML = '<svg viewBox="0 0 36 20" fill="none" stroke="currentColor" aria-hidden="true">' + paths[appearance.icon] + '</svg>';

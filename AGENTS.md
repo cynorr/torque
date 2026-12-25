@@ -23,7 +23,7 @@ Bot 写入或生成的界面内容一律使用英文，包括 Section 名称、�
 | 任务 | domains/ |
 | --- | --- |
 | 持仓、FIFO、交易线与订单、回执、认证网关 | holdings、orders、trade-feedback、schwab-gateway |
-| 名单归属、导航、Tag、复盘 | watchlist、list-interactions、filters、review |
+| 名单归属、Index 大盘、导航、后端 Tag、复盘 | watchlist、list-interactions、filters、review |
 | 行情、多账号、日线、离线分时、公司资料 | longbridge、longbridge-accounts、massive、alpaca、additional-info |
 | 量比与自动报警、人工线与未读 | intraday、alerts |
 

@@ -126,13 +126,12 @@ test('saving skips transient first-row fallback; failure and ordinary edits do n
     } finally { delete globalThis.document; delete globalThis.fetch; }
 });
 
-test('unread Focus navigation shares section order, includes folded and filtered symbols, and preserves Tags', async () => {
+test('unread Focus navigation shares section order, includes folded symbols and skips holdings', async () => {
     const list = listFixture(), choices = [], scrolls = [];
     const scan = Object.create(ScanControls.prototype);
-    const tags = ['surf', 'bounce'].map(id => ({ id, name: id, role: 'setup', filters: {} }));
-    Object.assign(scan, { enabled: true, activeTag: 'surf', holdingSymbols: new Set(['HELD.US']), preferences: { activeList: 'discover', sort: 'default', tags },
-        draft: { id: 'surf', filters: { adr20: { min: 99 } } }, useAssignedTags: () => true });
-    const draft = scan.draft, activeTag = scan.activeTag;
+    const tags = ['surf', 'bounce'].map(id => ({ id, name: id, role: 'setup' }));
+    Object.assign(scan, { enabled: true, holdingSymbols: new Set(['HELD.US']),
+        preferences: { activeList: 'discover', sort: 'default', tags } });
     scan.render = () => {};
     scan.persist = async () => {};
     list.scan = scan;
@@ -148,25 +147,33 @@ test('unread Focus navigation shares section order, includes folded and filtered
     assert.deepEqual(choices, ['PIN.US', 'UP.US', 'NORMAL.US']);
     assert.deepEqual(scrolls, ['PIN']);
     assert.equal(scan.activeList, 'focus');
-    assert.equal(scan.activeTag, activeTag);
-    assert.equal(scan.draft, draft);
     assert.equal(list.collapsed.size, 0);
     assert.ok(list.attention.unread.has('HELD.US') && list.attention.unread.has('OTHER.US'));
 });
 
-test('ordinary list updates keep a chart selection hidden by a Tag filter without a special selection state', () => {
-    const list = listFixture(), choices = [];
-    list.scan = { activeList: 'focus', available: rows => rows };
-    list.selected = 'HIDDEN.US'; list.render = () => {};
-    list.visible = () => [ticker('VISIBLE', 'focus')];
-    list.onSelect = symbol => choices.push(symbol);
-    globalThis.document = { getElementById: () => ({}) };
-    try {
-        list.update({ board: [ticker('VISIBLE', 'focus'), ticker('HIDDEN', 'focus')], editable: true });
-        assert.deepEqual(choices, []);
-        list.update({ board: [ticker('VISIBLE', 'focus')], editable: true });
-        assert.deepEqual(choices, ['VISIBLE.US']);
-    } finally { delete globalThis.document; }
+test('Index precedes pinned Focus, stays independent of holdings and only reorders internally', async () => {
+    const list = listFixture(), calls = [];
+    const scan = Object.create(ScanControls.prototype);
+    Object.assign(scan, { enabled: true, holdingSymbols: new Set(['QQQ.US']),
+        preferences: { activeList: 'focus', sort: 'rfl1m', tags: [] } });
+    const index = ['IXIC','QQQ'].map((ticker, order_index) => ({
+        ticker, order_index, symbol: 'index:' + ticker, status: 'index', section: 'index' }));
+    Object.assign(list, { scan, hasIndex: true, intraday: { enabled: false }, selected: 'index:QQQ', rows: new Map(),
+        tickers: [{ ...ticker('PIN', 'focus'), pinned: true }, ticker('QQQ','focus'), ...index],
+        mutate: async payload => calls.push(payload) });
+    const groups = list.sections(list.visible());
+    assert.deepEqual(groups.map(s => s.group.id), ['index','pinned']);
+    assert.deepEqual(groups[0].items, index);
+    assert.equal(list.sections([], 'focus')[0].group.name, 'Index');
+    list.dragged = 'index:QQQ';
+    assert.equal(list.canDrop({ dataset: { list: 'focus' } }), false);
+    await list.swapSelected(-1);
+    await list.togglePin(index[1]);
+    await list.actOnTicker(index[1], 'remove');
+    assert.deepEqual(calls, [
+        { action: 'move', list_name: 'index', ticker: 'QQQ', section: 'index', index: 0 },
+        { action: 'remove', list_name: 'index', ticker: 'QQQ' },
+    ]);
 });
 
 test('Holdings unread navigation opens the list and includes Entries in account-row order', () => {

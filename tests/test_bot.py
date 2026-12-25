@@ -316,7 +316,8 @@ def test_manual_focus_sections(app_data):
             saved = ws.path.read_bytes()
             for invalid in [dict(name='Review 4', tickers=['PI']), dict(name='Review 5', tickers=['UNKNOWN']),
                             dict(name='复核', tickers=['NET']),
-                            dict(name='Pinned', tickers=['NET']), dict(name='review 1', tickers=['NET'])]:
+                            dict(name='Pinned', tickers=['NET']), dict(name='Index', tickers=['NET']),
+                            dict(name='review 1', tickers=['NET'])]:
                 with pytest.raises(ValueError):
                     await apply(sections=[groups[0], invalid])
                 assert ws.path.read_bytes() == saved

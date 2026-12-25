@@ -28,15 +28,18 @@ def real_data():
     preferences['tags'] = [tag for tag in preferences['tags'] if tag['role'] != 'earnings'] + [
         {'id': 'earnings', 'name': 'In 14 Days', 'role': 'earnings',
          'filters': {'days_to_earnings': {'min': 0, 'max': 14}}}]
-    today = datetime.now(ET).date()
+    # A quiet fortnight can have no candidate reports. Replay the busiest cached
+    # unreported day with the same ET clock for cache load and response commit.
+    today = date.fromisoformat(snapshot['date'])
     symbols = {row['symbol'] for row in snapshot['rows'] if row['candidate']}
     with closing(sqlite3.connect((RUNTIME / 'additional-info/info.sqlite3').resolve().as_uri() + '?mode=ro', uri=True)) as db:
         pages = [(day, json.loads(payload)) for day, payload in db.execute(
             'SELECT date, payload FROM earnings_days WHERE date BETWEEN ? AND ?',
-            (today.isoformat(), (today + timedelta(days=14)).isoformat()))]
+            (today.isoformat(), (today + timedelta(days=90)).isoformat()))]
     page = max(pages, key=lambda item: sum(event['symbol'] in symbols and not event['reported']
                                          for event in parse_earnings(item[1], item[0])))
-    return folder, snapshot, preferences, today, page
+    as_of = max(today, date.fromisoformat(page[0]) - timedelta(days=14))
+    return folder, snapshot, preferences, as_of, page
 
 
 def create_app(tmp_path, real_data, *, cache=None, now=None):
@@ -46,7 +49,7 @@ def create_app(tmp_path, real_data, *, cache=None, now=None):
     for name in ('scan.json', 'workspace.json'):
         (target / name).write_bytes((folder / name).read_bytes())
     (tmp_path / 'preferences.json').write_text(json.dumps(preferences))
-    options = {'now': now} if now is not None else {}
+    options = {'now': now or (lambda: datetime.combine(real_data[3], datetime.min.time(), ET).timestamp())}
     info = AdditionalInfo(cache or tmp_path / 'additional-info', enabled=False, **options)
     def no_broker(*_):
         raise AssertionError('Local earnings classification must not start a broker')

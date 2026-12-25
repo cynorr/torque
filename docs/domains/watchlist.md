@@ -19,11 +19,17 @@ Scan 和 Monitor 共用一份名单。Tag 条件、用途及财报门槛见[筛�
 
 Scan 全局搜索使用本地 Massive bars，确认新股后复用 add 保存为当日人工 Discover，并加入已有 Pinned 区首位、选中日 K。人工 Discover 在普通重新分类和同日重启后保留，点击 Refresh 后清除人工保留资格，Setup/负面 Tag 如实计算，在显式 Refresh 前不因候选门槛或负面规则被移走；不伪造 candidate 或市场排名。新完成日或显式 Refresh 清理时删除人工 Discover 与全部 Pin，无跨日保留要求；需要长期关注时使用现有移入 Focus 操作。已有 Discover 搜索结果可置顶并选中，已有 Focus/Excluded 只选中、不改归属；Focus section 的显式新增保留原用途。
 
+## Index
+
+正式 Scan 的 Focus 与 Monitor 共用顶部 Index，默认 IXIC、QQQ。首次修改后按显示顺序原子保存至 `runtime/index.json`，空数组表示已清空。跨日、Refresh、持仓屏蔽和 RFL 排序均不改变参考行。历史 Scan 使用当前参考目录，行情截止所选日，禁止编辑。
+
+Index 独立于三名单及 Focus 计数。相同品种可同时出现在参考区、普通名单或持仓，只复用行情。参考身份不参与 Tag、来源组、Pin、In Play、提醒、自动回归、研究推荐或交易。参见[操作](list-interactions.md#index)、[行情来源](longbridge.md#定位与范围)和 [Q 预览](../shared/chart-engine.md#hold-q)。
+
 ## Research
 
 Scan 的独立视图。按选中完成日 T 查下一交易日 D 的 [发布结果](research.md#留存与成本)。Research 不增加名单归属。当前日期优先各来源最近一次盘前发布，历史日期优先首次盘前发布。没有盘前版时取最早的历史研究。历史研究、历史日期和未就绪的 Scan 只读。模拟器、Scan Mock 和限定会话不加载正式研究。
 
-- GPT 和 Gemini 分开保留。同源同股多项假设合为一行。未发布、部分发布、正式空结果和读取错误分别标明。原 Tag 筛选、RFL 排序与置顶不参与投影。
+- GPT 和 Gemini 分开保留。同源同股多项假设合为一行。未发布、部分发布、正式空结果和读取错误分别标明。RFL 排序与置顶不参与投影。
 - 有效 Hidden 和持仓屏蔽的行分别计数，机器 Excluded 保留原原因，回原名单操作。已在 Focus 不重复加入。Discover 和名单外推荐须人工确认才按[统一入选规则](#统一移入-focus)进入 Focus。
 - 浏览不创建人工 Discover、不取得提醒或交易权限。研究计划不自动改名单、订阅或提醒，过期不删除 Focus。见[操作](list-interactions.md#research)、[显示](../shared/ui-primitives.md#模式布局)和[请求校验](../shared/transport.md#状态与写入)。
 
@@ -31,12 +37,12 @@ Scan 的独立视图。按选中完成日 T 查下一交易日 D 的 [发布结�
 
 账户更新时 Workbench 判断资格，`Workspace.restore_focus` 批量保存新增成员。`holding_symbols` 只控制显示屏蔽。
 
-- 仅处理纽约当天完全平仓、无活动订单的股票。使用当前工作区已完成日的 candidate 和已匹配 Tag。须为当天候选，未命中 In 14 Days、Broken、Extended、Under-50，且不属于 Hidden。无需 Setup。人工 Focus 豁免、人工 Discover 以及界面 Filter 均不改变该资格。
+- 仅处理纽约当天完全平仓、无活动订单的股票。使用当前工作区已完成日的 candidate 和已匹配 Tag。须为当天候选，未命中 In 14 Days、Broken、Extended、Under-50，且不属于 Hidden。无需 Setup。人工 Focus 豁免与人工 Discover 均不改变该资格。
 - 合格时保留既有 Focus 的分组、Pin 和顺序。原属 Discover 的股票按正常 Setup 规则进入 Focus 组首，清除原名单置顶，不授予人工保留豁免。后续按正常每日规则继承和淘汰。不合格时继续屏蔽，不因清仓移除既有 Focus 归属。
 - 同一进程按最近一次平仓识别回归，重复刷新不撤销用户之后的 Release。再次平仓重新判断。Holdings 灰色记录与重新挂单见 [Schwab](holdings.md#当天清仓与-focus)。
 ## 每日规则
 
-新完成交易日只继承 Focus 与未满七个自然日的 Hidden。 用户点击 Refresh 使用同一清理与分类逻辑：只保留这些成员作为输入，清除人工 Discover、人工 Focus 当日豁免、人工主 section、全部 Pin 与人工排序，随后重新匹配；Focus 仍接受下表自动淘汰。Hidden 保留原 excluded_at，不重新计时。已有数据准备状态继续复用，不重复下载或构建；保存的 Tag 定义与显示 Filter 不清除。同日 Refresh 不更改交易日期或将当天新成员伪装成跨日 carried。Discover 与自动 Excluded 每日按当天 candidate 和保存的 Tag 规则生成，不维护跨日机器排除成员名单。完整 feature 和 Growth 范围只在 [Massive 完整特征范围](massive.md#名单完整特征范围) 维护。
+新完成交易日只继承 Focus 与未满七个自然日的 Hidden。 用户点击 Refresh 使用同一清理与分类逻辑：只保留这些成员作为输入，清除人工 Discover、人工 Focus 当日豁免、人工主 section、全部 Pin 与人工排序，随后重新匹配；Focus 仍接受下表自动淘汰。Hidden 保留原 excluded_at，不重新计时。已有数据准备状态继续复用，不重复下载或构建；保存的 Tag 定义 不清除。同日 Refresh 不更改交易日期或将当天新成员伪装成跨日 carried。Discover 与自动 Excluded 每日按当天 candidate 和保存的 Tag 规则生成，不维护跨日机器排除成员名单。完整 feature 和 Growth 范围只在 [Massive 完整特征范围](massive.md#名单完整特征范围) 维护。
 
 | 输入 | 完成日判断 | 最终归属 |
 | --- | --- | --- |
@@ -57,7 +63,7 @@ Hidden 保留七个自然日，期间即使不在 candidate 中也保留并计�
 
 ## 当日置顶
 
-置顶是独立的当日软状态，不是保存的规则 Tag，也不改变 List、主 section 或原有 section 顺序。每个 List 可置顶多个 ticker，置顶区顺序独立，Scan/Monitor 共用；取消置顶回到自己的 section。同一交易日普通保存、重分类与服务重启保留置顶；显式 Refresh 清空；同 List 内换 section 保留，跨 List 移动（含规则导致的移动）取消。新完成交易日继承名单时清空全部置顶，和当天重新计算 Tag/section 的发布流程一致。Filter 与持仓屏蔽只影响可见结果，不取消置顶。
+置顶是独立的当日软状态，不是保存的规则 Tag，也不改变 List、主 section 或原有 section 顺序。每个 List 可置顶多个 ticker，置顶区顺序独立，Scan/Monitor 共用；取消置顶回到自己的 section。同一交易日普通保存、重分类与服务重启保留置顶；显式 Refresh 清空；同 List 内换 section 保留，跨 List 移动（含规则导致的移动）取消。新完成交易日继承名单时清空全部置顶，和当天重新计算 Tag/section 的发布流程一致。持仓屏蔽只影响可见结果，不取消置顶。
 
 ## Scan 与 Monitor
 
@@ -77,7 +83,7 @@ Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新�
 
 - 从 Discover 或任一 Excluded section 移入 Focus，使用同一流程，包括 Add to Focus 与单只 Move to Focus。
 - 丢弃来源保存的 `tags`、原主 section 与 `manual_section_date`，解除排除状态；不复制 Discover/Excluded 的分类结果。只清该 symbol 的成员结果，不删除或修改 Tag 定义。
-- 使用当前有效 workspace 对应的本地特征和当前已保存的 Tag 定义，复用 Focus 现有匹配逻辑重新计算全部匹配 Tag；不使用来源已保存的 Tag 列表、未保存编辑草稿或历史 Scan 的分类结果。
+- 使用当前有效 workspace 对应的本地特征和当前已保存的 Tag 定义，复用 Focus 现有匹配逻辑重新计算全部匹配 Tag；不使用来源已保存的 Tag 列表或历史 Scan 的分类结果。
 - 主 section 仅从重新匹配的 Setup Tag 中选取，多个匹配按当前保存的 Setup 顺序选择第一个，例如 Surf、Bounce；没有匹配则为 Unclassified。缺失特征沿用现有 Missing 匹配语义，不猜测、不为入选触发网络下载。
 - 显式入选沿用当日人工 Focus 优先。当天保留 Focus，并显示重新计算的负面 Tag。显式 Refresh 或次日首次分类恢复自动名单规则。
 - 分类完成后，将新成员放到对应 Focus section 的第一个，原有成员的相对顺序不变。
@@ -88,7 +94,7 @@ Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新�
 
 ## 实现边界
 
-`Workbench.start_background` 先异步补本地成员特征与分类，再启动 Focus 行情。失败保留名单、报告错误并继续行情和 Massive 准备。`_list_context` 按日期及 Focus 成员变化更新 run_id 并清理 WS 版本。显式 Refresh 准备成功（含 Ready 跳过）后重读 workspace 并调用 `reclassify(reset=True)`。普通发布、Tag 保存与 GET 不执行该清理。
+`Workbench.start_background` 先异步补本地成员特征与分类，再启动 Focus 行情。失败保留名单、报告错误并继续行情和 Massive 准备。`_list_context` 按日期及 Focus 成员变化更新 run_id 并清理 WS 版本。显式 Refresh 准备成功（含 Ready 跳过）后重读 workspace 并调用 `reclassify(reset=True)`。普通发布与 GET 不执行该清理。
 
 继续使用 workspace.json、现有截面和 preferences.json。旧 Focus / Wait 合并为 Focus；旧 Hidden 转为 Excluded / Hidden 并保留剩余期限。共享后台规则计算结果，不新增服务、通用规则框架或每日提醒；Quote 范围统一见 Longbridge 数据要求。
 
@@ -98,13 +104,13 @@ Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新�
 
 从 Research 入选才记录 `research_source`，双来源优先 GPT。来源随 Focus 成员保留，离开时清除。普通加入或再次推荐不改来源。Research 保留各自结果。
 
-当前工作区的 Scan 和 Monitor 按 From GPT → From Gemini → Pinned → 临时复核组 → In Play → 常规组显示。对剩余未置顶行按 [Bot 指定顺序](list-interactions.md#bot-批量操作) 提取复核成员，每股只显示一次。保留筛选、持仓屏蔽、真实分类、置顶状态和监控范围。行情排名不打散批次。解散后按当前状态恢复展示。
+当前工作区的 Scan 和 Monitor 按 Index → From GPT → From Gemini → Pinned → 临时复核组 → In Play → 常规组显示。对剩余未置顶行按 [Bot 指定顺序](list-interactions.md#bot-批量操作) 提取复核成员，每股只显示一次。保留持仓屏蔽、真实分类、置顶状态和监控范围。行情排名不打散批次。解散后按当前状态恢复展示。
 
 沿用折叠、计数、方向键、翻组、删除和置顶快捷键。复核组不接受新增、拖动或 Shift 换序。Delete 在名单获焦时仍直接释放 Focus，跳过用 ↓。
 
 ## 盘中 In Play 展示
 
-[Intraday State](intraday.md#展示与-in-play)提供当前Focus的In Play section，位于 Pinned 和临时复核组之后；原分组和Tags继续保留，价格和量能仅改变展示状态/顺序，不改真实三名单、每日Tag、主section、人工顺序或Pin。筛选/折叠不缩减后台监控，空section整个隐藏。完整聚集、稳定排序和编辑边界只在独立需求维护。
+[Intraday State](intraday.md#展示与-in-play)提供当前Focus的In Play section，位于 Pinned 和临时复核组之后；原分组和Tags继续保留，价格和量能仅改变展示状态/顺序，不改真实三名单、每日Tag、主section、人工顺序或Pin。折叠不缩减后台监控，空section整个隐藏。完整聚集、稳定排序和编辑边界只在独立需求维护。
 
 ## 持久化与重读
 
@@ -116,14 +122,14 @@ watchdog 6 使用平台 Observer（macOS 为 FSEvents），只建一个递归 wa
 
 ## 分组与显示
 
-- Scan 顶部分界线上方的末行左侧为 Discover / Focus / Excluded，右侧为透明背景的日期下拉与 Refresh。日期文本用与 Tag 一致的小号中性灰，日期和 RFL 下拉共用小 V 指示。准备阶段在中部显示。分界线下方依次为 Filter/Tag 工具栏、可展开的编辑区及列头。
+- Scan 顶部分界线上方的末行左侧为 Discover / Research / Focus / Excluded，右侧为透明背景的日期下拉与 Refresh。日期文本用与 Tag 一致的小号中性灰，日期和 RFL 下拉共用小 V 指示。准备阶段在中部显示。分界线下方直接显示列头，Research 或错误信息按需显示。
 - Discover 与全部 Excluded 仅 Scan 展示本地 Massive Daily；明确加入 Focus 后开始实时监控。
-- Scan 与 Monitor 按账户屏蔽名单统一处理可见计数、筛选、搜索、导航和单只操作。符合[清仓回归 Focus](#清仓回归-focus)规则的股票可与 Holdings 灰行同时显示。
+- Scan 与 Monitor 按账户屏蔽名单统一处理可见计数、搜索、导航和单只操作。符合[清仓回归 Focus](#清仓回归-focus)规则的股票可与 Holdings 灰行同时显示。
 - Discover/Focus 按保存的 **Setup** Tag 顺序分组，最后是 Unclassified；Excluded 固定 **In 14 Days / Broken / Extended / Under-50 / Hidden**；前四类为当天候选的计算结果，仅 Hidden 保存人工屏蔽。一只股票可有多个 Tag、一个主 section。
-- 置顶是独立显示状态，不是 Tag 定义或 section：Pinned 位于来源组之后、其余分组之前，支持多个 ticker；原 section 内不重复显示。取消置顶回到仍属的 section 与其原有顺序。置顶遵循 Filter 和持仓屏蔽。Scan/Monitor 共用保存顺序，置顶区可拖动及 Shift+上下重排，不受 RFL 排序影响。Monitor 只展示 Focus 的置顶区。
+- 置顶是独立显示状态，不是 Tag 定义或 section：Pinned 位于来源组之后、其余分组之前，支持多个 ticker；原 section 内不重复显示。取消置顶回到仍属的 section 与其原有顺序。置顶遵循持仓屏蔽。Scan/Monitor 共用保存顺序，置顶区可拖动及 Shift+上下重排，不受 RFL 排序影响。Monitor 只展示 Focus 的置顶区。
 - Scan 与 Monitor 的折叠状态独立。非搜索状态 setup 空组也显示；搜索只显示有结果的组。
 - 新进入 section 的成员放**队首**，留在同组的成员保留人工顺序。人工主 section 仅当天有效，名单归属和保存顺序按 List 设计执行。
-- Default order 下，允许在 Discover/Focus setup 组内及组间拖动。落点显示行前/行后线；落在组头或空组插入队首。筛选/搜索可见行作为完整组顺序的锚点，松手立即保存。
+- Default order 下，允许在 Discover/Focus setup 组内及组间拖动。落点显示行前/行后线；落在组头或空组插入队首。搜索可见行作为完整组顺序的锚点，松手立即保存。
 - RFL1M/3M/6M 排序仅改变显示，禁用 Scan 普通 section 人工重排；Excluded 普通分组由规则决定，不提供人工排序。置顶区顺序独立。
 
 ## Scan 日期与准备状态

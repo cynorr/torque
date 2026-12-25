@@ -1,10 +1,6 @@
-"""Saved Tag definitions and the shared field contract for list classification."""
-import json
+"""Backend Tag definitions and Scan display preferences."""
 import re
-from pathlib import Path
 
-CATALOG_PATH = Path(__file__).resolve().parents[1] / 'ui/src/filter-catalog.json'
-CATALOG = json.loads(CATALOG_PATH.read_text())
 INITIAL_PREFERENCES = {'activeList': 'discover', 'sort': 'default', 'tags': []}
 APPEARANCE_KEYS = {'icon', 'color', 'background', 'backgroundColor'}
 TAG_ICONS = {'surf', 'bounce', 'prior-run', 'orderly-pullback', 'extended', 'broken', 'under50', 'label'}
@@ -26,10 +22,15 @@ def tag_role(tag):
     return tag.get('role') or {'extended': 'extended', 'broken': 'broken', 'under-50': 'under50'}.get(tag['name'].strip().casefold(), 'setup')
 
 
-def validate_preferences(value):
+def validate_display(value):
     value['activeList'] = {'wait': 'focus', 'hidden': 'excluded'}.get(value['activeList'], value['activeList'])
     if value['activeList'] not in ('discover','focus','excluded') or value['sort'] not in ('default','rfl1m','rfl3m','rfl6m'):
         raise ValueError('Invalid list or sort')
+    return value
+
+
+def validate_preferences(value):
+    validate_display(value)
     tags = value['tags']
     names, ids = set(), set()
     for tag in tags:

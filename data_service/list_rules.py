@@ -9,7 +9,7 @@ NEGATIVE_ROLES = ('earnings', 'broken', 'extended', 'under50')
 
 
 def matches_filters(row, filters):
-    """Same inclusive bounds / explicit exclusive maximum as UI filters.ts."""
+    """Active bounds are inclusive unless maxExclusive is set."""
     for key, rule in filters.items():
         if not any(bound in rule for bound in ('min', 'max', 'values')):
             continue

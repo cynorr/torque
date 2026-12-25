@@ -19,12 +19,12 @@
 | 0 | [E 精度评估](tasks/evaluation.md) | 有效、漏选、及时、打扰和留出集口径 | 先于调参、批量选例和效果宣称 |
 | 0 → 2 | [L Learn Martin · Gemini](tasks/cases.md) | 先给命题和数据需求，再交付规则卡、正反例、盲练 | 扩样用 E，批量看图用 C |
 | 1 | [A 提醒降噪](tasks/alerts.md) | 手动线、余仓风险与普通状态如何共存 | 与 H、X 分开 |
-| 1 | [M Manual Scan](tasks/manual.md) | Bounce、低点结构、Extended 和基础门槛 | 先理清语义，调阈值前用 E |
-| 1 | [U ETF](tasks/etf.md) | 身份、白名单、独立候选及释义 | 与 M 对齐资格，和 B 分开 |
+| 1 | [M Manual Scan](tasks/manual.md) | 榜外发现、结构事实、分组与淘汰边界 | 先理清语义，调阈值前用 E |
+| 1 | [U ETF](tasks/etf.md) | 身份、白名单、独立候选及释义 | 与 M 对齐资格，与 Index 参考区分开 |
 | 1 | [C torque-chart](tasks/chart.md) | 最小离线图、相同视觉与可见截止 | 用 L 样例验收，供 N/V 使用 |
 | 1 → 2 | [N 图表标注](tasks/annotations.md) | 优先定机器证据格式，后议人工编辑 | C 的坐标、L/S 的实际例子 |
 | 1 → 2 | [V VWAP / AVWAP](tasks/vwap.md) | 锚点与同源计算，后议跨周期投影 | 行情字段、L 的锚点证据 |
-| 2 | [B 大盘](tasks/market.md) | 最少市场参照与代理标识 | 行情覆盖，行业 ETF 增益后验 |
+| 2 | [B 市场背景研究](tasks/market.md) | 单指数、宽基组合与行业代表的选股增量 | E 的对照口径 |
 | 2 | [S scan-bot](tasks/scan-bot.md) | 正式选股重算稳定，AI 独立复核 | 用 E 和 M 的事实。出图再接 N |
 | 2 | [H Dan 小时结构](tasks/hourly.md) | 先定义区间与反例，再静默对照 | 需要来源样例和 E，供 F/X |
 | 3 | [F entry-bot](tasks/entry-bot.md) | 每 5 分钟只读复核全 Focus | 可先用人工计划或 H，Martin 部分单独等 L/E |

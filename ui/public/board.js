@@ -1,4 +1,3 @@
-import { tagRole } from './tags.js';
 import { EXT_LIST_MIN_WIDTH, INTRADAY_LIST_COLUMNS } from './symbol-row.js';
 export function listColumns(scan, regular, intraday = false) {
     const symbol = { field: 'symbol', label: 'Symbol', width: 'minmax(84px,1.1fr)' };
@@ -14,7 +13,7 @@ export function listColumns(scan, regular, intraday = false) {
         ...(!regular ? [{ field: 'ext', label: 'Ext', width: `minmax(${EXT_LIST_MIN_WIDTH}px,.8fr)` }] : []), ...state, tags, actions];
 }
 export const rowTags = (row) => row.tags ?? [];
-export const potentialTags = (tags) => tags.filter(tag => tagRole(tag) === 'setup');
+export const potentialTags = (tags) => tags.filter(tag => tag.role === 'setup');
 export const collapseKey = (scan, key) => `${scan ? 'scan' : 'monitor'}:${key}`;
 export const sectionKey = (row) => `${row.status}:${row.section ?? 'unclassified'}`;
 export function listSections(scan, list, tags) {

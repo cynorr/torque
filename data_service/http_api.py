@@ -192,10 +192,10 @@ def create_app(service, cors_origin=None):
                             await ws.send_json({'type': 'alerts', **alerts})
                             last_alerts = signature
                     if source != 'review' and symbol in service.symbols:
-                        if service.mode == 'monitor' and getattr(service, 'schwab', None):
+                        if not symbol.startswith('index:') and service.mode == 'monitor' and getattr(service, 'schwab', None):
                             await ws.send_json({'type': 'schwab_quote', 'symbol': symbol, 'request_id': request_id,
                                                 'mode': service.mode, 'source': source, 'quote': service.schwab.quote(symbol)})
-                        if hasattr(service, 'additional_info'):
+                        if not symbol.startswith('index:') and hasattr(service, 'additional_info'):
                             info = service.additional_info(symbol)
                             signature = (symbol, request_id, source, context, service.additional.revision, info['companies_stale'],
                                          info['earnings']['last'], info['earnings']['next'])
@@ -321,7 +321,7 @@ def create_app(service, cors_origin=None):
                     await schwab.runtime.refresh('orders')
                     return web.json_response({'orders': schwab.runtime.state.orders, 'updated_at': schwab.runtime.state.orders_updated_at})
                 symbol = request.query.get('symbol', '')
-                if symbol not in service.symbols:
+                if symbol.startswith('index:') or symbol not in service.symbols:
                     raise ValueError('Choose a current Focus or account symbol')
                 value = await schwab.runtime.get_quote(symbol_value(symbol.removesuffix('.US')), refresh=True,
                                                        reset_stream_quote=request.query.get('refresh') == '1')

@@ -39,7 +39,7 @@
 - Scan 的 Discover、Focus 和 Excluded 图表均可直接画线。保存成功后原位显示，保留当前 symbol、名单和 Tab。线条沿用相同样式和操作。
 - Scan 创建的线仅在该 symbol 属于当前 Focus 时检测。移出 Focus 即清除该线的比较起点，保留线及原期限。再次加入后用第一份有效 Regular 报价取得新起点，之后穿越才报警。
 - Monitor 创建的线适用于当前 Focus 与有效 Holdings 的并集。Holdings 包含当天清仓保留的 symbol，范围见 [orders.md](orders.md)。同时离开两个范围时撤下这类价格线。启动时等待首次 Holdings 确认，请求失败沿用上次已接受范围。
-- 每条线的触发资格随名单归属变化。Filter、搜索、排序、折叠、选图和切换模式均为展示操作。画线只保存 Alert，名单变更使用 [List 操作](list-interactions.md)。
+- 每条线的触发资格随名单归属变化。搜索、排序、折叠、选图和切换模式均为展示操作。画线只保存 Alert，名单变更使用 [List 操作](list-interactions.md)。
 - 未读提示按 symbol 持久化，离开已确认的 Focus/Holdings 联合范围时清理。归属从 Focus 转入 Holdings 时保留。价格线到期与未读各自按生命周期清理。
 
 ## 触发语义

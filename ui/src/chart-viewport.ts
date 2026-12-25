@@ -60,6 +60,36 @@ export class ChartViewport {
         panel.onLatest = () => this.latest();
     }
 
+    // Swap series on the same native time scale. Keep the stock pages and pointer capture intact.
+    get comparing() { return !!this.panel.dailyView?.comparing; }
+
+    compare(index?: ChartData) {
+        const panel = this.panel, view = panel.dailyView;
+        if (!view || !this.ready || !this.displayed || !this.tail || !!index === view.comparing) return;
+        const scale = panel.chart.timeScale(), range = scale.getVisibleLogicalRange();
+        const anchor = range && panel.rows.length ? this.visibleHistory(range)?.position : undefined;
+        const data = index ?? (this.newest ? this.displayed : { ...this.displayed,
+            active: this.tail.active, indicator_preview: this.tail.indicator_preview });
+        const rows = data.bars ?? [];
+        const offset = scale.scrollPosition();
+        const i = anchor ? rows.findIndex(row => row.time >= anchor.lastTime) : -1;
+        if (index && anchor && anchor.lastTime < rows[0]?.time) return;
+        const right = anchor && i >= 0 ? anchor.offset + i - rows.length + Number(!data.active) : offset;
+        ++this.jump;
+        view.comparing = !!index;
+        panel.dailyAnchor = index ? rows : this.tail.bars;
+        panel.setQuotePrice();
+        this.moving = true;
+        try { panel.render(data, true, right); }
+        finally { this.moving = false; }
+        if (!index) {
+            this.lastFrom = scale.getVisibleLogicalRange()?.from;
+            if (anchor && (i < 0 || anchor.lastTime < rows[0]?.time))
+                void this.seek(anchor.lastTime, anchor);
+            this.scheduleWindow();
+        }
+    }
+
     get ready() { return this.panel.key === this.key; }
     get loading() { return this.backfilling; }
 
@@ -89,7 +119,7 @@ export class ChartViewport {
     }
 
     receive(data?: ChartData) {
-        if (!data || !this.target || data === this.tail) return false;
+        if (this.comparing || !data || !this.target || data === this.tail) return false;
         const previous = this.tail;
         const sameHistory = previous?.revision === data.revision;
         if (previous && this.pointer !== undefined &&
@@ -131,7 +161,7 @@ export class ChartViewport {
     }
 
     private rangeChanged(range: LogicalRange | null) {
-        if (!range || this.moving || !this.ready || !this.tail?.window) return;
+        if (this.comparing || !range || this.moving || !this.ready || !this.tail?.window) return;
         const wentBack = this.lastFrom !== undefined && range.from < this.lastFrom - .01;
         this.lastFrom = range.from;
         if (wentBack && this.displayed?.revision === this.tail.revision && performance.now() - this.lastInput < 200)
@@ -140,9 +170,10 @@ export class ChartViewport {
     }
 
     private scheduleWindow() {
-        if (this.frame || this.reloading || !this.ready) return;
+        if (this.comparing || this.frame || this.reloading || !this.ready) return;
         this.frame = requestAnimationFrame(() => {
             this.frame = 0;
+            if (this.comparing) return;
             const range = this.panel.chart.timeScale().getVisibleLogicalRange();
             if (!range || !this.displayed?.window) return;
             if (this.displayed.revision !== this.tail?.revision) {
@@ -175,7 +206,7 @@ export class ChartViewport {
 
     private visibleHistory(range: LogicalRange) {
         const offset = this.panel.chart.timeScale().scrollPosition();
-        if (this.newest === 0 && offset >= 0) return;
+        if ((this.comparing || this.newest === 0) && offset >= 0) return;
         const { rows, active } = this.panel;
         const last = rows.length - Number(!active);
         const index = (value: number) => Math.max(0, Math.min(last, value));
@@ -220,7 +251,7 @@ export class ChartViewport {
 
     private show(newest: number, oldest: number, preserve = true, position?: ChartPosition) {
         const tail = this.tail;
-        if (!tail) return;
+        if (!tail || this.comparing) return;
         let data = tailForDisplay(tail);
         if (oldest || newest) {
             const bars: Row[] = [];
@@ -316,7 +347,7 @@ export class ChartViewport {
     async seek(time: number, position?: ChartPosition, day?: string) {
         const target = this.target;
         const tail = this.tail;
-        if (!target || !tail?.window || !this.ready) return;
+        if (this.comparing || !target || !tail?.window || !this.ready) return;
         const signal = this.controller.signal;
         const jump = ++this.jump;
         const displayed = this.displayed;
@@ -340,7 +371,7 @@ export class ChartViewport {
     }
 
     private latest() {
-        if (this.ready && this.tail && (this.newest || this.oldest || this.displayed?.revision !== this.tail.revision)) {
+        if (!this.comparing && this.ready && this.tail && (this.newest || this.oldest || this.displayed?.revision !== this.tail.revision)) {
             ++this.jump;
             this.show(0, 0, false);
         }

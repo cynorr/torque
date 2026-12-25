@@ -1,11 +1,11 @@
-# Tag、Filter 与原子特征
+# Tag 与原子特征
 
 - **Backend** `data_service/preferences.py` · `data_service/list_rules.py` · `data_service/features/atomic.py` · `data_service/features/events.py`
-- **Frontend** `ui/src/filters.ts` · `ui/src/tags.ts` · `ui/src/scan.ts` · `ui/src/tag-appearance.ts`
+- **Frontend** `ui/src/board.ts` · `ui/src/tags.ts` · `ui/src/list.ts` · `ui/src/tag-appearance.ts`
 - **Verify** `tests/test_atomic_features.py` · `tests/test_list_rules.py` · `tests/test_earnings_rules_real.py` · `ui/tests/scan.test.mjs`
 - **Shared** [ui-primitives](../shared/ui-primitives.md)
 
-## Tag、Section 与 Filter
+## Tag 与 Section
 
 逐股 Tag 由保存的 atomic feature 和财报倒计时条件计算，可同时匹配多个。每日从当前截面重新计算。
 
@@ -15,9 +15,11 @@ Tag 的用途固定为 Setup、Earnings、Extended、Broken、Under-50 或 Label
 
 Section 支持折叠、内部排序和跨 section 拖拽。新进入 section 的股票放到队首，同 section 内保留人工顺序。允许盘中操作改变 section；本次不新增基于实时 Quote 的形态规则。
 
-Tag 选择和筛选草稿只在当前 Scan 会话生效，切出 Scan 即清空。点击已选 Tag 可取消选择。命名 Tag 数量无固定上限，定义参与每日自动分类。筛选和编辑见 [Tag 与 Filter 编辑](#tag-与-filter-编辑)。
+### 维护规则
 
-Filter 仅改变显示，不移动名单、不改变实时订阅。自动分类与显示筛选使用同一字段目录和相同条件含义。
+从 `data_service/features/atomic.py` 和 `features/events.py` 查事实，从 `list_rules.py` 查匹配和归属。新增条件先定义单位、可见时刻、边界与缺值，补正反例，再按用途决定是否参与分组或淘汰。改变事实时同步本页，改变归属时同步[名单规则](watchlist.md#每日规则)。
+
+服务启动读取 `runtime/preferences.json` 的 `tags`。以 ID 关联行与 Section，保留人工定义、顺序及外观。后端独立计算，界面只显示分组与行内图标。显示偏好写入范围见[接口](../shared/transport.md)。缺少外观时使用默认图案，不写回。
 
 ### Tag 图案与配色
 
@@ -34,11 +36,10 @@ Tag 使用自定义纯线条轮廓，不含字母，不使用具象插画或外�
 | `under50` | 上方波浪水面、下方泳镜，表示价格仍在 SMA50 下方；默认使用 SMA50 红色 |
 | `label` | 中性标签轮廓，作为未绑定专用图案的默认值 |
 
-- 主景线条颜色和背景颜色可调。MA10、MA20、MA50 和无 MA 关联分别取 palette.blue、yellow、red、tagNeutral。例如 Surf-10 / Bounce-10 同为蓝线，Surf-20 为黄线；用户保存的颜色优先。颜色只用于展示。
+- MA10、MA20、MA50 和无 MA 关联分别取 palette.blue、yellow、red、tagNeutral。例如 Surf-10 / Bounce-10 同为蓝线，Surf-20 为黄线；已存颜色优先。颜色只用于展示。
 - 背景可选全透明或极浅毛玻璃；默认极浅灰 **#e5e7eb** 毛玻璃胶囊，无 border。保持低 opacity，主景线条承担识别作用；平台不支持模糊时可呈现极浅灰。
 - List 中图形容器高度为行字体的 **0.9 倍**，宽高比 **1.5**。当前 Web 字体 12px，对应高 **10.8px**、宽 **16.2px**。行内数量与列宽见 [List UI / 行与格式](../shared/ui-primitives.md#行与格式)。
 - 每个新 Tag 都绑定图案与外观；可先用 `label`，以后更换。外观独立于名称、用途和条件，改名不重新推断已保存图案。新增专用图案时更新本表与实现，保持已有 Icon ID 的含义。
-- Tag 编辑草稿提供 **Icon / Line color / Background style / Background color** 和实时 preview。与名称、用途、条件一起 Save / Cancel，不增加单独的保存流程。旧 Tag 仅在前端初始化缺失外观，下次偏好保存持久化，不因打开页面重写偏好。
 
 ## 财报排除
 
@@ -49,18 +50,6 @@ Tag 使用自定义纯线条轮廓，不含字母，不使用具象插画或外�
 Additional Info成功加载缓存后即可计算；财报日程成功提交并更新内存后通知Workbench自动重分类。美东自然日变化也重新计算，不要求当天网络请求成功。失败沿用上次成功缓存，完全无日期则为空；不等待公司资料、历史或远期财报下载，不影响Scan Ready。更新不重跑候选/排名/行情特征，也不执行Refresh的人工状态清理。
 
 此项为最高优先级的机器section；Hidden七天屏蔽、当天人工Discover/Focus保留、Focus自动淘汰以及非候选淘汰后退出仍按上述名单规则执行。机器财报Excluded同样不保存跨日成员身份。财报日程仍为第三方预估，不增加其他来源或额外告警。
-
-## Tag 与 Filter 编辑
-
-- Scan 工具栏依次为 Filters 及条件数、保存的 Tags 和新增按钮。Filters 和 Tags 使用小号字，默认 Tag Neutral，Filters 展开或 Tag 选中时使用 Ink。Tag 单行排列，加号固定在右侧。Setup Tags 在前，Label 居中，Earnings/Extended/Broken/Under-50 在后。工具栏下方留 6 px，Filter 按钮展开编辑区。
-- 数值条件支持 Any / ≥ / ≤ / range；不同条件 AND，分类多选 OR。缺失值匹配 Any 或显式 Missing。Filter 不移动名单、不改变订阅，被筛掉的成员保留底层归属。
-- 新建克隆当前草稿条件，用途默认 Setup；未选 Tag 时从空条件编辑，可保存为新命名 Tag。条件编辑即时预览；Save 保存并折叠，Cancel 恢复。未保存时切 Tag 需明确丢弃，保存失败保留草稿；名单/排序偏好写入不得覆盖未保存的 Filter 草稿。
-- Tag 外观编辑遵循 [Logo / Icon](../shared/ui-primitives.md#logo--icon)，与本章同一份 Tag 草稿一起保存或恢复；外观编辑继续使用已保存条件下的匹配结果。
-- 已保存 Tag 的筛选使用规则结果和保存的条件。条件有改动时，预览按草稿条件判断。保存规则由后端重评已有本地数据，UI 筛选不触发下载。
-
-## 保存契约
-
-36项条件目录（35项形态和1项财报倒计时）仅ui/src/filter-catalog.json一份，前端依此生成条件，后端原样保存filters，不重复检查字段、规则结构、数值边界或选项枚举。后端list_rules.matches_filters执行名单分类，前端filters.ts执行草稿显示筛选，二者共享相同边界/缺失语义。保存值不取整；旧maxExclusive语义保留到主动编辑。Tag草稿不写盘，Save写完整preferences后才更新内存，失败保留草稿；Tag数量、命名、用途、外观和当前选择仍按既有业务约束处理。
 
 ## 1. 共同口径
 
@@ -73,12 +62,12 @@ Additional Info成功加载缓存后即可计算；财报日程成功提交并�
 - ATR20：首 20 个 TR 平均值作为起点，此后 `ATR_t = (19 ATR_(t−1) + TR_t)/20`。
 - EMA、ATR、连续天数、最近事件均使用全部可用历史；可用历史之前的事件不可推断。
 - `k` 表示以 ATR 为单位的距离或跨度。除特别注明外，当前价格距离使用当前 ATR。
-- 数值缺失保留为空，不当作 0。已启用的条件不匹配空值；Any 不排除空值。
+- 数值缺失保留为空，不当作 0。已启用的条件不匹配空值。
 - 窗口统计要求完整窗口及所需指标；已有ADR / MDV / RFL 允许使用不足窗口的现有记录。
 
 ## 2. 基础筛选与连续指标
 
-Price、ADR20、MDV20 属于[候选基础条件](massive.md#独立配置与处理顺序)，不进入 Tag/Filter。RFL 只提供数据和排序。Scan 与 Daily 共用[指标口径](../shared/data-contracts.md#唯一指标口径)。
+Price、ADR20、MDV20 属于[候选基础条件](massive.md#独立配置与处理顺序)，不进入 Tag。RFL 只提供数据和排序。Scan 与 Daily 共用[指标口径](../shared/data-contracts.md#唯一指标口径)。
 
 ## 3. MA arrangement
 
@@ -109,7 +98,7 @@ Price、ADR20、MDV20 属于[候选基础条件](massive.md#独立配置与处�
 
 连续比较使用各日自己的 EMA 带；不受五日窗口限制。当天 `C ≥ band_low` 即重置为 0，包括刚好相等。
 
-不再计算或存储 `EXTENDED` / `BROKEN` flag。举例：用户可把 `broken_k ≤ 1`、`below_days ≥ 2`、`ema20_slope_5d ≤ 0` 保存为 Broken Tag，表示连续跌破至少两日、跌破深度不超过 1 ATR、EMA20 斜率非正。名称不改变公式；这个示例包含斜率等于 0 的情况。
+不再计算或存储 `EXTENDED` / `BROKEN` flag。例如，后端把 `broken_k ≤ 1`、`below_days ≥ 2`、`ema20_slope_5d ≤ 0` 定义为 Broken Tag，表示连续跌破至少两日、跌破深度不超过 1 ATR、EMA20 斜率非正。名称不改变公式；这个示例包含斜率等于 0 的情况。
 
 ## 5. Geometry：方向与速度
 
@@ -176,9 +165,4 @@ Price、ADR20、MDV20 属于[候选基础条件](massive.md#独立配置与处�
 
 ## 9. 字段与匹配契约
 
-- 每个字段都可 Any；数值使用 ≥、≤ 或闭区间，边界包含在内。
-- 同一 Tag 内不同条件 AND，均线分类的多个选项 OR。
-- 列表成员来自现有工作区，筛选不会把全市场 ticker 自动加入列表。
-- 输出共 51 列：11 基础列、5 连续指标、34 数值原子特征、1 均线分类。行情形态条件共35项：34原子数值与1分类。名单额外提供可空整数days_to_earnings，因此界面目录共36项；它来自财报日期与当前美东日期之差，不加入上述行情输出列，不写入日K或历史截面。其数据与分类规则见[List设计](#财报排除)。
-
-筛选控件、Tag 草稿与保存操作统一见 [List UI](../shared/ui-primitives.md#list-ui)。
+不同条件同时成立，分类字段内任选一项。数值上下限包含等号，maxExclusive 指定开上界。无有效条件的 Tag 不参与匹配。财报日期仅在内存补入，见[财报排除](#财报排除)。

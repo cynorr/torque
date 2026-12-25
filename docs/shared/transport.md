@@ -6,7 +6,7 @@
 
 ## HTTP 路由与消息入口
 
-同源 HTTP 提供静态资源和只读图表。`GET /v1/scan?mode=...` 读取指定模式的名单快照。`GET /v1/chart` 接受 `mode`、`symbol`、`timeframe`、`limit`、`page` 或 `at`，`only=1` 只返回指定周期。页编号从最新端的 0 开始，响应窗口带原序列偏移和总根数。未指定 `limit` 时返回完整图表，用于诊断。读接口保持原调度优先级。
+同源 HTTP 提供静态资源和只读图表。`GET /v1/scan?mode=...` 读取指定模式的名单快照。`GET /v1/chart` 接受 `mode`、`symbol`、`timeframe`、`limit`、`page` 或 `at`，`only=1` 只返回指定周期。页编号从最新端的 0 开始，响应窗口带原序列偏移和总根数。未指定 `limit` 时返回完整图表，用于诊断和按键预览。读接口保持原调度优先级。
 
 | 接口 | 内容 |
 | --- | --- |
@@ -14,8 +14,7 @@
 | GET /v1/scan | 当前名单、日期、偏好、模式及适用的实时报价状态 |
 | POST /v1/mode | 按 `mode` 切换 `scan`、`monitor` 或 `review` |
 | POST /v1/scan | 选择日期`{"date":"D"}`；补齐并打开最新可用日`{"generate":true}`；指定日重算只用 CLI |
-| POST /v1/preferences | 同步保存完整Tag/显示偏好 |
-| GET /v1/filter-catalog | 唯一36字段目录 |
+| POST /v1/preferences | 只接受 `activeList` 和 `sort`，额外字段拒绝。Tag 仅返回展示元数据，条件留在后端 |
 | POST /v1/list | 查询、新增、删除、拖动、当日置顶/取消/置顶区调序；两模式共用三列表/主 section 移动 |
 | GET /v1/chart?symbol=PAYS.US&timeframe=1h | 只读图表。`limit` 选择短窗，`timeframe=1d` 只读 Daily |
 | GET /v1/universe、/v1/quotes、/v1/bars、/v1/readiness | Monitor诊断 |
@@ -23,6 +22,8 @@
 | WS /v1/stream | 唯一图表/名单更新通道 |
 
 ## 选择与版本
+
+`index_rows` 独立于 `board`。参考行使用 `index:IXIC` 等图表键，GET 和 WS 只接受当前目录成员。传给 Longbridge 前解析真实代码。参考键不送往 Schwab、公司资料或交易接口。
 
 当前选择及后续更新走 `/v1/stream`。`select` 携带 symbol、timeframe、request_id、mode、source 和短窗 limit，可附 `run_id` 与已缓存周期的 revisions。服务端核对 `run_id` 后立即唤醒发送。Scan 和 Monitor 约 5 Hz 推送图表预览、约 1 Hz 推送名单。Scan 的日线和日内分别使用 daily_revision 和 intraday_revision，日内窗口异步就绪后按版本发送。Review 按版本推送，独立读取周期完成时唤醒发送，无更新时每五秒发心跳。名单推送独立于选中 Symbol，图表更新校验模式、来源、请求和连接身份。
 

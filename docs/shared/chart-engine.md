@@ -1,7 +1,7 @@
 # 图表绘制与交互
 
 - **Backend** `data_service/chart_cache.py` · `data_service/indicators.py`
-- **Frontend** `ui/src/chart.ts` · `ui/src/chart-settings.ts` · `ui/src/chart-candles.ts` · `ui/src/daily-chart-view.ts`
+- **Frontend** `ui/src/chart.ts` · `ui/src/chart-settings.ts` · `ui/src/chart-candles.ts` · `ui/src/daily-chart-view.ts` · `ui/src/chart-viewport.ts` · `ui/src/main.ts`
 - **Verify** `tests/test_charts.py` · `ui/tests/chart.test.mjs`
 - **Shared** [ui-primitives](ui-primitives.md) · [chart-history](chart-history.md)
 
@@ -68,6 +68,10 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 - Hold unmodified **F** outside text editing/IME to fit the visible candles vertically using native price autoscale with `NATIVE_PRICE_MARGINS`. Pan with the usual horizontal gestures to browse history and fit each newly visible window. Candle spacing stays fixed. Release F to restore the normal Daily anchor and scale at the current horizontal position.
 - The preview is read-only. Hover and OHLC inspection remain available. Reset, symbol/mode/date changes, window blur or page hiding end the preview. F takes effect when pressed outside an active pointer drag. Repeated keydown events are ignored.
 
+### Hold Q
+
+Scan 和 Monitor 中按住 Q 临时在 Daily 查看 [IXIC](../domains/watchlist.md#index)。仅当参考目录包含 IXIC 时启用。保持名单选择、分时与 WS 订阅，每次读取本机完整日线快照，以覆盖预热窗口以外的日期并取得最新盘中状态。按键和拖动可按任一顺序开始，复用同一时间轴和指针，松开按浏览到的日期恢复，F 独立控制纵向范围。预览图不接受交易或提醒编辑。松键、换股、切模式或日期、失焦和隐藏页面均取消未完成请求并恢复。输入区、组合键与重复按键不触发。
+
 ### Daily candle overflow
 
 - In the normal Daily view, draw candles using the shared body and wick opacity inside the price pane. Continue the out-of-pane portions using the same up/down color and multiply their opacity by the overflow opacity above. Real OHLC stays available on hover, including for candles fully outside the price pane. The F preview draws the fitted price pane only.
@@ -94,7 +98,7 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 - Scan, Monitor and Holdings share the independent current `.US` Additional Info lookup. Historical Scan does not display historical company metadata. Data sources, Python name cleanup, optionality, refresh and earnings wording/date selection are maintained only in [Additional Info](../domains/additional-info.md); selecting or reading a chart never fetches it.
 - Intraday Price and the [Monitor Schwab quote block](../domains/orders.md#trade-ticket) share a slot centered on the Daily symbol's horizontal centerline. Price uses the symbol's **28px** style and displays `quote.latest` in Monitor and the Intraday close in Review. Market Cap uses black **11px** text and a compact amount. Its text bottom aligns with Daily ADR20 and MDV20. Period controls have equal gaps to the Price or quote block above and the Market Cap row below. Optional Longbridge Sell/Bid and Buy/Ask pills share the Market Cap row. Reset view & go to latest is at the far right. The ET clock is in the [List header](ui-primitives.md#宽度与视觉).
 - Only Daily displays ADR20 and MDV20, using the same formulas in both modes: recent up to 20 completed records, mean `(H-L)/L×100` and median `turnover`. Missing turnover within that window leaves MDV20 unavailable; do not substitute close×volume or silently skip missing values. MDV20 follows the shared [amount formatting rules](ui-primitives.md#金额格式). Available Sell/Bid and Buy/Ask quotes remain optional.
-- Chart legends, the List Tag/Filter labels and List column titles share a **4px** label-box-to-rule gap (`--label-rule-gap`). The Monitor Intraday legend uses 12px lines to fit below Market Cap at minimum chart width. The other legends and column titles use 16px lines.
+- Chart legends and List column titles share a **4px** label-box-to-rule gap (`--label-rule-gap`). The Monitor Intraday legend uses 12px lines to fit below Market Cap at minimum chart width. The other legends and column titles use 16px lines.
 - EMA/SMA legends pair colored line swatches with concise labels: EMA 10, EMA 20, and SMA 50 for Daily or SMA 65 for Intraday. They do not show current indicator values; unavailable indicator lines and legends remain absent.
 - OHLC sits immediately below the aligned black horizontal border on each chart, at **15px**. ADR20 and MDV20 in the Daily header also use **15px**. The MDV20 unit shares the title's muted gray and is baseline aligned at **13px** with **2px** of space after the number. OHLC fields stay together and wrap on narrow panels. Native chart axes use **12px**. Other small labels use **11px**, list values use **12px** and body text uses **13px**.
 - Range is `(H-L)/L × 100%`. H/L values and Range value are black; other labels and values retain their original color.

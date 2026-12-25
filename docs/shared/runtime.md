@@ -154,4 +154,4 @@ Scan 和 Review 共用成熟时间。日期下拉列出已生成的 Scan 截面�
 .venv/bin/python -m data_service massive --force
 ```
 
-它重新获取目标交易日的两年 split 窗口、核对并按需构建 SQLite、重新生成最新日候选与特征。有效 raw Daily 保留；同日重算以人工状态为分类基础，不清空名单。完成后按原启动命令启动服务。普通 Refresh 会清理当日人工调整并重新分类，数据准备继续跳过 Ready 步骤；Tag 在页面保存时已经本地重新分类，无需上述命令。
+它重新获取目标交易日的两年 split 窗口、核对并按需构建 SQLite、重新生成最新日候选与特征。有效 raw Daily 保留；同日重算以人工状态为分类基础，不清空名单。完成后按原启动命令启动服务。普通 Refresh 会清理当日人工调整并重新分类，数据准备继续跳过 Ready 步骤。[Tag 定义](../domains/filters.md#维护规则)由后端启动加载。

@@ -45,17 +45,19 @@
 - 图表之间保留 12px 间距，图表组与 List 之间共用一个 12px 分隔条。拖动时各图等宽。打开页面、切模式或双击分隔条回到按内容计算的默认宽度。
 - 三种模式复用同一个 List 顶栏与分界线，分界高度与图表共用。Search 在模式区与右侧时钟区之间，左侧间距是右侧的两倍，右侧至少留 16 px。输入区宽 112–144 px，使用灰色放大镜和单条灰色底线，聚焦时保留同一外观及文字光标。Scan 和 Review 在顶栏与原有导航之间留白，Monitor 在顶栏下排列 Holdings 标题和列名。Scan 和 Monitor 的观察名单列头固定在各自滚动区顶部。见 [Chart UI](chart-engine.md#headers-and-information)。
 - ET 时钟位于 List 右上角，与模式按钮同排居中。使用 12px、26px 行高和右侧 12px 内距。Scan 和 Monitor 使用 view.server_time，Review 使用本机时间。
-- 名单按钮、组标题与 Holdings 的计数使用独立的 10 px 黑色常规字。Scan 结果数紧跟等宽模式按钮，Monitor Focus 结果数紧跟 Symbol 列头。Filter 条件数继承 Filter 按钮的字号和颜色。
+- 名单按钮、组标题与 Holdings 的计数使用独立的 10 px 黑色常规字。Scan 结果数紧跟等宽模式按钮，Monitor Focus 结果数紧跟 Symbol 列头。
 
 ## 模式布局
 
+[参考区 Index](../domains/watchlist.md#index) 复用名单行和折叠导航，位置固定在 Focus 各组之前。
+
 | 模式 | 名单 | 数据与控件 |
 | --- | --- | --- |
-| Scan | Discover / Research / Focus / Excluded | 本地 Massive Daily、Alpaca 日内、日期、Refresh、RFL 排序、名单操作、Tag/Filter |
+| Scan | Discover / Research / Focus / Excluded | 本地 Massive Daily、Alpaca 日内、日期、Refresh、RFL 排序、名单操作、只读 Tag |
 | Monitor | 上卡为模式工具栏和 Holdings，下卡为 Focus | 实时 Daily/Intraday、Search、名单行操作 |
 | Review | Trades / Focus | 独立就绪的历史双图、Search、Refresh。见 [Review](../domains/review.md) |
 
-- [Research](../domains/watchlist.md#research) 用目标日、来源发布时间（ET）、覆盖和屏蔽数量替换筛选区。From GPT、From Gemini 分组，角标统计可见来源行数。沿用 Symbol 行宽，Setup 与 List 占用 RFL 与 Tag 列，显示形态、归属或冲突原因。折角展开依据、反证、开盘撤销、确认、失效、到期和批次。控件为英文，研究内容保留原文。
+- [Research](../domains/watchlist.md#research) 在列头上方显示目标日、来源发布时间（ET）、覆盖和屏蔽数量。From GPT、From Gemini 分组，角标统计可见来源行数。沿用 Symbol 行宽，Setup 与 List 占用 RFL 与 Tag 列，显示形态、归属或冲突原因。折角展开依据、反证、开盘撤销、确认、失效、到期和批次。控件为英文，研究内容保留原文。
 
 - 三个模式共用 Section 和 Holdings 的标题样式。悬停底色左端以直角贴齐名单面板左缘，右端以半圆收尾。标题和明细折角共用左侧列，明细折角略靠右。标题文字、Symbol 文字及没有明细的行保持同一起点。Section 以标题行和间距区分。
 
@@ -102,7 +104,7 @@
 | Muted / 已触发灰 | Triggered Alert 线与操作控件 |
 | Pane Divider / 分隔线灰 | Chart pane 分界线和 Holdings Total 上沿 |
 
-“亮蓝”目前就是 Blue，没有独立的第二个高饱和蓝。主红、回撤深红、下跌文字红和下跌柱红是不同用途；讨论改色时使用上表的完整名字。涨跌文字在强蓝/深红状态底色上沿用白字，不能强行保留红绿而降低可读性。用户保存的 Tag 自定义颜色优先于默认值。
+“亮蓝”目前就是 Blue，没有独立的第二个高饱和蓝。主红、回撤深红、下跌文字红和下跌柱红是不同用途；讨论改色时使用上表的完整名字。涨跌文字在强蓝/深红状态底色上沿用白字，不能强行保留红绿而降低可读性。已存 Tag 颜色优先于默认值。
 
 ## Logo / Icon
 
@@ -124,7 +126,7 @@
 | Discover 行操作 | 轮廓垃圾桶 | Hide：人工屏蔽七个自然日 |
 | Focus / Hidden 行操作 | 列表轮廓和向外箭头 | Release：移出 Focus 或结束人工屏蔽 |
 | Focus / Holdings 自动报警 | 圆形按钮，启用时为铃铛，暂停时为红色斜杠铃铛，铃身轮廓在斜杠两侧留出细缝 | 仅在行选中、悬停或获得焦点时显示启用图案。暂停图案持续显示。两种状态共用一个位置 |
-| Section 新增股票 / 新建 Tag | `+` | 按所在控件明确新增目标 |
+| Section 新增股票 | `+` | 按所在控件明确新增目标 |
 | Section / Holdings / 交易明细 | 细线折角 `>`，展开时朝下。标题折角用 Ink，Symbol 明细折角小一档并向右移 3 px | 点击切换折叠状态 |
 | Daily / Intraday | `↦` | Reset view & go to latest，重置本图；R 重置全部可见图，见 [Chart 交互](chart-engine.md#mouse-zoom-and-periods) |
 | 局部 Warning | 轮廓圆圈内的 `!`，暖黄色 | 就地查看原因，交互见 [Warning](#warning) |
@@ -132,7 +134,7 @@
 - 垃圾桶保持简单线性轮廓；当前 Web 行按钮为 **24×24px**，图形 **16×16px**，默认灰色，hover 时使用浅红背景与红色线条。键盘 focus 也可显示行操作。原生端需单独适配触摸操作区域与可见性。
 - Warning 感叹号复用同一极简轮廓：Web 图形 16×16px、1px 边框，边框 #b58722、文字 #a47614，圆角 50%。
 - 置顶箭头位于原有行操作左侧，按钮之间留 **10px** 空隙；Web 置顶/垃圾桶按钮为 **24×24px**，图形 **16×16px**。未置顶时 hover/键盘 focus 可见，置顶后持续显示蓝色，并提供 Unpin 名称和 pressed 状态。
-- 操作使用完整的英文说明和可访问名称，不能仅靠垃圾桶或 `+` 猜测结果。Tag 定义的 Delete 当前是文字按钮，与名单行的垃圾桶操作不同。
+- 操作使用完整的英文说明和可访问名称，不能仅靠垃圾桶或 `+` 猜测结果。
 
 ### 品牌与平台实现
 
@@ -140,5 +142,5 @@
 - `ui/public/brand/torque.svg` 是透明矢量原稿，也是浏览器标签图标。`torque-transparent.png` 保留透明位图原稿。`torque-dock.png` 是 1024×1024 的纯白底 Dock 图标。蓝金主体保留原比例并水平居中，左右各留 32px，整体较垂直居中位置下移 48px。manifest 将此文件声明为 `maskable`，Safari 的触控图标声明共用此文件。
 - 从本机 HTTP 服务在 Safari 里使用「添加到程序坞」。在现有 App 的「设置 → 通用」点击图标，选择 `torque-dock.png` 可手动更新 Dock 图标。通过「显示导航控制」控制窗口工具栏。独立窗口的名称也显示在该 App 激活时的 macOS 菜单栏中。
 - 关闭图表供应商的画布 Logo；第三方 LICENSE/NOTICE 和 attribution 保留在独立静态 `/licenses.html` 页面。
-- 当前 Web 的 Tag 图案与默认外观集中在 `ui/src/tag-appearance.ts`，列表和编辑 preview 共用；样式在 `ui/public/style.css`，行操作在 `ui/src/list.ts`，持仓图标在 `ui/src/schwab-holdings.ts`，图表按钮在 `ui/public/index.html`。保存字段契约见[筛选与保存](../domains/filters.md#保存契约)。
+- 当前 Web 的 Tag 图案与默认外观集中在 `ui/src/tag-appearance.ts`；样式在 `ui/public/style.css`，行操作在 `ui/src/list.ts`，持仓图标在 `ui/src/schwab-holdings.ts`，图表按钮在 `ui/public/index.html`。保存字段契约见[Tag 维护](../domains/filters.md#维护规则)。
 - SVG path、viewBox、CSS、blur 和 `title` 属于当前 Web 实现。Android 为后续目标，iOS 可选。迁移到原生端时复用图案含义、轮廓和已保存外观，按平台适配密度与触摸交互；不把 Web px、DOM 或 hover 当成原生端实现契约。

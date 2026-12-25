@@ -27,13 +27,13 @@
 ### M Manual Scan
 
 ```text
-在当前 Torque worktree 只讨论 M。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/manual.md。用一个遗漏案例说明从基础资格到榜单、Excluded、Focus 淘汰分别发生什么。讨论 Higher Lows、Bounce、Extended 和 100k 资金下 ADR/MDV 的边界。请把已有明确依据、可先改善的可见性、尚需对照验证的规则分列，指出最值得先确定的一处。暂不展开 ETF、Bot 和图表开发。只读，不改配置、名单或文件。
+在当前 Torque worktree 只讨论 M。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/manual.md。从 NUVB 榜外案例开始，先定独立结构复查怎样与原榜去重和对照。讨论 Higher Lows、Bounce、Extended 和 100k 资金下 ADR/MDV 的边界。请把已有明确依据、可先改善的可见性、尚需对照验证的规则分列，指出最值得先确定的一处。暂不展开 ETF、Bot 和图表开发。只读，不改配置、名单或文件。
 ```
 
 ### U ETF
 
 ```text
-在当前 Torque worktree 只讨论 U。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/etf.md。讨论哪些 ETF 可以进入人工 Scan、哪些能被研究推荐、哪些只作参考，逐项处理单股、杠杆、反向和身份不明品种。给出白名单范围、数量依据、Additional Info 最小字段，以及如何验证不挤出股票候选。只读，不填写正式白名单、不改筛选或交易权限。
+在当前 Torque worktree 只讨论 U。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/etf.md。先核对卡内八只草案和 Gemini 备选，再讨论哪些 ETF 可以进入人工 Scan、哪些能被研究推荐、哪些只作参考，逐项处理单股、杠杆、反向和身份不明品种。给出白名单范围、数量依据、Additional Info 最小字段，以及如何验证不挤出股票候选。只读，不填写正式白名单、不改筛选或交易权限。
 ```
 
 ### C torque-chart
@@ -56,10 +56,10 @@
 
 ## 2 · 选股与结构验证
 
-### B 大盘
+### B 市场背景研究
 
 ```text
-在当前 Torque worktree 只讨论 B。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/market.md。以 KK 和 Martin 的证据为起点，讨论 Monitor 最少需要哪些市场信息。区分 IXIC、代理基金、QQQ/IWM、个人关注的 Gold，以及选股时使用行业 ETF 的额外价值。给出最简方案和可验证的备选，注明尚缺的品种定义和数据权限。只读，不加订阅、不改界面、不决定交易白名单。
+在当前 Torque worktree 只讨论 B 的剩余研究。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/market.md。以已实现的 Index 为参照，设计无背景、Nasdaq、QQQ + IWM、再加行业代表的同预算比较。只读，不加订阅、不改名单或选股规则。
 ```
 
 ### S scan-bot

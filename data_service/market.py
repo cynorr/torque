@@ -36,6 +36,7 @@ class MarketService:
     def __init__(self, tickers, runtime: Path, broker=None, calendar=None, clock=None, *, bars_path=None, alerts=None, intraday=False):
         self.tickers = tickers
         self.holdings_symbols = []
+        self.index_symbols = []
         self.quote_symbols = []
         self.symbols = [t.symbol for t in tickers]
         self.runtime, self.broker = runtime, broker
@@ -80,6 +81,11 @@ class MarketService:
         self.tickers = tickers
         self._update_symbols()
 
+    def update_indices(self, symbols):
+        if self.index_symbols != symbols:
+            self.index_symbols = symbols
+            self._update_symbols()
+
     def update_holdings(self, symbols):
         symbols = list(symbols)
         if symbols != self.holdings_symbols:
@@ -98,7 +104,7 @@ class MarketService:
             self.quotes.set_symbols(self.symbols, self.quote_symbols)
 
     def _update_symbols(self):
-        symbols = list(dict.fromkeys([t.symbol for t in self.tickers] + self.holdings_symbols))
+        symbols = list(dict.fromkeys([t.symbol for t in self.tickers] + self.holdings_symbols + self.index_symbols))
         removed = set(self.symbols) - set(symbols)
         added = set(symbols) - set(self.symbols)
         self.symbols = symbols

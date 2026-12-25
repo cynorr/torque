@@ -1,16 +1,11 @@
 import { chartSymbol, researchSections, researchStatus, rowId } from '../public/research.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { matchesFilters, sliderValues } from '../public/filters.js';
-import { withSavedTag, tagChanged, tagRole } from '../public/tags.js';
 import { scanProgress, selectionRequest, extendedQuote, mdvText } from '../public/types.js';
 import { collapseKey, growthValue, listColumns, listSections, sectionKey } from '../public/board.js';
-import { matchesTag, ScanControls } from '../public/scan.js';
+import { ScanControls } from '../public/scan.js';
 import { Watchlist } from '../public/list.js';
 import { extendedPercentText } from '../public/symbol-row.js';
-import { tagAppearance } from '../public/tag-appearance.js';
-const catalog = JSON.parse(readFileSync(new URL('../src/filter-catalog.json', import.meta.url)));
 
 test('extended prices use the same server-selected latest quote as the chart', () => {
     const pre = { last_price: 11, timestamp: 100, trade_session: 'Pre' };
@@ -88,72 +83,13 @@ test('scan progress hides Ready and shows only target-date preparation or errors
     assert.equal(scanProgress(state).warning, 'Pipeline status could not be saved');
 });
 
-test('all 36 conditions have unique fields and numeric slider stops', () => {
-    assert.equal(catalog.length, 36);
-    assert.equal(new Set(catalog.map(field => field.key)).size, 36);
-    for (const field of catalog.filter(field => field.type === 'number')) {
-        const values = sliderValues(field, [], {});
-        assert.ok(values.length > 1 && values.includes(field.default));
-        assert.deepEqual(values, [...values].sort((a, b) => a - b));
-    }
-});
-
-test('signed numeric boundaries are inclusive, conjunctive and reject active missing/nonfinite values', () => {
-    const filters = { extended_k: { min: -1, max: 0 }, below_days: { max: 3 } };
-    assert.ok(matchesFilters({ extended_k: -1, below_days: 3 }, filters));
-    assert.ok(matchesFilters({ extended_k: 0, below_days: 0 }, filters));
-    assert.equal(matchesFilters({ extended_k: 0, below_days: 4 }, filters), false);
-    assert.equal(matchesFilters({ extended_k: null, below_days: 0 }, filters), false);
-    assert.ok(matchesFilters({}, { extended_k: {} }));
-    assert.equal(matchesFilters({ extended_k: Infinity }, { extended_k: { min: 0 } }), false);
-    assert.equal(matchesFilters({ extended_k: 10 }, { extended_k: { min: 5, max: 10, maxExclusive: true } }), false);
-});
-
-test('MA classification options are OR within a field and AND with numeric conditions', () => {
-    const filters = { ma_arrangement: { values: ['ema10_lead', 'ema20_lead'] }, below_days: { max: 2 } };
-    assert.ok(matchesFilters({ ma_arrangement: 'ema10_lead', below_days: 2 }, filters));
-    assert.ok(matchesFilters({ ma_arrangement: 'ema20_lead', below_days: 1 }, filters));
-    assert.equal(matchesFilters({ ma_arrangement: 'ema20_lead', below_days: 3 }, filters), false);
-    assert.equal(matchesFilters({ ma_arrangement: 'under50', below_days: 0 }, filters), false);
-    assert.ok(matchesFilters({ ma_arrangement: 'missing' }, { ma_arrangement: { values: ['missing'] } }));
-});
-
-test('sliders cover outliers and preserve saved fractional thresholds in display units', () => {
-    const distance = catalog.find(field => field.key === 'extended_k');
-    assert.ok(sliderValues(distance, [{ extended_k: -21.5 }], {}).includes(-22));
-    assert.ok(sliderValues(distance, [], { min: 12.345678 }).includes(12.345678));
-});
-
-test('draft edits leave saved filters intact until explicit save, and cancellation restores them', () => {
-    const saved = { id: 'surf', name: 'Surf', filters: { below_days: { max: 2 } } };
-    const draft = structuredClone(saved);
-    draft.filters.below_days.max = 1;
-    assert.ok(tagChanged(saved, draft));
-    const result = withSavedTag([saved], draft);
-    assert.equal(result[0].filters.below_days.max, 1);
-    assert.equal(saved.filters.below_days.max, 2);
-    assert.equal(tagChanged(saved, structuredClone(saved)), false);
-});
-
-test('new Tags have independent filters, unique names and no fixed count limit', () => {
-    const tags = [{ id: 'surf', name: 'Surf-10', filters: { below_days: { min: 2 } } }];
-    const result = withSavedTag(tags, { id: 'new', name: ' Bounce ', filters: tags[0].filters });
-    assert.equal(result[1].name, 'Bounce');
-    result[1].filters.below_days.min = 5;
-    assert.equal(tags[0].filters.below_days.min, 2);
-    assert.throws(() => withSavedTag(result, { id: 'other', name: 'bounce', filters: {} }));
-    const ten = Array.from({ length: 10 }, (_, i) => ({ id: String(i), name: String(i), filters: {} }));
-    assert.equal(withSavedTag(ten, { id: 'new', name: 'New', filters: {} }).length, 11);
-});
-
-
 test('setup sections preserve Tag order; renamed negative and helper labels remain outside setup sections', () => {
     const tags = [
-        { id: 'first', name: 'Surf-20', role: 'setup', filters: {} },
-        { id: 'negative', name: 'Too far', role: 'extended', filters: {} },
-        { id: 'under', name: 'Below long MA', role: 'under50', filters: {} },
-        { id: 'helper', name: 'Higher lows', role: 'label', filters: {} },
-        { id: 'second', name: 'Bounce-10', role: 'setup', filters: {} },
+        { id: 'first', name: 'Surf-20', role: 'setup' },
+        { id: 'negative', name: 'Too far', role: 'extended' },
+        { id: 'under', name: 'Below long MA', role: 'under50' },
+        { id: 'helper', name: 'Higher lows', role: 'label' },
+        { id: 'second', name: 'Bounce-10', role: 'setup' },
     ];
     assert.deepEqual(listSections(true, 'focus', tags).map(section => section.id), ['first','second','unclassified']);
     const excluded = listSections(true, 'excluded', tags);
@@ -162,74 +98,6 @@ test('setup sections preserve Tag order; renamed negative and helper labels rema
     assert.equal(excluded[3].name, 'Under-50');
     assert.deepEqual(listSections(false, 'discover', tags).map(section => section.list), ['focus','focus','focus']);
     assert.equal(sectionKey({ status: 'focus', section: 'second', tags: ['first','second'] }), 'focus:second');
-    assert.equal(tagRole(tags[1]), 'extended');
-    assert.equal(tagRole(tags[2]), 'under50');
-    assert.equal(tagRole({ id: 'under', name: 'Under-50', filters: {} }), 'under50');
-    assert.equal(tagRole({ id: 'under', name: 'Under-50', role: 'label', filters: {} }), 'label');
-});
-
-test('saved Tag filtering uses computed matches; draft preview requires the edited conditions', () => {
-    const tag = { id: 'surf', name: 'Surf', filters: { below_days: { max: 1 } } };
-    const row = { tags: ['surf'] };
-    assert.ok(matchesTag(row, tag));
-    assert.equal(matchesTag(row, tag, false), false);
-    assert.ok(matchesTag({ below_days: 1 }, tag, false));
-    assert.equal(matchesTag({ tags: ['other'], below_days: null }, tag), false);
-    assert.ok(tagChanged(tag, { ...tag, role: 'label' }));
-});
-
-test('appearance edits save independently, survive renaming, and preserve computed filter members', () => {
-    const saved = { id: 'surf', name: 'Surf-20', filters: { below_days: { max: 1 } } };
-    saved.appearance = tagAppearance(saved);
-    assert.equal(saved.appearance.icon, 'surf');
-    assert.equal(saved.appearance.color, '#e4b400');
-    const draft = structuredClone(saved);
-    draft.appearance.color = '#123456';
-    draft.appearance.background = 'transparent';
-    assert.ok(tagChanged(saved, draft));
-    const result = withSavedTag([saved], { ...draft, name: 'My setup' })[0];
-    assert.deepEqual(result.appearance, draft.appearance);
-    assert.equal(tagAppearance(result).icon, 'surf');
-    assert.equal(saved.appearance.color, '#e4b400');
-    const controls = Object.create(ScanControls.prototype);
-    controls.enabled = true;
-    controls.activeTag = saved.id;
-    controls.holdingSymbols = new Set();
-    controls.preferences = { activeList: 'focus', sort: 'default', tags: [saved] };
-    controls.draft = draft;
-    const row = { status: 'focus', tags: ['surf'] };
-    assert.deepEqual(controls.visible([row]), [row]);
-    draft.filters.below_days.max = 2;
-    assert.deepEqual(controls.visible([row]), []);
-});
-
-test('Scan selection and an open draft end when switching modes', () => {
-    const controls = Object.create(ScanControls.prototype);
-    controls.render = () => {};
-    controls.session = 0;
-    const date = { options: [], value: '' };
-    const filter = {}, navigation = {};
-    const nodes = { 'scan-controls': filter, 'scan-navigation': navigation, 'scan-date': date };
-    const data = { board: [{ symbol: 'VISIBLE.US', status: 'focus', adr20: 5 }], dates: [],
-        preferences: { activeList: 'focus', sort: 'default', tags: [{ id: 'tag', name: 'Tag', filters: { adr20: { min: 10 } } }] } };
-    globalThis.document = { getElementById: id => nodes[id] };
-    try {
-        controls.update({ ...data, app_mode: 'scan' });
-        controls.activeTag = 'tag'; controls.resetDraft();
-        controls.draft.filters.adr20.min = 11;
-        controls.editorOpen = true;
-        assert.deepEqual(controls.visible(data.board), []);
-        controls.update({ ...data, app_mode: 'monitor' });
-        assert.equal(filter.hidden, true);
-        assert.equal(navigation.hidden, true);
-        assert.deepEqual(controls.visible(data.board), data.board);
-        controls.update({ ...data, app_mode: 'scan' });
-        assert.equal(controls.activeTag, null);
-        assert.equal(controls.editorOpen, false);
-        assert.deepEqual(controls.draft.filters, {});
-        assert.equal(controls.preferences.tags.length, 1);
-        assert.deepEqual(controls.visible(data.board), data.board);
-    } finally { delete globalThis.document; }
 });
 
 test('the Tag track is shared by both modes and MDV20 uses rounded compact amounts', () => {
@@ -269,7 +137,7 @@ test('Research keeps per-source rows on one chart and respects the original Scan
     const rows = ['GPT', 'Gemini'].map(source => ({ symbol: 'A.US', ticker: 'A', source, status: 'research', section: source }));
     rows.push({ ...rows[0], symbol: 'B.US', ticker: 'B', reason: 'extended', section: 'GPT-excluded' });
     Object.assign(scan, { enabled: true, researchOpen: true, research: { rows }, holdingSymbols: new Set(),
-        draft: { filters: { close: { min: 99 } } }, preferences: { activeList: 'discover', sort: 'rfl1m', tags: [] } });
+        preferences: { activeList: 'discover', sort: 'rfl1m', tags: [] } });
     const board = [{ symbol: 'X.US', status: 'discover', close: 100 }];
     assert.equal(scan.activeList, 'research');
     assert.deepEqual(scan.visible(board), rows);

@@ -4,7 +4,7 @@ import { listMinimumWidth } from './symbol-row.js';
 const LIST_WIDTH_ALLOWANCE = 16;
 export function initLayout() {
     const root = $('workspace');
-    const toolbars = Array.from(root.querySelectorAll('.list-heading, .scan-navigation, .list-tools, .holdings-heading'));
+    const toolbars = Array.from(root.querySelectorAll('.list-heading, .scan-navigation, .holdings-heading'));
     let listRatio = null, watchlistWidth = 0, holdingsWidth = 0;
     function widths() {
         const count = root.querySelectorAll('.chart-panel:not([hidden])').length;
@@ -49,7 +49,12 @@ export function initLayout() {
     });
     new ResizeObserver(() => paint()).observe(root);
     paint();
-    return { setMode(mode) {
+    return { setIntraday(visible) {
+            if ($('intraday-panel').hidden === !visible)
+                return;
+            $('intraday-panel').hidden = $('chart-gap').hidden = !visible;
+            paint();
+        }, setMode(mode) {
             if (root.dataset.mode === mode)
                 return;
             root.dataset.mode = mode;

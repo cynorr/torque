@@ -46,6 +46,8 @@ export class ChartHistory {
         if (!symbols)
             return;
         for (const [symbol, snapshot] of symbols) {
+            if (symbol.startsWith('index:'))
+                continue;
             if (daily !== undefined && snapshot.charts['1d']?.revision !== daily)
                 delete snapshot.charts['1d'];
             const revision = typeof intraday === 'number' ? intraday : intraday?.[symbol];
@@ -134,12 +136,14 @@ export class ChartHistory {
     }
     async read(target, signal, page = 0, at) {
         const { mode, symbol, timeframe, historyId, only } = target;
-        const query = new URLSearchParams({ mode, symbol, timeframe, limit: String(CHART_WINDOW_BARS) });
+        const query = new URLSearchParams({ mode, symbol, timeframe });
+        if (page !== 'full')
+            query.set('limit', String(CHART_WINDOW_BARS));
         if (only)
             query.set('only', '1');
         if (at !== undefined)
             query.set('at', String(at));
-        else if (page)
+        else if (page && page !== 'full')
             query.set('page', String(page));
         const response = await fetch('/v1/chart?' + query, { cache: 'no-store', signal });
         if (!response.ok)

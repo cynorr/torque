@@ -29,6 +29,7 @@ for symbol, row in d['rows'].items():
 
 | 要回答的问题 | 文件与读取位置 | 详细规则 |
 | --- | --- | --- |
+| 市场参考 | `index.json` → 有序 ticker，缺文件时用[默认值](watchlist.md#index)。行情见 Longbridge，IXIC 对应 `.IXIC.US` | [市场参考](longbridge.md#定位与范围) |
 | Focus 有谁、什么顺序和分组 | `days/<T>/workspace.json` → `orders.focus`、`statuses[ticker].section`、`pinned`。T 取实际存在该文件的最新日期 | [名单归属](watchlist.md#三个列表) |
 | Section 名称和标签条件 | `preferences.json` → `tags[]` 按 `id` 取 `name`，`unclassified` 为未分类 | [Tag 与分组](filters.md#tagsection-与-filter) |
 | 最新价、高低、量比、Monitor 参考值和开放 K 线 | `snapshots/market.json` → `symbols[symbol]` | [行情字段](#行情快照) |

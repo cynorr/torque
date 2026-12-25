@@ -10,7 +10,7 @@ from data_service.calendar import TradingCalendar
 from data_service.indicators import adr_mdv, daily_summary
 from data_service.massive.history import day_start, latest_completed_date
 from data_service.massive.settings import load_config
-from data_service.preferences import CATALOG, validate_preferences
+from data_service.preferences import validate_preferences
 from data_service.scan import build_day, workspace_scope
 from data_service.storage import connect_readonly, read_bars
 
@@ -83,9 +83,7 @@ def test_features_only_cover_real_candidates_and_retained_members(real_scan):
 
 def test_saved_real_tags_keep_shape_filters():
     preferences = json.loads((RUNTIME / 'preferences.json').read_text())
-    assert len(CATALOG) == 36 and all(field['group'] != 'Market' for field in CATALOG)
     saved = validate_preferences(deepcopy(preferences))
     assert preferences['tags']
     for original, tag in zip(preferences['tags'], saved['tags']):
         assert tag['filters'] == original['filters']
-        assert tag['filters'].keys() <= {field['key'] for field in CATALOG}

@@ -71,6 +71,7 @@ export class TradeLines implements ISeriesPrimitive {
     }
     private stop(event: PointerEvent) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
     update(values: TradeLine[], selected = '') {
+        if (this.panel.dailyView?.comparing) values = [];
         this.selected = selected;
         if (this.drag && this.drag.key !== selected) this.endDrag(false);
         const keys = new Set(values.map(v => v.key));

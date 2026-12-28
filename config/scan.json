@@ -1,5 +1,6 @@
 {
-  "exclude_etfs": true,
+  "etf": {"minimum_adr20_percent": 2, "minimum_mdv20_usd": 15000000},
+  "leveraged_etf": {"minimum_adr20_percent": 4, "minimum_mdv20_usd": 30000000},
   "minimum_daily_bars": 50,
   "minimum_mdv20_usd": 15000000,
   "minimum_adr20_percent": 4,

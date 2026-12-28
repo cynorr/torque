@@ -11,6 +11,7 @@ import sqlite3
 import time
 from zoneinfo import ZoneInfo
 
+from .etfs import FUNDS, VERIFIED_ON
 from .nasdaq import Nasdaq, SCREENER, EARNINGS, parse_companies, parse_earnings, RequestFailure
 
 ET = ZoneInfo('America/New_York')
@@ -106,6 +107,8 @@ class AdditionalInfo:
                 'earnings_updated_at': max(self.days.values(), default=None), 'errors': dict(self.errors)}
 
     def next_earnings(self, symbol, today):
+        if symbol.removesuffix('.US') in FUNDS:
+            return None
         return min((event for event in self.events.get(symbol, [])
                     if not event['reported'] and event['date'] >= today),
                    key=lambda event: event['date'], default=None)
@@ -127,6 +130,19 @@ class AdditionalInfo:
                     yield offset
 
     def info(self, symbol):
+        fund = FUNDS.get(symbol.removesuffix('.US'))
+        if fund:
+            parent = fund.get('underlying')
+            if parent:
+                kind = 'Sector' if parent in FUNDS else 'Single-stock'
+                sector = f"{fund['multiple']}x Daily {kind} ETF"
+                industry = f"{parent} · {FUNDS[parent]['exposure']}" if parent in FUNDS else parent
+            else:
+                sector, industry = 'ETF', fund['exposure']
+            return dict(symbol=symbol, company_name=fund['name'], sector=sector, industry=industry,
+                        market_cap=None, earnings={'last': None, 'next': None},
+                        companies_updated_at=None, companies_stale=False, earnings_updated_at=None,
+                        etf={**fund, 'verified_on': VERIFIED_ON}, server_time=int(self.now()))
         today = datetime.fromtimestamp(self.now(), ET).date()
         company = self.companies.get(symbol, {})
         events = self.events.get(symbol, [])

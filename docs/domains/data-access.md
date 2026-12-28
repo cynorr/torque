@@ -39,7 +39,7 @@ for symbol, row in d['rows'].items():
 | Alpaca 离线 SIP 原始分时 | `alpaca/bars.sqlite3` → `raw_5m`、`raw_1m`、`coverage` | [读取和补数](alpaca.md) |
 | Review 复盘状态 | `review/review.sqlite3` → `trade_markers`、`searches`、`metadata`、`windows` | [复盘](review.md#准备与存储) |
 | ADR、MDV、RFL、排名和候选 | `days/<T>/scan.json` → `rows[]`，完整特征范围见 `feature_scope` | [选股指标](../shared/data-contracts.md#唯一指标口径) |
-| ETF 身份、公司、行业、市值、财报 | `symbol-directory.json` → `symbols`。`additional-info/info.sqlite3` → `companies`、`earnings_days` | [证券目录](massive.md#nasdaq-trader-etf-筛查目录) · [公司资料](additional-info.md#定位) |
+| ETF 身份、公司、行业、市值、财报 | `symbol-directory.json` → `symbols`。人工 Scan ETF 资料与底层见 [etfs.json](../../config/etfs.json)。`additional-info/info.sqlite3` → `companies`、`earnings_days` | [证券目录](massive.md#nasdaq-trader-etf-筛查目录) · [公司资料](additional-info.md#定位) |
 | 手动画线、未读提示、暂停状态 | `alerts/alerts.sqlite3` → `alerts`、`unread`、`paused_auto`。价格提醒不代表止损单 | [Alert](alerts.md#生命周期与持久化) |
 
 **分析 Focus**　先从工作区取名单和顺序，再按需关联行情、闭合 K 线与持仓。`GKOS` 是名单 ticker，加一次 `.US` 得到 `GKOS.US`，用于关联报价、K 线、选股特征和 Holdings。保留代码内原有标点。没有报价的成员仍在名单，持仓与 Focus 可重合。T 是工作区日期，不能直接用本地日历的今天。

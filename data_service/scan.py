@@ -21,6 +21,7 @@ from .list_rules import apply_rules
 from .massive.settings import load_config, directory_for_database
 from .massive.history import checked_history, day_start
 from .additional_info.symbol_directory import read_directory
+from .additional_info.etfs import FUNDS, scan_funds
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,7 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
         raise ValueError('Choose a completed trading date')
     config = screening_config or load_config()
     directory = read_directory(directory_path or directory_for_database(path))['symbols']
+    funds = scan_funds(directory)
     rows = []
     window_starts = {}
     with closing(connect_readonly(path)) as db:
@@ -88,17 +90,17 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
             raise ValueError('No daily bars on the requested date')
         # Classify first, then require enough actual records for SMA50 before RFL.
         for symbol in symbols:
-            info = directory.get(symbol)
-            etf_pass = not config.exclude_etfs or (info is not None and not info['etf'])
+            etf = directory.get(symbol, {}).get('etf')
+            etf_pass = symbol in funds if symbol.removesuffix('.US') in FUNDS else etf is False
             limit = max(20, config.minimum_daily_bars) if etf_pass else 20
             history = checked_history(db, symbol, cutoff, calendar, now, limit, log_path)
             window_starts[symbol] = history[0].ts
             metrics = adr_mdv({key: [getattr(bar, key) for bar in history[-20:]]
                                for key in ('high', 'low', 'turnover')})
             rows.append({'symbol': symbol, 'close': history[-1].close, **metrics,
-                         'etf': info['etf'] if info else None,
+                         'etf': etf,
                          'etf_pass': etf_pass, 'history_pass': len(history) >= config.minimum_daily_bars})
-        screen = apply_filter(pd.DataFrame(rows), config)
+        screen = apply_filter(pd.DataFrame(rows), config, funds=funds)
         for name in ('rfl1m', 'rfl3m', 'rfl6m'):
             screen[name] = float('nan')
         # Only eligible symbols need 21/63/126-record lows and cross-sectional ranks.
@@ -111,7 +113,10 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
                                        for key in ('low', 'close')})
             for name, value_ in metrics.items():
                 screen.at[index, name] = value_
-        screen = mark_candidate(add_rank(screen), config)
+        # Funds get RFL values for display, never a place in the stock ranking.
+        is_fund = screen.symbol.isin(funds)
+        screen = mark_candidate(add_rank(screen, pool=screen.eligible & ~is_fund), config)
+        screen.loc[is_fund, 'candidate'] = screen.loc[is_fund, 'eligible']
         selected = screen.loc[screen['candidate'], 'symbol'].tolist()
         feature_symbols = sorted((set(selected) | _symbols(tracked_tickers)) & set(symbols))
         screened = time.perf_counter()

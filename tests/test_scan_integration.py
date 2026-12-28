@@ -873,3 +873,28 @@ def test_index_is_independent_persistent_and_scan_has_no_future_bars(app_data, m
         assert reopened.indices == ['NVDA', 'IXIC']
         await reopened.close()
     asyncio.run(scenario())
+
+
+def test_leveraged_scan_rows_follow_parent_account_scope_without_mutating_focus(app_data, monkeypatch):
+    path = app_data / 'days/2026-09-30/scan.json'
+    snapshot = json.loads(path.read_text())
+    snapshot['rows'].extend([dict(candidate=True, symbol='TSLL.US', etf=True),
+                             dict(candidate=True, symbol='RKLX.US', etf=True),
+                             dict(candidate=True, symbol='SOXL.US', etf=True),
+                             dict(candidate=True, symbol='SMH.US', etf=True)])
+    path.write_text(json.dumps(snapshot))
+    app, _ = make_app(app_data)
+    try:
+        def visible():
+            return {r['ticker'] for r in app.list_state()['board']}
+        assert {'RKLX', 'SOXL', 'SMH'} <= visible()
+        assert 'TSLA' in visible() and 'TSLL' not in visible()
+        held = ['RKLB.US', 'SOXX.US']
+        monkeypatch.setattr(app, 'holding_symbols', lambda: held)
+        assert visible().isdisjoint({'RKLX', 'SOXL'}) and 'SMH' in visible()
+        app.workspace.move_member('RKLX', 'focus', candidates(snapshot))
+        assert 'RKLX' in visible()
+        held.clear()
+        assert {'RKLX', 'SOXL'} <= visible()
+    finally:
+        asyncio.run(app.close())

@@ -2,6 +2,7 @@
 from copy import deepcopy
 import math
 
+from .additional_info.etfs import FUNDS
 from .preferences import tag_role
 from .workspace import is_hidden, migrate_workspace, prune_focus_sections
 
@@ -43,6 +44,11 @@ def focus_classification(row, preferences):
     matched = matched_tags(row, preferences['tags'])
     return {'tags': [tag['id'] for tag in matched],
             'section': next((tag['id'] for tag in matched if tag_role(tag) == 'setup'), 'unclassified')}
+
+
+def automatic_underlying(ticker, state, day):
+    if state['status'] == 'discover' and state.get('manual_discover_date') != day:
+        return FUNDS.get(ticker, {}).get('underlying')
 
 
 def apply_rules(workspace, snapshot, preferences, selected_date=None):
@@ -98,6 +104,11 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
             del states[ticker]
         else:
             state.setdefault('status_at', selected_date)
+
+    # Use final membership (including all exclusions), never the parent's ADR or rank.
+    for ticker in candidates & states.keys():
+        if automatic_underlying(ticker, states[ticker], selected_date) in states:
+            del states[ticker]
 
     # Moved/new members lead their section; unchanged members retain manual order.
     orders = {}

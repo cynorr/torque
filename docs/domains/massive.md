@@ -1,6 +1,6 @@
 # Massive 日线、复权与筛选
 
-- **Backend** `data_service/massive/pipeline.py` · `data_service/massive/build.py` · `data_service/massive/splits.py` · `data_service/scan.py` · `data_service/features/screening.py` · `data_service/features/snapshot.py`
+- **Backend** `data_service/massive/pipeline.py` · `data_service/massive/build.py` · `data_service/massive/splits.py` · `data_service/scan.py` · `data_service/additional_info/etfs.py` · `data_service/features/screening.py` · `data_service/features/snapshot.py`
 - **Verify** `tests/test_massive_pipeline.py` · `tests/test_massive_incremental_build.py` · `tests/test_massive_screening.py` · `tests/test_symbol_directory.py`
 - **Shared** [data-contracts](../shared/data-contracts.md)
 
@@ -10,9 +10,21 @@
 
 [ADR、MDV 和 RFL 口径](../shared/data-contracts.md#唯一指标口径)共用。候选条件集中在 [config/scan.json](../../config/scan.json)，每次生成直接重读。修改配置/目录后通过命令行主动重算，操作见 [Massive 操作](../shared/runtime.md#massive-操作)；不跟踪配置/目录版本，不自动重算。配置错误直接报错。
 
-先要求截至目标日有记录，依次应用 ETF 目录、实际有效日 K 根数、MDV20、ADR20 和收盘价条件。仅合格全集按三个 RFL 周期分别取配置指定的前 N 名，再取并集。过滤、淘汰和人工名单不重新排名或补位。目录不另加权证、优先股或 Test Issue 分类。
+要求目标日有记录，历史根数和收盘价门槛共用。历史资格按实际已完成日 K 计数，停牌、缺数或未来记录不增加样本。校验见[共用 Bar](../shared/data-contracts.md)。ADR20 与 MDV20 均按证券自身计算，等于门槛即通过。
 
-历史资格按实际已完成日 K 计数，不按自然日或 IPO 日期。停牌、缺数或未来记录不增加样本。校验见[共用 Bar](../shared/data-contracts.md)。门槛只决定自动候选，不改变持仓和实时订阅范围。
+| 人工 Scan 范围 | scan.json 门槛 | candidate |
+| --- | --- | --- |
+| 目录确认的非 ETF | 顶层 | 仅在合格股票内取三个 RFL 周期各前 N 名的并集 |
+| 普通行业及主题 ETF | `etf` | 通过基础资格即入选 |
+| 正向每日杠杆行业及单股 ETF | `leveraged_etf` | 通过基础资格即入选 |
+
+ETF 计算 RFL 数值，股票榜名次留空。两路合并后共用完整特征、Tag 和[名单去重](watchlist.md#每日规则)。淘汰或去重均不重新排名、补位。[Research](research.md) 的基础池和推荐权限独立。
+
+### 人工 Scan ETF 白名单
+
+[config/etfs.json](../../config/etfs.json) 是静态身份和[展示资料](additional-info.md#定位)的唯一来源，进程启动时加载。核对发行方的产品、基准、每日目标和美股常规时段可交易性，保留来源及核验日期。普通产品按行业或主题覆盖，同赛道可保留基准和敞口有实质差异的产品。成交暂低交给每日门槛。排除反向、ETN、直接商品或期货、加密资产、复杂收益结构、主要市场时段严重错位和身份不明的产品。
+
+杠杆产品每个底层只留一个正向包装。`underlying` 指正股或跟踪同一基准的普通 ETF。行业相近不能代替同基准，例如 SOXL 对应 SOXX，SMH 单独判断。每日还须由下方证券目录确认产品及底层类型，缺失或冲突不自动准入。
 
 ## Nasdaq Trader ETF 筛查目录
 
@@ -28,7 +40,7 @@ Grouped Daily 仍是一份全市场响应，ETF 筛选节省本地扫描计算�
 
 ## 排名与特征
 
-- 只对通过全部资格、价格与ADR/MDV条件的证券排名。并列按 symbol 稳定顺序 `rank(method=first)`；三个周期入选任一即成为候选。
+股票榜并列时按 symbol 稳定顺序 `rank(method=first)`。非 ETF 沿用原目录范围，不另加权证、优先股或 Test Issue 分类。门槛只决定自动候选，不改变持仓和实时订阅规则。
 
 ### 名单完整特征范围
 

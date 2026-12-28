@@ -136,7 +136,7 @@ Massive 和 Additional Info 共用 `MARKET_PROXY`，默认 `http://127.0.0.1:789
 
 Scan 和 Review 共用成熟时间。日期下拉列出已生成的 Scan 截面，准备失败时在日期与 Refresh 附近显示原因。见 [Massive 调度](../domains/massive.md#成熟日与调度)。
 
-修改候选配置或证券目录后，需要主动重算。先停止 Python 后台服务（Ctrl+C），再用已有本地 SQLite 重算最新完成日：
+修改候选配置、[ETF 白名单](../domains/massive.md#人工-scan-etf-白名单)或证券目录后，需要主动重算。先停止 Python 后台服务（Ctrl+C），再用已有本地 SQLite 重算最新完成日：
 
 ```bash
 .venv/bin/python -m data_service scan

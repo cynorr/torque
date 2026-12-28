@@ -33,7 +33,7 @@
 ### U ETF
 
 ```text
-在当前 Torque worktree 只讨论 U。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/etf.md。先核对卡内八只草案和 Gemini 备选，再讨论哪些 ETF 可以进入人工 Scan、哪些能被研究推荐、哪些只作参考，逐项处理单股、杠杆、反向和身份不明品种。给出白名单范围、数量依据、Additional Info 最小字段，以及如何验证不挤出股票候选。只读，不填写正式白名单、不改筛选或交易权限。
+在当前 Torque worktree 只讨论 U 剩余的 Research 授权。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/etf.md 的待办，结合 docs/domains/research.md 核对哪些普通行业或主题 ETF 值得单独授权。只读，不改人工 Scan、推荐或交易权限。
 ```
 
 ### C torque-chart

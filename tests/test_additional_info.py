@@ -199,3 +199,19 @@ def test_memory_reads_and_refresh_request_do_not_download_or_read_sqlite(tmp_pat
     assert app.request_refresh()['running'] and app.wakeup.is_set()
     with pytest.raises(ValueError, match='already running'):
         app.request_refresh()
+
+
+def test_reviewed_etfs_have_static_metadata_without_company_events(tmp_path):
+    info = AdditionalInfo(tmp_path, enabled=False)
+    info.companies['TSLL.US'] = {'market_cap': '123'}
+    info.events['TSLL.US'] = [{'reported': False, 'date': '2099-01-01'}]
+    assert info.next_earnings('TSLL.US', '2026-12-24') is None
+    single = info.info('TSLL.US')
+    assert single['industry'] == 'TSLA' and single['sector'] == '2x Daily Single-stock ETF'
+    assert single['market_cap'] is None and not any(single['earnings'].values())
+    assert single['etf']['source'].startswith('https://')
+    sector = info.info('SOXL.US')
+    assert sector['etf']['underlying'] == 'SOXX' and sector['etf']['multiple'] == 3
+    assert 'Semiconductors' in sector['industry']
+    assert info.info('SMH.US')['sector'] == 'ETF'
+    assert 'etf' not in info.info('TSLA.US')

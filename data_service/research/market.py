@@ -90,9 +90,9 @@ def facts(bars, windows=WINDOWS):
 
 
 def rank(rows, config):
-    # The directory flag and unknown status remain distinct even with ETF screening off.
+    # Manual Scan fund eligibility never grants Research eligibility.
     df = pd.DataFrame(rows).sort_values('symbol').reset_index(drop=True)
-    df['etf_pass'] = df.kind.eq('non_etf') if config.exclude_etfs else True
+    df['etf_pass'] = df.kind.eq('non_etf')
     df['history_pass'] = df['count'] >= config.minimum_daily_bars
     df = mark_candidate(add_rank(apply_filter(df, config)), config).rename(columns={'candidate': 'rfl_top'})
     growth = ['ret21', 'ret63', 'ret126']

@@ -53,17 +53,18 @@ def test_ranks_use_all_real_eligible_stocks_before_tag_classification(real_scan)
     _, _, snapshot, _ = real_scan
     config = load_config()
     rows = snapshot['rows']
-    expected_eligible = {r['symbol'] for r in rows if r['etf_pass'] and r['history_pass'] and
+    stocks = [r for r in rows if r['etf'] is False]
+    expected_eligible = {r['symbol'] for r in stocks if r['history_pass'] and
                          r['close'] > 5 and r['mdv20'] is not None and r['mdv20'] >= 15_000_000 and r['adr20'] >= 4}
     assert expected_eligible
-    assert {r['symbol'] for r in rows if r['eligible']} == expected_eligible
+    assert {r['symbol'] for r in stocks if r['eligible']} == expected_eligible
     selected = set()
     for name in ('rfl1m', 'rfl3m', 'rfl6m'):
         ordered = sorted((r for r in rows if r['symbol'] in expected_eligible), key=lambda r: (-r[name], r['symbol']))
         for rank, row in enumerate(ordered, 1):
             assert row[name+'_rank'] == rank
         selected.update(r['symbol'] for r in ordered[:75])
-    assert {r['symbol'] for r in rows if r['candidate']} == selected
+    assert {r['symbol'] for r in stocks if r['candidate']} == selected
     for row in rows:
         if row['symbol'] not in expected_eligible:
             assert all(row[n+'_rank'] is None for n in ('rfl1m', 'rfl3m', 'rfl6m'))

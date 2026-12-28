@@ -11,7 +11,7 @@ Scan 和 Monitor 共用一份名单。Tag 条件、用途及财报门槛见[筛�
 
 | List | 用途 | Section |
 | --- | --- | --- |
-| Discover | 按 [Massive 数据要求](massive.md) 先完成证券与历史资格、ADR/MDV 初筛，再取 RFL 排名并集，等待选入 Focus | 按潜力 Tag 分组，未匹配为 Unclassified |
+| Discover | 合并[股票 RFL 三榜和独立 ETF 候选](massive.md#独立配置与处理顺序)，等待选入 Focus | 按潜力 Tag 分组，未匹配为 Unclassified |
 | Focus | 正式关注、实时看盘；成员跨日保留 | 按潜力 Tag 分组，未匹配为 Unclassified |
 | Excluded | 当日机器排除与人工屏蔽 | In 14 Days、Broken、Extended、Under-50、Hidden |
 
@@ -41,6 +41,8 @@ Scan 的独立视图。按选中完成日 T 查下一交易日 D 的 [发布结�
 - 合格时保留既有 Focus 的分组、Pin 和顺序。原属 Discover 的股票按正常 Setup 规则进入 Focus 组首，清除原名单置顶，不授予人工保留豁免。后续按正常每日规则继承和淘汰。不合格时继续屏蔽，不因清仓移除既有 Focus 归属。
 - 同一进程按最近一次平仓识别回归，重复刷新不撤销用户之后的 Release。再次平仓重新判断。Holdings 灰色记录与重新挂单见 [Schwab](holdings.md#当天清仓与-focus)。
 ## 每日规则
+
+[杠杆 ETF](massive.md#人工-scan-etf-白名单) 只对自动 Discover 去重。当天完成分类后，若底层已在 Discover、Focus 或任一 Excluded（含 Hidden），隐藏杠杆候选。底层 ADR 不足或 RFL 榜外均可补位，不补算底层 Tag。持仓和活动订单沿用 Holdings 的实时屏蔽范围，解除后重新显示。保留人工 Discover、Focus 和 Hidden，Index 参考行不占位。
 
 新完成交易日只继承 Focus 与未满七个自然日的 Hidden。 用户点击 Refresh 使用同一清理与分类逻辑：只保留这些成员作为输入，清除人工 Discover、人工 Focus 当日豁免、人工主 section、全部 Pin 与人工排序，随后重新匹配；Focus 仍接受下表自动淘汰。Hidden 保留原 excluded_at，不重新计时。已有数据准备状态继续复用，不重复下载或构建；保存的 Tag 定义 不清除。同日 Refresh 不更改交易日期或将当天新成员伪装成跨日 carried。Discover 与自动 Excluded 每日按当天 candidate 和保存的 Tag 规则生成，不维护跨日机器排除成员名单。完整 feature 和 Growth 范围只在 [Massive 完整特征范围](massive.md#名单完整特征范围) 维护。
 

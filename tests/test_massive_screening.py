@@ -69,3 +69,40 @@ def test_retained_members_keep_features_even_when_not_scan_candidates(tmp_path):
             assert rows[symbol][name] == pytest.approx((close / 10 - 1) * 100)
             assert rows[symbol][name + '_rank'] is None
     assert result['feature_scope'] == ['ETF.US', 'STOCK.US', 'YOUNG.US']
+
+
+def test_manual_etfs_have_independent_thresholds_values_and_no_stock_rank(tmp_path):
+    path, calendar, directory = market(tmp_path)
+    config = replace(load_config(), momentum_top_n=1)
+    def build(settings=config):
+        return {r['symbol']: r for r in scan.build_day(path, '2026-10-01', calendar, screening_config=settings)['rows']}
+
+    before = build()
+    flags = json.loads(directory.read_text())
+    with sqlite3.connect(path) as db:
+        for ticker, high, turnover in [('SOXX', 102, 15_000_000), ('SOXL', 104, 30_000_000),
+                                      ('TSLL', 120, 30_000_000), ('TSLA', 101, 16_000_000),
+                                      ('SMH', 150, 14_999_999), ('NVDL', 130, 100_000_000)]:
+            symbol = ticker + '.US'
+            flags['symbols'][symbol] = {'etf': ticker != 'TSLA'}
+            db.execute("""INSERT INTO bars SELECT ?, timeframe, ts, 100, ?, 100, ?, volume, ?
+                          FROM bars WHERE symbol='ETF.US'""", (symbol, high, high, turnover))
+    atomic_json(directory, flags)
+    rows = build()
+    for symbol, row in before.items():
+        assert rows[symbol] == row
+    assert {k for k,v in rows.items() if v['candidate']} == {'STOCK.US', 'SOXX.US', 'SOXL.US', 'TSLL.US'}
+    assert not rows['TSLA.US']['adr_pass'] and not rows['SMH.US']['mdv_pass']
+    assert not rows['NVDL.US']['etf_pass']  # Parent identity is unavailable.
+    assert rows['TSLL.US']['rfl1m'] == pytest.approx(20)
+    assert rows['TSLL.US']['rfl1m_rank'] is None
+    assert 'ema10' in rows['TSLL.US']
+    stricter = build(replace(config, etf=replace(config.etf, minimum_adr20_percent=2.5),
+                             leveraged_etf=replace(config.leveraged_etf, minimum_mdv20_usd=30_000_001)))
+    assert {k for k,v in stricter.items() if v['candidate']} == {'STOCK.US'}
+    # A conflicting official flag must not promote a known fund into the stock ranking.
+    flags['symbols']['SOXX.US']['etf'] = False
+    atomic_json(directory, flags)
+    conflict = build()
+    assert not conflict['SOXX.US']['etf_pass'] and not conflict['SOXL.US']['etf_pass']
+    assert conflict['STOCK.US'] == before['STOCK.US']

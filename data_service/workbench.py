@@ -30,7 +30,7 @@ from .alerts import AlertEngine
 from .alerts.engine import symbol_key
 from .alerts.sound import AlertSound
 from .list_batch import apply_batch
-from .list_rules import NEGATIVE_ROLES, apply_rules, focus_classification, matches_filters
+from .list_rules import NEGATIVE_ROLES, apply_rules, automatic_underlying, focus_classification, matches_filters
 from .features.events import days_to_earnings
 
 log = logging.getLogger(__name__)
@@ -425,7 +425,7 @@ class Workbench:
                             'days_to_earnings': days_to_earnings(event['date'] if event else None, today)}
         return {**snapshot, 'rows': list(rows.values())}
 
-    def scan_board(self, value=None):
+    def scan_board(self, value=None, *, holdings=()):
         value = value or self.selected_date
         if not self.has_snapshot(value):
             return []
@@ -437,11 +437,14 @@ class Workbench:
         rows = {row['symbol']: row for row in snapshot['rows']}
         priority = {ticker: index for index,ticker in enumerate(data.get('discover_order', []))}
         pins = {ticker: index for index, ticker in enumerate(data.get('pinned', []))}
+        blocked = {symbol.removesuffix('.US') for symbol in holdings}
         result = []
         for group, members in view.as_dict()['lists'].items():
             for index, ticker in enumerate(members):
                 symbol = ticker + '.US'
-                state = view.statuses.get(ticker, {})
+                state = view.statuses[ticker]
+                if blocked and automatic_underlying(ticker, state, value) in blocked:
+                    continue
                 result.append({**rows.get(symbol, {}), **state, 'symbol': symbol, 'ticker': ticker,
                                'status': group, 'order_index': index, 'discover_priority': priority.get(ticker),
                                'pinned': ticker in pins, 'pin_index': pins.get(ticker),
@@ -473,8 +476,9 @@ class Workbench:
             if not self.market:
                 return []
             return list(dict.fromkeys([t.symbol for t in self.market.tickers] + self.market.holdings_symbols + list(self.index_targets())))
-        board = self.scan_board()
-        research = self.scan_research(board, self.holding_symbols(), charts_only=True)
+        holdings = self.holding_symbols()
+        board = self.scan_board(holdings=holdings)
+        research = self.scan_research(board, holdings, charts_only=True)
         return list(dict.fromkeys(row['symbol'] for row in board + (research['rows'] if research else []))) + list(self.index_targets())
 
     def index_targets(self):
@@ -584,7 +588,7 @@ class Workbench:
         massive = self.pipeline.state() if self.pipeline else None
         now = int(self.market.now()) if self.market else int(time.time())
         holding_symbols = self.holding_symbols()
-        board = self.focus_board() if mode == 'monitor' else self.scan_board()
+        board = self.focus_board() if mode == 'monitor' else self.scan_board(holdings=holding_symbols)
         research = self.scan_research(board, holding_symbols) if mode == 'scan' else None
         history = self.scan_history if mode == 'scan' and not self.scan_mock else None
         if history:

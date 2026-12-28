@@ -20,7 +20,7 @@
 | 0 → 2 | [L Learn Martin · Gemini](tasks/cases.md) | 先给命题和数据需求，再交付规则卡、正反例、盲练 | 扩样用 E，批量看图用 C |
 | 1 | [A 提醒降噪](tasks/alerts.md) | 手动线、余仓风险与普通状态如何共存 | 与 H、X 分开 |
 | 1 | [M Manual Scan](tasks/manual.md) | 榜外发现、结构事实、分组与淘汰边界 | 先理清语义，调阈值前用 E |
-| 1 | [U ETF](tasks/etf.md) | 身份、白名单、独立候选及释义 | 与 M 对齐资格，与 Index 参考区分开 |
+| 1 | [U ETF](tasks/etf.md) | 研究推荐的 ETF 授权范围 | 独立于[人工 Scan](../docs/domains/massive.md#人工-scan-etf-白名单)和 Index |
 | 1 | [C torque-chart](tasks/chart.md) | 最小离线图、相同视觉与可见截止 | 用 L 样例验收，供 N/V 使用 |
 | 1 → 2 | [N 图表标注](tasks/annotations.md) | 优先定机器证据格式，后议人工编辑 | C 的坐标、L/S 的实际例子 |
 | 1 → 2 | [V VWAP / AVWAP](tasks/vwap.md) | 锚点与同源计算，后议跨周期投影 | 行情字段、L 的锚点证据 |

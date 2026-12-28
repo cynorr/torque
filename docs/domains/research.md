@@ -34,7 +34,7 @@ research_cli publish "$rid" --summary "$market_and_selection_notes"
 
 ## 怎样缩小和扩大范围
 
-- `--pool all` 默认取 T 有日线的所有代码。`base` 复用 [原准入与 RFL 排名](massive.md#独立配置与处理顺序)，MDV20 以美元成交额中位数计算。`rfl_top`、`growth_top`、`momentum` 分别看原三榜、涨幅三榜和并集。各榜按基础池独立排序并共用 [scan.json](../../config/scan.json) 的榜长。榜长只影响榜内标记。任意池都能单独查询。
+- `--pool all` 默认取 T 有日线的所有代码。`base` 只对非 ETF 复用[股票准入与 RFL 排名](massive.md#独立配置与处理顺序)，MDV20 以美元成交额中位数计算。`rfl_top`、`growth_top`、`momentum` 分别看原三榜、涨幅三榜和并集。各榜按基础池独立排序并共用 [scan.json](../../config/scan.json) 的榜长。榜长只影响榜内标记。任意池都能单独查询。
 - `context` 由 [research.json](../../config/research.json) 指定，与已发布的同名推荐文件分属配置目录和运行目录。ONEQ 是 IXIC 的代理。背景查询单列 index_proxies，index_series 为 not_loaded 表示未加载真实指数。缺失代码列在 `missing_context`。`etf`、`non_etf`、`unknown` 按证券目录分开，不靠 Additional Info 猜身份。该标记不能识别杠杆、反向或单股产品，推荐资格仍须另行核实。
 - `--symbols` 可补查多个代码，返回 `absent` 和 `outside_pool`。T 不在场的代码可用 history 查看最后可见日。优先使用截面原始代码，保留优先股等混合大小写。
 - 重复 `--where` 取交集，支持 =、!=、>、>=、<、<=，布尔值 true/false，缺值用 =null 或 !=null。同一母集列出每个条件的真、假、未知，以及累积交集。不同问题可以分别查再按代码取并集。只解析列、比较符和值，不执行表达式。

@@ -11,6 +11,7 @@ export type AdditionalInfo = {
     earnings: { last: EarningsEvent | null; next: EarningsEvent | null };
     companies_updated_at: string | null;
     companies_stale?: boolean;
+    etf?: { source: string; verified_on: string; underlying?: string; multiple?: number };
     earnings_updated_at: string | null;
     server_time: number;
 };
@@ -68,7 +69,8 @@ export class AdditionalInfoDisplay {
         const name = info?.company_name ?? '';
         const company = $('daily-company-name');
         company.textContent = name;
-        company.title = [name, info?.companies_updated_at ? 'Updated ' + info.companies_updated_at : ''].filter(Boolean).join(' · ');
+        company.title = info?.etf ? [name, 'Verified ' + info.etf.verified_on, info.etf.source].join(' · ') :
+            [name, info?.companies_updated_at ? 'Updated ' + info.companies_updated_at : ''].filter(Boolean).join(' · ');
         company.hidden = !name;
         const category = categoryText(info?.sector ?? null, info?.industry ?? null);
         const classification = $('daily-classification');

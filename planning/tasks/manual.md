@@ -6,7 +6,7 @@
 
 前端只显示[后端 Tag](../../docs/domains/filters.md#维护规则) 和分组。后续策略由 Codex 按确认后的定义修改 Python 和对应规则文档。每条规则写清用途、窗口、单位、确认时刻、缺值、正反例和对归属的影响。保留旧 ID 与人工顺序，任何迁移先备份核对。
 
-1. **先定位遗漏并补事实**。按 M1 建立只读诊断，核对三类 Higher Lows 和 Bounce 顺序，先不改变已有 Tag、截面门槛、Focus 及清仓回归。同步推进 [U](etf.md) 身份核实，独立核对股票基线。
+1. **先定位遗漏并补事实**。按 M1 建立只读诊断，核对三类 Higher Lows 和 Bounce 顺序，先不改变已有 Tag、截面门槛、Focus 及清仓回归。股票基线与[独立 ETF 候选](../../docs/domains/massive.md#独立配置与处理顺序)分开统计。
 2. **先决定谁能被看到**。股票保留 1M、3M、6M 各 Top 75 的 RFL 并集作为基线。对通过基础资格的榜外股票，单列 Structure Review，和主榜去重。候选事实包括 prior run、低点抬升、区间及量能收缩、均线位置和上方阻力。取每日额外 5、10、20 只估计工作量，再按相同总看图时间比较扩大榜长、固定 RFL 门槛和结构复查。RFL 衡量从窗口最低点到收盘的涨幅，不能单独描述整理质量。
 3. **再定分组、证据与排除**。Surf-10/20 保留作基线，Bounce-10/20 等事件口径明确后试算。Base 能否成为独立 Setup 待验证。Higher Lows、Prior Run、Tight、Volume Dry Up、Near High 先按可重叠的 Label 评估。Extended 按 M2 对照，分开决定 Discover 可见性、已有 Focus 淘汰与清仓回归。Broken、Under-50、财报先保持不变。最后单测 ADR、MDV，ETF 单独评估。
 4. **验收**。按 [E](evaluation.md) 冻结机会定义与留出日期，再测首次可见日、有效机会、漏选、反例、每天新增看图量、耗时及次日跌出 Focus 的原因。独立机会跨日去重。没有反例和留出结果前不改默认规则。

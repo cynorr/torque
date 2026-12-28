@@ -236,3 +236,30 @@ def test_explicit_refresh_resets_real_manual_state_like_new_day(saved_real_works
         finally:
             await app.close()
     asyncio.run(scenario())
+
+
+def test_etf_dedup_uses_final_membership_not_parent_metrics_or_tag_ids():
+    from data_service.workspace import empty_workspace
+    day = '2026-12-24'
+    prefs = {'tags': [{'id': 'future', 'role': 'broken', 'filters': {'broken_k': {'min': 1}}}]}
+    fund = dict(symbol='TSLL.US', candidate=True, etf=True)
+    parent = dict(symbol='TSLA.US', candidate=False, adr_pass=True, rfl1m_rank=90)
+    def classify(data, **fields):
+        rows = [fund, {**parent, **fields}]
+        return apply_rules(data, dict(date=day, rows=rows), prefs)
+
+    data = classify(empty_workspace())
+    assert data['orders']['discover'] == ['TSLL']
+    assert classify(data, adr_pass=False)['orders']['discover'] == ['TSLL']
+    assert classify(data, candidate=True)['orders']['discover'] == ['TSLA']
+    excluded = classify(data, candidate=True, broken_k=1)
+    assert excluded['orders']['excluded'] == ['TSLA'] and not excluded['orders']['discover']
+    assert classify(excluded)['orders']['discover'] == ['TSLL']
+    data['statuses']['TSLA'] = dict(status='excluded', section='hidden', excluded_at=day)
+    assert not classify(data)['orders']['discover']
+    data['statuses']['TSLA'] = dict(status='focus')
+    assert not classify(data)['orders']['discover']
+    data['statuses']['TSLL']['manual_discover_date'] = day
+    assert classify(data)['orders']['discover'] == ['TSLL']
+    data['statuses']['TSLL'] = dict(status='focus')
+    assert set(classify(data)['orders']['focus']) == {'TSLL', 'TSLA'}

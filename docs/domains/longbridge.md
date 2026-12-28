@@ -19,7 +19,7 @@
 
 Monitor 完整行情覆盖 Focus、[Index](watchlist.md#index)、Schwab 当前持仓、活动订单和 Sold Today，按真实 symbol 去重，订阅 Quote、Trade 与官方 K 线。账户范围见 [Schwab](holdings.md)。提醒和 [Intraday State](intraday.md#范围与原则) 仍按原名单及账户资格计算。
 
-Index 的 IXIC 映射到 Longbridge [.IXIC.US](https://longbridge.com/quote/.IXIC.US)，其他成员沿用美股代码。Monitor 使用双图。Scan 中，Index 及 Q 预览仅读 Longbridge 本地日线和指标至所选完成日，去掉开放根和当前报价。缺当日数据时提示缺口，不用代理或其他来源补齐。
+Index 的 IXIC 映射到 Longbridge [.IXIC.US](https://longbridge.com/quote/.IXIC.US)，其他成员沿用美股代码。Monitor 使用双图。Scan 中，Index 选图显示日线。按住 Q 同时预览日线与当前分时周期，仅读 Longbridge 本地已收盘 K 线和指标至所选完成日，去掉开放根和当前报价。缺当日数据时提示缺口，不用代理或其他来源补齐。
 
 正式服务持续订阅当前 workspace 完整 Discover / Focus / Excluded（含 Hidden）的 Quote。折叠、选股及切模式都沿用同一范围。Review 名单独立于实时订阅。Focus / Index / Holdings 保留完整行情，其余成员仅 Quote。按 symbol 去重，名单变化按差集增删，切模式复用订阅和缓存。三名单通常少于 200 只，沿用官方批量订阅及快照。价格线的触发资格见 [Alert](alerts.md#创建与有效范围)。
 

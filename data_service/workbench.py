@@ -20,6 +20,7 @@ from .paths import RuntimePaths
 from .research_list import published_research, project_research
 from .preferences import INITIAL_PREFERENCES, tag_role, validate_display, validate_preferences
 from .scan import candidates, previous_candidates, read_snapshot, build_day, publish_day, workspace_scope, enrich_snapshot
+from .chart_cache import volume_mode
 from .market import MarketService
 from .workspace import derive_day_view, normalize_ticker
 from .snapshots import holdings_snapshot, market_snapshot, publish_snapshot
@@ -510,17 +511,26 @@ class Workbench:
         if mode == 'monitor':
             return {**self.market.view(symbol, tf, revisions, only=only), 'symbol': key,
                     'run_id': self.run_id, 'history_id': self.history_id(mode)}
-        if tf != '1d':
-            raise ValueError('Index in Scan supports Daily only')
+        if tf not in ('1d', *INTRADAY):
+            raise ValueError('Invalid Index period')
+        periods = (tf,) if only or tf == '1d' else ('1d', tf)
+        parts = {period: self.index_part(symbol, period, (revisions or {}).get(period)) for period in periods}
+        return self.scan_view(key, tf, self.selected_date, parts)
+
+    def index_part(self, symbol, tf, known_revision):
         revision, bars, base, _ = self.market.charts.closed(symbol, tf)
-        cutoff = self.index_cutoff()
-        chart = dict(revision=revision, active=None, indicator_preview={})
-        if (revisions or {}).get(tf) != revision:
+        grid = self.calendar.grid(date.fromisoformat(self.selected_date), tf)
+        if not grid:
+            raise ValueError('Invalid Index session')
+        cutoff = grid[-1][0]
+        chart = dict(revision=revision, active=None, indicator_preview={},
+                     **({'volume_mode': 'shares'} if volume_mode(symbol) == 'shares' else {}))
+        if known_revision != revision:
             chart['bars'] = [b for b in bars if b['time'] <= cutoff]
             chart['indicators'] = {name: [p for p in series if p['time'] <= cutoff]
                                    for name, series in base['series'].items()}
         warning = None if any(b['time'] == cutoff for b in reversed(bars)) else 'Index history unavailable for this date'
-        return self.scan_view(key, tf, self.selected_date, {tf: (chart, None, warning)})
+        return chart, None, warning
 
     def holding_symbols(self):
         now = int(self.market.now()) if self.market else int(time.time())

@@ -65,7 +65,7 @@ const scan = new ScanControls(applyList, () => { watchlist.render(); const rows 
     select(rows[0]?.symbol ?? ''); });
 watchlist.scan = scan;
 const alerts = new AlertController([daily, intraday], panel => {
-    if (symbol.startsWith('index:') || panel.dailyView?.comparing)
+    if (symbol.startsWith('index:') || panel.comparing)
         return '';
     const ready = panel === daily ? dailyWindow.ready : appMode === 'monitor' && intradayWindow.ready;
     if (appMode === 'scan' && !watchlist.tickers.some(row => row.symbol === symbol))
@@ -212,7 +212,7 @@ function showState(view) {
     if (!comparison)
         setWarning(dailyWarning, warnings?.['1d']);
     const timeframe = view.timeframe === '1h' ? '30m' : view.timeframe;
-    if (appMode === 'monitor')
+    if (!comparison && appMode === 'monitor')
         setWarning(intradayWarning, warnings?.[timeframe]);
     if (appMode !== 'monitor')
         return;
@@ -377,12 +377,13 @@ function renderSelection() {
         document.querySelectorAll('.symbol').forEach(node => node.textContent = symbol.replace(/^index:/, '').replace('.US', '') || '—');
         if (dailyWindow.comparing)
             $('daily-panel').querySelector('.symbol').textContent = 'IXIC';
-        showSummary(snapshot?.summary);
+        else
+            showSummary(snapshot?.summary);
     }
     if (intradayWindow.ready && timeframe !== '1d')
         intradaySymbol = symbol;
     if (appMode !== 'monitor' && symbol && timeframe !== '1d') {
-        if (intradayWindow.ready)
+        if (intradayWindow.ready && !intradayWindow.comparing)
             $('intraday-panel').querySelector('.last-price').textContent = money(snapshot?.charts[timeframe]?.bars?.at(-1)?.close);
         if (appMode === 'scan') {
             const data = modeLists.get('scan');
@@ -422,10 +423,10 @@ function apply(view) {
     currentView = view;
     if (dailyWindow.ready && !dailyWindow.comparing)
         daily.setQuotePrice(view.quote, appMode !== 'scan');
-    if (appMode !== 'scan' && intradayWindow.ready)
+    if (appMode !== 'scan' && intradayWindow.ready && !intradayWindow.comparing)
         intraday.setQuotePrice(view.quote, true);
     const quote = appMode === 'scan' || !intradayWindow.ready ? null : view.quote.latest;
-    if (appMode === 'monitor' && intradayWindow.ready)
+    if (appMode === 'monitor' && intradayWindow.ready && !intradayWindow.comparing)
         document.querySelectorAll('.last-price').forEach(node => node.textContent = money(quote?.last_price));
     showClock(view.server_time);
     const bid = quote?.bid_price, ask = quote?.ask_price;
@@ -575,14 +576,15 @@ let mousePosition;
 let comparison;
 async function compareIndex() {
     if (comparison || modePending || appMode === 'review' || !dailyWindow.ready || !daily.rows.length ||
-        symbol === 'index:IXIC' || daily.tradeDragging || alerts.preview ||
+        symbol === 'index:IXIC' || daily.tradeDragging || intraday.tradeDragging || alerts.preview ||
         !modeLists.get(appMode)?.index_rows?.some(row => row.symbol === 'index:IXIC'))
         return;
     const request = comparison = new AbortController();
-    const target = chartTarget(appMode, modeLists.get(appMode), 'index:IXIC', '1d', true);
+    const timeframe = activeTimeframe();
+    const target = chartTarget(appMode, modeLists.get(appMode), 'index:IXIC', timeframe);
     try {
         const view = await history.read(target, request.signal, 'full');
-        if (!view || request.signal.aborted || daily.tradeDragging || alerts.preview)
+        if (!view || request.signal.aborted || daily.tradeDragging || intraday.tradeDragging || alerts.preview)
             return;
         const data = view.charts['1d'];
         if (!data?.bars?.length)
@@ -590,6 +592,20 @@ async function compareIndex() {
         dailyWindow.compare(data);
         if (!dailyWindow.comparing)
             throw new Error();
+        daily.setQuotePrice(view.quote, appMode !== 'scan');
+        showSummary(view.summary);
+        if (timeframe !== '1d') {
+            const intra = view.charts[timeframe];
+            if (intra?.bars?.length && !(appMode === 'scan' && view.status.warnings?.[timeframe]))
+                intradayWindow.compare(intra);
+            if (intradayWindow.comparing) {
+                if (appMode === 'monitor')
+                    intraday.setQuotePrice(view.quote, true);
+                $('intraday-last-price').textContent = money(appMode === 'monitor' ? view.quote?.latest?.last_price : intra?.bars?.at(-1)?.close);
+            }
+            $('intraday-panel').classList.toggle('comparison-missing', !intradayWindow.comparing);
+            $('intraday-panel').classList.add('comparing');
+        }
         $('daily-panel').classList.add('comparing');
         $('trade-ticket').inert = true;
         $('daily-panel').querySelector('.symbol').textContent = 'IXIC';
@@ -608,11 +624,18 @@ function stopComparison() {
     comparison.abort();
     comparison = undefined;
     $('daily-panel').classList.remove('comparing');
+    $('intraday-panel').classList.remove('comparing', 'comparison-missing');
+    intradayWindow.compare();
     $('trade-ticket').inert = false;
     dailyWindow.compare();
     renderSelection();
-    if (currentView)
+    if (currentView) {
         daily.setQuotePrice(currentView.quote, appMode !== 'scan');
+        if (appMode === 'monitor')
+            intraday.setQuotePrice(currentView.quote, true);
+    }
+    if (appMode === 'monitor' && intradayWindow.ready)
+        $('intraday-last-price').textContent = money(currentView?.quote?.latest?.last_price);
     setWarning(dailyWarning, currentView?.status.warnings?.['1d']);
     alerts.redraw();
     trade.render();

@@ -70,7 +70,7 @@ Swing scanning prioritizes clear recent setups, especially the latest six months
 
 ### Hold Q
 
-Scan 和 Monitor 中按住 Q 临时在 Daily 查看 [IXIC](../domains/watchlist.md#index)。仅当参考目录包含 IXIC 时启用。保持名单选择、分时与 WS 订阅，每次读取本机完整日线快照，以覆盖预热窗口以外的日期并取得最新盘中状态。按键和拖动可按任一顺序开始，复用同一时间轴和指针，松开按浏览到的日期恢复，F 独立控制纵向范围。预览图不接受交易或提醒编辑。松键、换股、切模式或日期、失焦和隐藏页面均取消未完成请求并恢复。输入区、组合键与重复按键不触发。
+Scan 和 Monitor 中按住 Q 临时在 Daily 和当前周期的 Intraday 同步查看 [IXIC](../domains/watchlist.md#index)。仅当参考目录包含 IXIC 时启用。保持名单选择、分时周期与 WS 订阅，每次一次性读取本机双图快照，以覆盖预热窗口以外的日期并取得最新盘中状态。按键和拖动可按任一顺序开始，复用同一时间轴和指针，松开按浏览到的日期恢复，F 独立控制纵向范围。预览图不接受交易或提醒编辑。松键、换股、切模式或日期、失焦和隐藏页面均取消未完成请求并恢复。输入区、组合键与重复按键不触发。
 
 ### Daily candle overflow
 
@@ -115,6 +115,7 @@ Purpose: compare the amount traded, rather than the number of shares, while pres
 
 - Both Scan charts and both Monitor charts use candle `turnover` for the lower histogram. The transparent readout at the pane's top-right has two rows, `Dollar Vol` above `5D Avg`. Labels are right-aligned and values are left-aligned, with **8px** between columns. Both columns fit their contents. The readout ends **2px** before the right axis and has **2px** of right padding. The legend, axis/crosshair labels and tooltip follow the shared [amount formatting rules](ui-primitives.md#金额格式). Turnover uses the selected candle and its supplier. Longbridge supplies official historical and realtime candle turnover. Scan uses the stored same-bar VWAP×volume amount.
 - Missing turnover is a gap and `—`, never zero or a close×volume fallback. Keep raw `volume`; tooltip shows `Shares` and distinguishes current Daily cumulative turnover, current Intraday turnover and historical turnover.
+- True market indices (leading-dot symbols such as `.IXIC.US`, where Longbridge intraday candles omit `turnover`) explicitly set `volume_mode: "shares"` across both Daily and Intraday. Their lower histogram and five-day same-slot comparison use candle `volume` instead of `turnover`, and the top-right readout label switches from `Dollar Vol` to `Volume`. Equities and ETFs (including `QQQ`) never fall back to `shares`.
 - Percentage = candle turnover / mean reference turnover × 100. Both numerator and denominator use money. Display the truncated integer percentage. A displayed value above 100% uses bold Blue, the same color as EMA10.
 - Use the five exchange sessions strictly before the candle's New York date. Daily compares Daily amounts; Intraday compares the selected period and same Regular start-time slot. Historical hover uses its own date. Do not shift missing slots, backfill from earlier dates or combine periods.
 - Open amounts compare with historical completed amounts for the whole corresponding candle, without elapsed-time normalization. Valid zero amounts count as samples; missing amounts and unavailable early-close slots do not. No samples or a zero mean yields `5D Avg —`.

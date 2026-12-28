@@ -68,6 +68,7 @@ export type ChartData = {
     indicators?: Record<string, Point[]>;
     active: Row | null;
     indicator_preview: Record<string, Point>;
+    volume_mode?: 'turnover' | 'shares';
     window?: { page: number; offset: number; total: number };
 };
 export type QuoteValue = {

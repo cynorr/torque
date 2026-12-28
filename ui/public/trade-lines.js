@@ -89,7 +89,7 @@ export class TradeLines {
     }
     stop(event) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
     update(values, selected = '') {
-        if (this.panel.dailyView?.comparing)
+        if (this.panel.comparing)
             values = [];
         this.selected = selected;
         if (this.drag && this.drag.key !== selected)

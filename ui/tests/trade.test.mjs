@@ -762,3 +762,17 @@ test('one 5s card per order, no trigger as fill price, no downgrade on a late re
     t.mock.timers.tick(5000);
     assert.equal(cards.size,0);
 });
+
+test('Q comparison hides Schwab quotes and restores intraday last-price slot without clearing draft state', async () => {
+    const { controller, node, panels } = await ticket();
+    assert.equal(node('trade-quotes').hidden, false);
+    assert.equal(node('intraday-last-price').hidden, true);
+    panels[0].comparing = panels[1].comparing = true;
+    controller.render();
+    assert.equal(node('trade-quotes').hidden, true);
+    assert.equal(node('intraday-last-price').hidden, false);
+    panels[0].comparing = panels[1].comparing = false;
+    controller.render();
+    assert.equal(node('trade-quotes').hidden, false);
+    assert.equal(node('intraday-last-price').hidden, true);
+});

@@ -558,4 +558,8 @@ button:disabled { cursor: default; opacity: .45; }
 .research-details span, .research-details small { color: var(--color-tag-neutral); }
 .research-details small { display: block; font-size: var(--font-small); }
 
-#daily-panel.comparing :is(.instrument-title > :not(.symbol), .daily-summary, #daily-earnings, #earnings-date-warning, #daily-state) { visibility: hidden; }
+#daily-panel.comparing :is(.instrument-title > :not(.symbol), .company-details, .spread, #daily-earnings, #earnings-date-warning, #daily-state) { visibility: hidden; }
+
+#intraday-panel.comparing :is(.intraday-details, #trade-ticket, #trade-feedback, #intraday-warning, .chart-empty),
+#intraday-panel.comparison-missing :is(.intraday-price, .chart-host) { visibility: hidden; }
+#intraday-panel.comparison-missing::after { content: "IXIC intraday history unavailable"; position: absolute; inset: 52% 0 auto; text-align: center; color: #89929c; }

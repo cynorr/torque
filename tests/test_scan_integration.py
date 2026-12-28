@@ -828,7 +828,13 @@ def test_index_is_independent_persistent_and_scan_has_no_future_bars(app_data, m
             assert [r['ticker'] for r in state['index_rows']] == ['IXIC', 'QQQ']
             assert state['index_rows'][0]['close'] == 11
             key = 'index:IXIC'
-            chart = (await app.read_chart({'symbol': [key], 'timeframe': ['1d']}))['charts']['1d']
+            ends = [app.calendar.grid(date(2026, 9, d), '5m')[-1][0] for d in (29, 30)]
+            app.market.store.upsert([Bar('.IXIC.US', '5m', t, 10, 12, 9, 11, 100) for t in ends],
+                                    app.calendar.bar_end(ends[-1], '5m'))
+            preview = await app.read_chart({'symbol': [key], 'timeframe': ['5m']})
+            assert [b['time'] for b in preview['charts']['5m']['bars']] == ends[:1]
+            assert preview['charts']['5m']['active'] is None
+            chart = preview['charts']['1d']
             assert [b['time'] for b in chart['bars']] == ts[:1]
             assert all(p['time'] <= ts[0] for series in chart['indicators'].values() for p in series)
             assert chart['active'] is None

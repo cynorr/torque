@@ -9,7 +9,6 @@ export class DailyChartView {
     candleView;
     handleScale;
     anchor;
-    comparing = false;
     previewing = false;
     pointerHeld = false;
     requestUpdate = () => { };
@@ -57,7 +56,7 @@ export class DailyChartView {
         document.addEventListener('visibilitychange', () => { if (document.hidden)
             this.restore(); });
     }
-    get isPreviewing() { return this.previewing || this.comparing; }
+    get isPreviewing() { return this.previewing || this.panel.comparing; }
     attached(parameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => { }; }
     update(closed) {

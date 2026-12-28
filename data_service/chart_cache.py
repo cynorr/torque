@@ -12,6 +12,10 @@ from .indicators import closed_series, preview, daily_summary, turnover_comparis
 from .storage import Bar, aggregate_bar, bar_row
 
 
+def volume_mode(symbol: str) -> str:
+    return 'shares' if symbol.startswith('.') else 'turnover'
+
+
 class ChartCache:
     def __init__(self, store, calendar, clock=time.time):
         self.store, self.calendar, self.now = store, calendar, clock
@@ -64,7 +68,8 @@ class ChartCache:
                 merged.update((bar.ts, bar_row(bar)) for bar in self.store.window(symbol, tf))
                 rows = [dict(merged[ts]) for ts in sorted(merged)]
             previous = self.history.get(key)
-            base = closed_series(rows, tf, self.calendar, previous[1] if previous else None)
+            volume_field = 'volume' if volume_mode(symbol) == 'shares' else 'turnover'
+            base = closed_series(rows, tf, self.calendar, previous[1] if previous else None, volume_field=volume_field)
             if base is not None:
                 self.revision += 1
                 bars = [Bar(symbol, tf, row['time'], row['open'], row['high'], row['low'],
@@ -107,7 +112,8 @@ class ChartCache:
         if active:
             active['turnover_comparison'] = turnover_comparison(active, tf, self.calendar, base['turnover_context'])
         result = {'symbol': symbol, 'timeframe': tf, 'revision': revision,
-                  'active': active, 'indicator_preview': preview(base, active)}
+                  'active': active, 'indicator_preview': preview(base, active),
+                  **({'volume_mode': 'shares'} if volume_mode(symbol) == 'shares' else {})}
         if known_revision != revision:
             result.update(bars=rows, indicators=base['series'])
         return result

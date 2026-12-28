@@ -316,9 +316,9 @@ test('Scan refreshes Alpaca windows independently of Massive Daily', async () =>
     assert.equal(history.get('scan', 'AAON.US'), undefined);
 });
 
-test('Q swaps the Daily series during a drag and restores stock at the panned date without ending F', async () => {
+for (const daily of [true, false]) test(`Q swaps ${daily ? 'Daily' : 'Intraday'} during a drag and restores the panned date`, async () => {
     const { ChartViewport } = await import('../public/chart-viewport.js');
-    const panel = new Panel('comparison', true);
+    const panel = new Panel('comparison', daily);
     const scale = panel.chart.timeScale();
     let offset = -1;
     scale.scrollPosition = () => offset;
@@ -331,7 +331,7 @@ test('Q swaps the Daily series during a drag and restores stock at the panned da
     viewport.key = 'stock'; viewport.target = { symbol: 'A.US' };
     viewport.receive(stock);
     offset = -1;
-    panel.dailyView.preview();
+    panel.dailyView?.preview();
     node('comparison-chart').listeners.pointerdown({ button: 0, isPrimary: true, pointerId: 7 });
     viewport.compare(index);
     assert.equal(panel.rows.at(-1).volume, 99);
@@ -342,7 +342,29 @@ test('Q swaps the Daily series during a drag and restores stock at the panned da
     assert.equal(offset, -2);
     assert.equal(viewport.pointer, 7);
     assert.equal(panel.rows.at(-1).volume, 10);
+    assert.equal(panel.comparing, false);
+    if (!daily) return;
     assert.equal(panel.dailyView.isPreviewing, true);
     panel.dailyView.restore();
     assert.equal(panel.dailyView.isPreviewing, false);
+});
+
+test('explicit shares volume_mode renders volume histogram and label without affecting turnover symbols', () => {
+    const panel = new Panel('index-vol', false);
+    const equityBar = { ...row(first, 100), turnover: 1500, turnover_comparison: { average: 1000, samples: 5, percent: 150 } };
+    panel.render(snapshot([equityBar]), true);
+    assert.equal(node('index-vol-volume-title').textContent, 'Dollar Vol');
+    assert.equal(panel.volume.data()[0].value, 1500);
+    assert.deepEqual(readout(panel), ['1.5K', '150%']);
+
+    const indexBar = { ...row(first, 585_000_000), turnover: 0, turnover_comparison: { average: 500_000_000, samples: 5, percent: 117 } };
+    panel.render({ ...snapshot([indexBar]), volume_mode: 'shares', revision: 2 }, true);
+    assert.equal(node('index-vol-volume-title').textContent, 'Volume');
+    assert.equal(panel.volume.data()[0].value, 585_000_000);
+    assert.deepEqual(readout(panel), ['585.0M', '117%']);
+    assert.match(node('index-vol-volume').title, /100% = average volume/);
+
+    panel.render({ ...snapshot([equityBar]), revision: 3 }, true);
+    assert.equal(node('index-vol-volume-title').textContent, 'Dollar Vol');
+    assert.equal(panel.volume.data()[0].value, 1500);
 });

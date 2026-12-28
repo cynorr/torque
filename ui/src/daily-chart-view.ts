@@ -12,7 +12,6 @@ const FIXED_PRICE_SCALE = {
 // Daily price scale and candle overflow share the price pane's coordinates.
 export class DailyChartView implements ISeriesPrimitive {
     private anchor?: number;
-    comparing = false;
     private previewing = false;
     private pointerHeld = false;
     private requestUpdate = () => {};
@@ -51,7 +50,7 @@ export class DailyChartView implements ISeriesPrimitive {
         window.addEventListener('blur', () => { this.pointerHeld = false; this.restore(); });
         document.addEventListener('visibilitychange', () => { if (document.hidden) this.restore(); });
     }
-    get isPreviewing() { return this.previewing || this.comparing; }
+    get isPreviewing() { return this.previewing || this.panel.comparing; }
     attached(parameter: SeriesAttachedParameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => {}; }
     update(closed: Row[]) {

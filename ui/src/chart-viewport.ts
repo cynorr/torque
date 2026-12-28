@@ -61,11 +61,11 @@ export class ChartViewport {
     }
 
     // Swap series on the same native time scale. Keep the stock pages and pointer capture intact.
-    get comparing() { return !!this.panel.dailyView?.comparing; }
+    get comparing() { return this.panel.comparing; }
 
     compare(index?: ChartData) {
-        const panel = this.panel, view = panel.dailyView;
-        if (!view || !this.ready || !this.displayed || !this.tail || !!index === view.comparing) return;
+        const panel = this.panel;
+        if (!this.ready || !this.displayed || !this.tail || !!index === panel.comparing) return;
         const scale = panel.chart.timeScale(), range = scale.getVisibleLogicalRange();
         const anchor = range && panel.rows.length ? this.visibleHistory(range)?.position : undefined;
         const data = index ?? (this.newest ? this.displayed : { ...this.displayed,
@@ -76,8 +76,10 @@ export class ChartViewport {
         if (index && anchor && anchor.lastTime < rows[0]?.time) return;
         const right = anchor && i >= 0 ? anchor.offset + i - rows.length + Number(!data.active) : offset;
         ++this.jump;
-        view.comparing = !!index;
-        panel.dailyAnchor = index ? rows : this.tail.bars;
+        panel.comparing = !!index;
+        const latest = index ?? this.tail;
+        panel.dailyAnchor = latest.bars;
+        panel.latestCandle = latest.active ?? latest.bars?.at(-1);
         panel.setQuotePrice();
         this.moving = true;
         try { panel.render(data, true, right); }

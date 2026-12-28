@@ -1,6 +1,6 @@
 # 新窗口提示词
 
-从[总表](INDEX.md)选一项，只复制对应代码块。Codex 在包含该版本规划的 Torque worktree 打开。L 给 Gemini。开场仅讨论，文末有改稿与交接指令。
+从[总表](INDEX.md)选一项，只复制对应代码块。Codex 在包含该版本规划的 Torque worktree 打开。开场仅讨论，文末有改稿与交接指令。
 
 ## 0 · 明确验证口径
 
@@ -10,13 +10,7 @@
 在当前 Torque worktree 只讨论 E。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/evaluation.md。用卡里两批原案说明哪些结果能验证、哪些未知。分别定义选股有效、漏选、入场及时、减少打扰和同输入重跑一致。提出简单可执行的人工基线、学习集与留出集边界，指出哪些必须先由我定义。只读，不调参数、不跑新选股、不提前查看留出集结果。
 ```
 
-### L Learn Martin · Gemini
-
-```text
-你是负责 Learn Martin 的 Gemini，使用 Antigravity，在 /Users/cyno/kk-recordings-deepdive 学习。Torque 仅作只读数据与图表来源，使用我指定的 Torque 工作树，未指定时用 /Users/cyno/torque。读该树 AGENTS.md、planning/INDEX.md 和 planning/tasks/cases.md，按需查看 planning/DECISIONS.md 的交接字段。缺少规划请报告版本差异，不改用课程目录中的 torque 副本。先拆一个原课命题，默认用 CRCL 的位置与触发。分开原话、可验证事实、反例和推断。返回给 Codex 的数据需求要列代码、ET 日期窗口、粒度、预热、可见截止和缺口。只读，不批量扫描、下载、读取账户明细或修改 Torque。
-```
-
-## 1 · 日常使用和图表复用
+## 1 · 日常使用和实盘标图
 
 ### A 提醒降噪
 
@@ -36,22 +30,10 @@
 在当前 Torque worktree 只讨论 U 剩余的 Research 授权。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/etf.md 的待办，结合 docs/domains/research.md 核对哪些普通行业或主题 ETF 值得单独授权。只读，不改人工 Scan、推荐或交易权限。
 ```
 
-### C torque-chart
+### N 实盘手工标图
 
 ```text
-在当前 Torque worktree 只讨论 C。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/chart.md。界面约定见 ui/AGENTS.md。目标是 Torque Cases 离线练习和实盘看同样的图。以一张 CRCL 练习图为例，比较复用方式、更新成本和视觉一致性验收，列出需要保留的风格约束、可清理的历史操作描述、应留在宿主的能力。考虑 Codex 维护与 Antigravity 只读使用。只读，不提取组件、不改 vendor、不开发标注。
-```
-
-### N 图表标注
-
-```text
-在当前 Torque worktree 只讨论 N。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/annotations.md。界面约定见 ui/AGENTS.md。用 prior run、higher lows、缩量和 AVWAP 四个例子判断两点线段能覆盖哪些需求。区分 Python 证据、人工绘制、Alert 和交易线的坐标、持久化与交互边界。先讨论 scan-bot 与 Gemini 案例共用的最小只读标注，手工编辑单列。只读，不动前端、不修改图表依赖。
-```
-
-### V VWAP / AVWAP
-
-```text
-在当前 Torque worktree 只讨论 V。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/vwap.md。结合 Martin 的使用场景，区分日内 VWAP、日线选锚点与盘中累计曲线。说明各数据源已有字段、何时可知、复权和缺根影响，用一个例子说明什么能复现、什么仍未知。只读，不拉数据、不画正式指标、不定义交易信号。
+在当前 Torque worktree 只讨论 N。读 AGENTS.md、ui/AGENTS.md、planning/INDEX.md 和 planning/tasks/annotations.md。用 H 水平线、Z 区间框和 V 锚定 AVWAP 说明手工编辑、持久化和双图投影。举例说明日线选锚后如何在 1m、5m、1h 同源累计，哪些缺口会让曲线不可用。核对快捷键与提醒、交易线的冲突。只读，不开发、不拉数据、不设提醒。
 ```
 
 ## 2 · 选股与结构验证
@@ -68,10 +50,10 @@
 在当前 Torque worktree 只讨论 S。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/scan-bot.md。保留现有 v0.5 研究能力，分析同一截面多次选股为什么会不同。比较 Python 固定筛选、无状态单股 AI 评审、Skill 调用各自边界。分别检查输入、评审与正式名单的重复性。说明怎么兼顾重跑稳定、反例发现和样本外精度，给出最小输入输出及验证方案。只读，不发起研究批次、不发布推荐、不动盘中 Bot。
 ```
 
-### H Dan 小时结构
+### H 小时结构验证
 
 ```text
-在当前 Torque worktree 只讨论 H。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/hourly.md。先把 Dan 原课、我的实盘习惯、Torque 现有小时桶和 H0 实验假设分开。用突破、假突破、跳空例子明确需要我确认的区间取法、触发与重置，再设计和 ADR 的公平比较。来源不足就指出需要哪段材料。只读，不把 H0 当成定案，不开发报警。
+在当前 Torque worktree 只讨论 H。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/hourly.md。先把 dyno 提供的 Dan 原课证据、我的实盘习惯、Torque 现有小时桶和 H0 实验假设分开。用突破、假突破、跳空例子明确需要我确认的区间取法、触发与重置，再设计和 ADR 的公平比较。来源不足就指出需要哪段材料。只读，不把 H0 当成定案，不开发报警。
 ```
 
 ## 3 · 盘中复核与提醒
@@ -102,14 +84,14 @@
 仅把本窗口已明确确认的决定写回对应的 planning/tasks/ 任务卡。先重读文件并保留其他窗口新增内容。合并重复段落，保留理由、证据和反例，标出日期、待定项、下一步及受影响的任务编号。未确认的保留为建议。不要修改公共入口、其他任务卡、代码、配置或运行数据。给出修改后的路径和下一窗口可复制的交接语。
 ```
 
-### Gemini 在 Antigravity 只读交接
+### Gemini 从 dyno 只读交接
 
 ```text
-请只返回一份可交给 Codex 的简短交接稿。区分原课命题、案例证据与所需的 Torque 数据或图表能力。列出任务编号、已确认和待确认内容、证据位置及可见时间、缺口、反例、下一步。保留复算所需的参数，省略账户、凭证及无关明细。不要写文件。
+在 /Users/cyno/dyno 只返回一份可交给 Codex 的简短交接稿。区分原课命题、案例证据与所需的 Torque 数据或图表能力。列出 dyno 证据编号和相关 Torque 任务、已确认和待确认内容、证据位置及可见时间、缺口、反例、下一步。保留复算所需的参数，省略账户、凭证及无关明细。不要写文件。
 ```
 
 ### Codex 接收 Gemini 反馈
 
 ```text
-在当前 Torque worktree 读 planning/INDEX.md 和 planning/DECISIONS.md。只读审阅我随后提供的 Gemini 交接稿。把数据缺口、图表需求、待验证的讲师规则分别归到对应任务，检查来源、日期、粒度、是否偷看未来以及对留出集的影响。列出已满足项和最小待决项，不写文件、不采集、不把课例直接变成产品规则。
+在当前 Torque worktree 读 planning/INDEX.md 和 planning/DECISIONS.md。只读审阅我随后提供的 Gemini 从 dyno 提供的交接稿。把数据缺口、图表需求、待验证的讲师规则分别归到对应任务，检查来源、日期、粒度、是否偷看未来以及对留出集的影响。列出已满足项和最小待决项，不写文件、不采集、不把课例直接变成产品规则。
 ```

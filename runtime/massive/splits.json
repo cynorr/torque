@@ -1,7 +1,7 @@
 {
   "status": "OK",
   "start_date": "2024-07-12",
-  "end_date": "2026-12-23",
+  "end_date": "2026-12-24",
   "resultsCount": 3915,
   "results": [
     {
@@ -11738,7 +11738,7 @@
       "split_to": 1.0,
       "ticker": "JZ",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 4500.0
+      "historical_adjustment_factor": 300.0
     },
     {
       "id": "E89c91818a67293349a5d28cdb7a4bce66b299b5962cb169f309b63c1aaebd76b",
@@ -18824,7 +18824,7 @@
       "historical_adjustment_factor": 160.0
     },
     {
-      "id": "E1961d40baa5fe68e38dbb1b476fc877e6d24466738448f10316c260a4898b1ed",
+      "id": "E4287f60ce435eb25d8c0452cdbc448c5485d65a0b11b13aeb255b46173178eaa",
       "execution_date": "2025-12-23",
       "split_from": 1.0,
       "split_to": 3.0,
@@ -20966,7 +20966,7 @@
       "historical_adjustment_factor": 4.0
     },
     {
-      "id": "E7a68da63bb96a90e8384dc894e7979f4c868890cf9c5dbff7c5f141d348ec8d2",
+      "id": "E289270da555cd577281957d24cf561229941459c2b351237e5535f06fe49db4f",
       "execution_date": "2026-02-27",
       "split_from": 1.0,
       "split_to": 1.5,
@@ -26975,7 +26975,7 @@
       "split_to": 1.0,
       "ticker": "JZ",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 450.0
+      "historical_adjustment_factor": 30.0
     },
     {
       "id": "E10418df4f0af3ccebeb295372a57b2803dd706cc251ea8d594d22b6b6eeebcfc",
@@ -30938,7 +30938,7 @@
       "historical_adjustment_factor": 12.0
     },
     {
-      "id": "Eeeaa212cd35361bed79d83b9054466eba202d6eff0fa5f7cd114fc86e89f2932",
+      "id": "E5070d9270235ff864a5e5a75b62e1cea705beed2fef511187385d98e8052cfe9",
       "execution_date": "2026-09-30",
       "split_from": 1.0,
       "split_to": 3.0,

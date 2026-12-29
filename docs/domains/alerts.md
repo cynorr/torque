@@ -110,19 +110,19 @@
 
 未读波浪复用 [Symbol 行](../shared/ui-primitives.md#symbol-row-template)。
 
-- 手动价格、ADR与EMA等全部报警使用同一symbol未读入口，不产生弹出卡片或通知历史。每个symbol只保留最后一条方向、等级及触发时间；直接覆盖，不叠加、不保存通知历史或做逐版本确认。
+- 手动价格与持仓回撤报警使用同一symbol未读入口，不产生弹出卡片或通知历史。每个symbol只保留最后一条方向、等级及触发时间；直接覆盖，不叠加、不保存通知历史或做逐版本确认。
 - 名单行与持仓主行用边缘波浪显示最新未读，价格底色和文字持续显示实时状态。声音每声触发一次短脉冲，播完后未读继续流动。多只 symbol 可同时显示。共用外观见 [Symbol 模板](../shared/ui-primitives.md#symbol-row-template)。
 - chart选择或展示哪个symbol，就标记哪个symbol已读。鼠标、键盘、自动候补、页面恢复、切周期及当前图表更新使用同一入口；不判断主动/自动、停留时间、加载成功或是否实际渲染，不等待图表响应才处理选图已读。正在看的symbol再次报警，后续图表更新也会清除其未读。已读只清除该symbol未读，不做事件ID或版本确认，不修改灰线。
 - 多持仓批次共享symbol未读状态；Focus转入Holdings后提示跟随。未读与播放提示仅作用于symbol row，不作用于任何section或Holdings标题；折叠后不在标题汇总提示，展开本身不标记已读。
 - 未读状态立即持久化，仅在触发所属的Regular内有效，达到实际收盘时间即失效，包含提前收盘；不跨夜、周末或休市日保留。睡眠跨过收盘则唤醒后清理，后台关闭则下次启动清理；首次输出状态前清除已失效记录。同一Regular内刷新、重连、后台/Mac重启恢复未读，选中的symbol仍按上述统一已读规则处理。播放状态仅存在于内存，不补报或补播。
 - 清理独立使用后台时钟、现有纽约交易日历与fired_at；复用Alert维护和状态输出入口，不绑定Massive、Refresh、workspace日期或Holdings准备完成，不新增定时服务、数据表或期限字段。收盘清理不改变手动价格线、generation、原七天期限或触发状态。
-- Candidate 上行 ADR 的未读恢复与撤回规则见 [Intraday State](intraday.md#声音与恢复)。快捷键、顺序及折叠行为见 [List 未读导航](list-interactions.md#未读-alert-导航)。
+- 自动报警来源及恢复规则见 [Intraday State](intraday.md#声音与恢复)。快捷键、顺序及折叠行为见 [List 未读导航](list-interactions.md#未读-alert-导航)。
 - 灰线触发后立即保留，拖动成功重新激活为黑线；普通row点击、声音结束或未读处理均不自动删除价格线。有效期、出范围与主动删除仍按原规则执行。
 - 错误提示沿用现有简短错误入口。
 
 ## 暂停自动报警
 
-- 当前 Focus、活动 Entry 和真实余仓主行可按 symbol 暂停 ADR 与 EMA 自动报警，盘前也能设置。圆形按钮和 M 共用同一操作，图标见 [Logo / Icon](../shared/ui-primitives.md#操作与状态图标)。状态保存在后台，同一美东自然日重启可恢复，纽约时间午夜自动重置。
+- 当前 Focus、活动 Entry 和真实余仓主行可按 symbol 暂停自动报警，盘前也能设置。圆形按钮和 M 共用同一操作，图标见 [Logo / Icon](../shared/ui-primitives.md#操作与状态图标)。状态保存在后台，同一美东自然日重启可恢复，纽约时间午夜自动重置。
 - 暂停时删除该 symbol 最新未读中的自动报警，并阻止之后的自动声音和未读波浪。已经开始的短声自然播完。恢复后等待下一次新触发。
 - 手动价格线、其声音和未读单独生效。暂停期间继续接收行情并计算盘中状态、量比与排序。
 
@@ -143,7 +143,7 @@
 - [Alert 库](data-access.md#按任务查文件)的表由提醒模块维护。手动线共用 alerts 表与 expires_at。focus_only 表示只按 Focus 检测，其他线按 Focus/Holdings 并集检测。unread 以 symbol 为主键，保存最新 direction、level、fired_at 与 source。paused_auto 按现有服务时钟和美东日期清理。
 - AlertEngine共用_clean_unread，用已有_regular_day同时校验当前时刻和fired_at是否属于同一Regular，并合并原scope清理。构造、maintain和state输出都经过此入口；跨收盘清理不等待scope_known，不改价格线，不增加期限字段、任务或Massive/Refresh依赖。
 - Workbench 校验 Scan 所选 symbol 并向 AlertEngine 提交创建。AlertEngine 由既有报价入口和当前归属判断资格，退出 Focus 时清理对应 focus_only 线的比较起点。create/rearm/delete 管理同一份价格线。read(symbol) 只清未读。前端 `alerts.ts` 的显示与编辑使用发起手势的图表所显示的 symbol。
-- AlertEngine.notify 是唯一报警入口。自动来源分为 Candidate ADR（Focus、Entry）、持仓 ADR 和 EMA，暂停 gate 在同一入口。手动触发将 Triggered 和未读在同一事务提交。提交成功后交给 sound.play。Intraday State 在 Candidate 首次有效状态及上行降级时调用 withdraw_focus_adr，按来源和触发档位删除失效记录。
+- AlertEngine.notify 共用手动线与持仓回撤入口，暂停只拦截自动报警。手动触发将 Triggered 和未读在同一事务提交。提交成功后交给 sound.play。
 - sound.py每次play建立独立任务，一次afplay播放完整两段WAV。beat_offsets是资源生成与播放节拍的共同来源；播放器启动后按实际本机时钟发布pulse_at，沿用现有Alert WS。playing每symbol仅输出最新任务的symbol/fired_at/pulse_at；旧任务仍可自然播放完，前端只响应当前未读fired_at的节拍。没有队列、抢占、历史或逐帧消息。退出取消任务并终止播放器；scripts/build_alert_sounds.py只用于离线准备资源。
 - GET /v1/alerts 和 WS alerts 提供 revision、alerts、unread、eligible_symbols、paused_auto_symbols、scope_known、sound、error。unread 项包含 symbol、direction、level、fired_at。POST 接受 create、rearm、delete、read 和 pause_auto，pause_auto 携带 symbol 与布尔 paused。M 与共用圆形按钮调用同一操作。
 - 每个WS连接把自己的asyncio.Event登记到AlertEngine.watchers；持久化或播放状态变化唤醒既有发送循环，退出移除登记。沿用同源校验与唯一stream，不建立消息总线或新服务。
@@ -154,6 +154,6 @@
 - 鼠标水平线价格、两位小数、同 symbol 多 Alert、Scan/Monitor 共用、不同周期同步、选择/退格/拖动与原生图表手势。
 - Discover/Excluded 原位画线，保存和改价独立于名单归属。入 Focus 后从新报价起算，离开后暂停检测并保留价格线。日图与盘中图各自就绪时可操作。
 - 持久化、Triggered 不重复、拖动重新激活、已读不修改价格线/generation、到期及 Focus/Holdings 联合范围、当天清仓保留和次日移除。
-- 未读提醒、选图即读、到期、Focus ADR 撤回、当天暂停与手动线独立；网页在后台或退出时仍有声音；声音只随新触发播放、失败提示和退出清理，以及两版 macOS 的实际听辨。
+- 未读提醒、选图即读、到期、当天暂停与手动线独立；网页在后台或退出时仍有声音；声音只随新触发播放、失败提示和退出清理，以及两版 macOS 的实际听辨。
 
 仅在明确启用时听辨三种声音。提醒模块不调用交易接口，不新增 Atomic feature 自动设线。

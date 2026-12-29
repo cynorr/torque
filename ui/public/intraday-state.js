@@ -13,7 +13,7 @@ export function rankedRows(rows, states) {
         compareRank(states[a.symbol], states[b.symbol]));
 }
 export function stateAppearance(row, value) {
-    row.dataset.intraday = value?.state ?? 'neutral';
+    row.dataset.intraday = value?.state?.startsWith('down') ? value.state : 'neutral';
 }
 export function adrText(value) {
     if (!value?.state || value.up_adr == null || value.down_adr == null)

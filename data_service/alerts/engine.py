@@ -276,13 +276,6 @@ class AlertEngine:
             self.paused_auto.remove(symbol)
         self._signal()
 
-    def withdraw_focus_adr(self, symbol, up_level):
-        with self.db:
-            changed = self.db.execute("DELETE FROM unread WHERE symbol=? AND source='focus-adr' AND level>?",
-                                      (symbol, up_level)).rowcount
-        if changed:
-            self._signal()
-
     def notify(self, symbol, direction, level=1, *, source='manual', alert=None):
         """Shared entry for manual crossings and Intraday State transitions."""
         if symbol not in self.allowed:
@@ -345,7 +338,9 @@ class AlertEngine:
         self._clean_unread(now)
         self._roll_auto_pauses(now)
         return {'revision': self.revision, 'alerts': list(self.alerts.values()),
-                'unread': [dict(row) for row in self.db.execute('SELECT symbol,direction,level,fired_at FROM unread ORDER BY fired_at DESC')],
+                'unread': [dict(row) for row in self.db.execute(
+                    "SELECT symbol,direction,level,fired_at FROM unread "
+                    "WHERE direction!='up' OR source NOT IN ('focus-adr','adr','ema') ORDER BY fired_at DESC")],
                 'paused_auto_symbols': sorted(self.paused_auto),
                 'eligible_symbols': sorted(self.allowed), 'scope_known': self.scope_known,
                 'sound': self.sound.state() if self.sound else {'enabled': False, 'error': None, 'playing': []}, 'error': self.error}

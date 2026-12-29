@@ -429,21 +429,17 @@ def test_unread_level_migration_preserves_direction_without_inventing_urgent_his
         value.close()
 
 
-def test_pause_and_withdraw_only_remove_matching_unread(engine):
+def test_old_automatic_rallies_are_hidden_and_pause_preserves_manual(engine):
     value, _ = engine
-    assert value.notify('NVDA.US', 'up', 2, source='focus-adr')
-    value.withdraw_focus_adr('NVDA.US', 2)
-    assert value.state()['unread'][0]['level'] == 2
-    value.withdraw_focus_adr('NVDA.US', 1)
-    assert not value.state()['unread']
-    for source in ('ema', 'adr', 'manual'):
-        assert value.notify('NVDA.US', 'up', 1, source=source)
-        value.withdraw_focus_adr('NVDA.US', 0)
-        assert value.state()['unread']
+    for source in ('focus-adr', 'ema', 'adr'):
+        assert value.notify('NVDA.US', 'up', 2, source=source)
+        assert not value.state()['unread']
+    assert value.notify('NVDA.US', 'up')
     value.set_auto_paused('NVDA.US', True)
-    assert not value.notify('NVDA.US', 'up', 1, source='ema')
-    assert value.state()['unread'][0]['level'] == 1
+    assert not value.notify('NVDA.US', 'down', 1, source='adr')
+    assert value.state()['unread'][0]['direction'] == 'up'
     value.set_auto_paused('NVDA.US', False)
-    assert value.notify('NVDA.US', 'up', 1, source='ema')
+    assert value.notify('NVDA.US', 'down', 1, source='adr')
+    assert value.state()['unread'][0]['direction'] == 'down'
     value.set_auto_paused('NVDA.US', True)
     assert not value.state()['unread']

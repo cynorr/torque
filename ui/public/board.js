@@ -10,7 +10,8 @@ export function listColumns(scan, regular, intraday = false) {
             { field: 'mdv', label: 'MDV20', width: 'minmax(68px,.8fr)' },
             { field: 'growth', label: '', width: 'minmax(144px,1.5fr)' }, ...state, tags, actions];
     return [symbol, price, { field: 'change', label: 'Chg%', width: 'minmax(64px,.7fr)' },
-        ...(!regular ? [{ field: 'ext', label: 'Ext', width: `minmax(${EXT_LIST_MIN_WIDTH}px,.8fr)` }] : []), ...state, tags, actions];
+        regular ? { field: 'spread', label: 'Spread', width: '68px' } :
+            { field: 'ext', label: 'Ext', width: `minmax(${EXT_LIST_MIN_WIDTH}px,.8fr)` }, ...state, tags, actions];
 }
 export const rowTags = (row) => row.tags ?? [];
 export const potentialTags = (tags) => tags.filter(tag => tag.role === 'setup');

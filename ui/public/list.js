@@ -5,6 +5,7 @@ import { post } from './api.js';
 import { collapseKey, countBadge, growthValue, listColumns, listSections, rowTags, sectionKey } from './board.js';
 import { attentionState, autoAlertButton } from './attention.js';
 import { extendedPercentText, listHeader, listMinimumWidth, revealSymbolRow, setListColumns, symbolRow, updateSymbolRow } from './symbol-row.js';
+import { SPREAD_WARNING_PERCENT } from './schwab-data.js';
 import { rankedRows } from './intraday-state.js';
 import { listSection, navigateList, nearbyListSymbols, searchCandidate } from './list-controls.js';
 function focusMinimumWidth(content, intraday) {
@@ -50,6 +51,8 @@ export class Watchlist {
     advancing;
     dragStart = null;
     suppressClick = false;
+    spreads;
+    wide(t) { return (this.spreads?.[t.symbol] ?? 0) > SPREAD_WARNING_PERCENT; }
     regularSession = false;
     columnsKey = '';
     widthKey = '';
@@ -529,9 +532,9 @@ export class Watchlist {
         if (!this.editable || this.busy || this.search)
             return;
         const ticker = this.tickers.find(t => t.symbol === this.selected);
-        if (!ticker || this.reviewGroup(ticker) || (ticker.status !== 'index' && !ticker.pinned && ((this.inPlayActive && (this.intraday.symbols[ticker.symbol]?.rank[0] ?? 0) > 0) || ticker.status === 'excluded' || !this.scan?.manualOrder)))
+        if (!ticker || this.wide(ticker) || this.reviewGroup(ticker) || (ticker.status !== 'index' && !ticker.pinned && ((this.inPlayActive && (this.intraday.symbols[ticker.symbol]?.rank[0] ?? 0) > 0) || ticker.status === 'excluded' || !this.scan?.manualOrder)))
             return;
-        const items = this.visible().filter(t => !this.reviewGroup(t)).filter(t => ticker.pinned ? t.pinned && t.status === ticker.status :
+        const items = this.visible().filter(t => !this.wide(t) && !this.reviewGroup(t)).filter(t => ticker.pinned ? t.pinned && t.status === ticker.status :
             !t.pinned && sectionKey(t) === sectionKey(ticker) && !(this.inPlayActive && (this.intraday.symbols[t.symbol]?.rank[0] ?? 0) > 0));
         const neighbor = items[items.indexOf(ticker) + direction];
         if (!neighbor)
@@ -550,6 +553,7 @@ export class Watchlist {
         this.preferences = data.preferences ?? this.preferences;
         this.editable = data.editable;
         this.regularSession = data.current_regular_session === true;
+        this.spreads = this.regularSession ? data.spreads : undefined;
         this.intraday = data.intraday ?? { enabled: false, symbols: {} };
         $('simulation').hidden = data.mode !== 'simulation';
         $('workspace-error').textContent = data.workspace_error ?? '';
@@ -566,7 +570,7 @@ export class Watchlist {
         if (group.dataset.fixed === 'true')
             return false;
         const ticker = this.tickers.find(t => t.symbol === this.dragged);
-        if (!ticker)
+        if (!ticker || this.wide(ticker))
             return false;
         if (ticker.status === 'index' || group.dataset.list === 'index')
             return ticker.status === group.dataset.list;
@@ -746,6 +750,8 @@ export class Watchlist {
             row.querySelectorAll('[data-growth]').forEach(cell => { cell.textContent = growthValue(ticker[cell.dataset.growth]); });
             return;
         }
+        const spread = this.spreads?.[ticker.symbol];
+        value('spread', spread == null ? '' : spread.toFixed(2) + '%');
         const regular = ticker.quote?.regular, extended = extendedQuote(ticker.quote);
         const change = !regular?.prev_close ? null : (regular.last_price / regular.prev_close - 1) * 100;
         const ext = !extended || !regular?.last_price ? null : (extended.last_price / regular.last_price - 1) * 100;
@@ -764,6 +770,9 @@ export class Watchlist {
             return researchSections(original);
         const indices = original.filter(t => t.status === 'index').sort((a, b) => Number(a.order_index) - Number(b.order_index));
         original = original.filter(t => t.status !== 'index');
+        const wide = this.spreads ? original.filter(t => this.wide(t)) : [];
+        if (wide.length)
+            original = original.filter(t => !this.wide(t));
         // Source groups precede pins. Temporary batches only collect unpinned rows.
         const batches = list === 'focus' ? this.focusSections : undefined;
         const review = [];
@@ -803,6 +812,11 @@ export class Watchlist {
         }
         if (list === 'focus' && (indices.length || (this.hasIndex && !this.search)))
             grouped.unshift({ group: { list: 'index', id: 'index', key: 'index:index', name: 'Index' }, items: indices });
+        if (wide.length)
+            grouped.push({
+                group: { list, id: 'wide-spread', key: 'focus:wide-spread', name: 'Wide Spread', temporary: true },
+                items: wide.sort((a, b) => this.spreads[a.symbol] - this.spreads[b.symbol]),
+            });
         return grouped;
     }
     render() {
@@ -858,7 +872,7 @@ export class Watchlist {
         header.hidden = !!this.search && !visible.length;
         if (this.search)
             $('list-notice').textContent = this.search.message;
-        const key = JSON.stringify([visible.map(t => [this.rowKey(t), extracted.has(t.symbol)]), columnsKey,
+        const key = JSON.stringify([visible.map(t => [this.rowKey(t), extracted.has(t.symbol), this.wide(t)]), columnsKey,
             this.researching && this.scan?.research?.reports, [...this.collapsed], this.editable, this.hasIndex, this.scan?.activeList, tags, this.focusSections, this.search?.section, showCandidate ? candidate : null]);
         if (key !== this.key) {
             const scroller = $('list-body'), top = scroller.scrollTop;

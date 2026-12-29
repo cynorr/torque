@@ -50,14 +50,12 @@ def test_candidate_gate_thresholds_reentry_and_silent_downgrade(state):
     assert value.values['TEST.US']['state'] == 'up-notice'
     tick(value, 104)
     tick(value, 105)
-    assert [call.args[1:] for call in sound.play.call_args_list] == [('up', 1), ('up', 2)]
-    tick(value, 104); tick(value, 103)
-    assert sound.play.call_count == 2
-    tick(value, 105)
-    assert sound.play.call_args.args == ('TEST.US', 'up', 2) and sound.play.call_count == 3
+    assert value.values['TEST.US']['state'] == 'up-urgent'
+    tick(value, 104); tick(value, 103); tick(value, 105)
+    sound.play.assert_not_called()
     # A large rise from LOD below open remains outside candidate notifications.
     tick(value, 106, open=108)
-    assert value.values['TEST.US']['state'] == 'neutral' and sound.play.call_count == 3
+    assert value.values['TEST.US']['state'] == 'neutral' and not sound.play.called
 
 
 def test_holdings_risk_above_open_dominates_up_and_unmasking_is_silent(state):
@@ -70,17 +68,19 @@ def test_holdings_risk_above_open_dominates_up_and_unmasking_is_silent(state):
     tick(value, 106)
     assert value.values['TEST.US']['state'] == 'down-urgent'
     assert [call.args[1:] for call in sound.play.call_args_list] == [('down', 1), ('down', 2)]
-    # Up was already urgent before the warning; exposing its color is not a new crossing.
+    # Up was already urgent before the warning; restoring its state is not a new crossing.
     tick(value, 110)
     assert value.values['TEST.US']['state'] == 'up-urgent'
     assert sound.play.call_count == 2
 
 
-def test_ema_recross_repeats_without_manual_reset_or_cooldown(state):
+def test_ema_recross_and_holding_rally_are_silent(state):
     value, now, sound = state
     tick(value, 101); tick(value, 102.2)
     tick(value, 101); tick(value, 102.2)
-    assert [call.args[1] for call in sound.play.call_args_list] == ['up', 'up']
+    value.scope(set(), {'TEST.US'})
+    tick(value, 101, high=101); tick(value, 106, high=106)
+    sound.play.assert_not_called()
 
 
 def test_recovery_snapshot_and_extended_do_not_replay_and_adr_tracks_history_correction(state):
@@ -158,11 +158,11 @@ def test_adr_uses_quote_before_native_daily_initializes(state):
     tick(value, 103)
     assert value.values['TEST.US']['up_adr'] == pytest.approx(.6)
     assert value.values['TEST.US']['state'] == 'up-notice'
-    assert value.previous['TEST.US']['ema_distances'] == {} and not sound.play.called
+    sound.play.assert_not_called()
     value.charts.apply_candle('TEST.US', '1d', {'time': value.calendar.active_start('1d', now[0]),
         'open': 100, 'high': 110, 'low': 100, 'close': 103, 'volume': 100})
     value.update('TEST.US', now[0])
-    assert value.previous['TEST.US']['ema_distances'] and not sound.play.called
+    sound.play.assert_not_called()
 
 
 def test_volume_is_available_without_quote_or_daily_and_price_initializes_silently(state):
@@ -258,11 +258,11 @@ def test_data_service_forwards_quotes_and_resets_automatic_baselines(state, tmp_
         service.apply_quote('TEST.US', {'trade_session': 'Intraday', 'timestamp': now[0], 'last_price': 101, 'open': 100, 'high': 110, 'low': 100})
         service.apply_quote('TEST.US', {'trade_session': 'Intraday', 'timestamp': now[0], 'last_price': 103, 'open': 100, 'high': 110, 'low': 100})
         assert value.state()['symbols']['TEST.US']['state'] == 'up-notice'
-        assert sound.play.call_args.args == ('TEST.US', 'up', 1)
+        sound.play.assert_not_called()
         service.reset_realtime()
         assert value.state()['symbols']['TEST.US']['state'] == 'up-notice'
         service.apply_quote('TEST.US', {'trade_session': 'Intraday', 'timestamp': now[0], 'last_price': 105, 'open': 100, 'high': 110, 'low': 100})
-        assert sound.play.call_count == 1
+        sound.play.assert_not_called()
     finally:
         service.store.close()
 

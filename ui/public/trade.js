@@ -1,9 +1,8 @@
 import { $, dayKey } from './types.js';
-import { numeric, editableStop, activeOrders, flattenOrders, pendingBreakout } from './schwab-data.js';
+import { SPREAD_WARNING_PERCENT, numeric, editableStop, activeOrders, flattenOrders, pendingBreakout } from './schwab-data.js';
 import { palette } from './palette.js';
 import { TradeLines } from './trade-lines.js';
 import { warningCapsule } from './warnings.js';
-const SPREAD_WARNING_PERCENT = 0.5;
 export function quantityStep(price) {
     const target = Math.max(1, 500 / price), magnitude = 10 ** Math.floor(Math.log10(target));
     return Math.max(1, [1, 2, 5, 10].map(n => n * magnitude).reduce((a, b) => Math.abs(a - target) < Math.abs(b - target) ? a : b));

@@ -239,6 +239,23 @@ test('Focus review batches follow pins and collect In Play in Bot order, then re
     }
 });
 
+test('wide spreads override pins, batches and In Play without changing their order on recovery', () => {
+    const list = listFixture();
+    list.scan.enabled = false;
+    const rows = [...'ABCDE'].map(name => ({ ...ticker(name, 'focus'), pinned: name === 'A' }));
+    list.intraday = { symbols: { 'B.US': { rank: [2] } } };
+    list.focusSections = [{ name: 'Review 1', tickers: ['C'] }];
+    const show = () => list.sections(rows, 'focus', true).map(({ group, items }) =>
+        [group.name, items.map(t => t.ticker).join('')]);
+    const initial = show();
+    list.spreads = { 'A.US': .8, 'B.US': .501, 'C.US': .7, 'D.US': .5 };
+    assert.deepEqual(show(), [['Unclassified', 'DE'], ['Wide Spread', 'BCA']]);
+    list.spreads['B.US'] = .5;
+    assert.deepEqual(show(), [['In Play', 'B'], ['Unclassified', 'DE'], ['Wide Spread', 'CA']]);
+    list.spreads = undefined;
+    assert.deepEqual(show(), initial);
+});
+
 test('Focus review keeps its next row after pin and release, with no underlying manual reorder', async () => {
     const list = listFixture(), choices = [];
     list.scan.activeList = 'focus';

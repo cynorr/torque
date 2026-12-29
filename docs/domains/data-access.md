@@ -23,7 +23,7 @@ for symbol, row in d['rows'].items():
     print(symbol, row['schwab']['status'], row['schwab'].get('spread_pct'), len(row['missing']))
 ```
 
-当日 bars 只取 Longbridge 闭合 5m，按交易日历列出缺格起点。其他窗口用 `closed_bars(path, symbols, timeframe, start, cutoff, calendar)`，传单一来源的 bars 库 Path、完整代码、周期及 Unix 秒。原始 Alpaca 表按 [Alpaca](alpaca.md) 另读。复用 [indicators](../../data_service/indicators.py) 的 daily_metrics（ADR、MDV、RFL）、add_indicators（EMA、SMA、ATR），输入为同源按时序排列的 DataFrame。量比、Scan 原子特征和实时预览取下表现有字段，不用截短窗口重算长期均线。
+当日 bars 只取 Longbridge 闭合 5m，按交易日历列出缺格起点。其他窗口用 `closed_bars(path, symbols, timeframe, start, cutoff, calendar)`，传单一来源的 bars 库 Path、完整代码、周期及 Unix 秒。原始 Alpaca 表按 [Alpaca](alpaca.md) 另读。复用 [indicators](../../data_service/indicators.py) 的 daily_metrics（ADR、MDV、RFL）、add_indicators（EMA、SMA、ATR），输入为同源按时序排列的 DataFrame。量比、Scan 结构事实和实时预览取下表现有字段，不用截短窗口重算长期均线。
 
 ## 按任务查文件
 
@@ -31,14 +31,14 @@ for symbol, row in d['rows'].items():
 | --- | --- | --- |
 | 市场参考 | `index.json` → 有序 ticker，缺文件时用[默认值](watchlist.md#index)。行情见 Longbridge，IXIC 对应 `.IXIC.US` | [市场参考](longbridge.md#定位与范围) |
 | Focus 有谁、什么顺序和分组 | `days/<T>/workspace.json` → `orders.focus`、`statuses[ticker].section`、`pinned`。T 取实际存在该文件的最新日期 | [名单归属](watchlist.md#三个列表) |
-| Section 名称和标签条件 | `preferences.json` → `tags[]` 按 `id` 取 `name`，`unclassified` 为未分类 | [Tag 与分组](filters.md#tagsection-与-filter) |
+| 人工 Section 和标签外观 | `preferences.json` → `tags[]` 按 `id` 取 `name`，`unclassified` 为未分类 | [Tag 与分组](filters.md#tag-与-section) |
 | 最新价、高低、量比、Monitor 参考值和开放 K 线 | `snapshots/market.json` → `symbols[symbol]` | [行情字段](#行情快照) |
 | Entry、持仓、挂单、止损、当天卖出 | `snapshots/holdings.json` → `rows[]`，按 `symbol` 取整行 | [Holdings 字段](#holdings-快照) |
 | Monitor 已闭合 K 线 | `longbridge/bars.sqlite3` → `bars`，`1d / 5m / 15m / 30m` | [Longbridge](longbridge.md#统一读取与下游计算) |
 | Scan 和 Review 历史日线 | `massive/daily.sqlite3` → `bars` 的 `1d`，完成日取 `metadata` 表中 `key='completed_date'` 的 `value` | [完成日](../shared/data-contracts.md#来源与完成状态) |
 | Alpaca 离线 SIP 原始分时 | `alpaca/bars.sqlite3` → `raw_5m`、`raw_1m`、`coverage` | [读取和补数](alpaca.md) |
 | Review 复盘状态 | `review/review.sqlite3` → `trade_markers`、`searches`、`metadata`、`windows` | [复盘](review.md#准备与存储) |
-| ADR、MDV、RFL、排名和候选 | `days/<T>/scan.json` → `rows[]`，完整特征范围见 `feature_scope` | [选股指标](../shared/data-contracts.md#唯一指标口径) |
+| ADR、MDV、RFL、排名和候选 | `days/<T>/scan.json` → `rows[]`，完整特征范围见 `feature_scope`，结构事实与分层见 `facts`、`triage`，收益排名分母见 `market_counts` | [选股指标](../shared/data-contracts.md#唯一指标口径) |
 | ETF 身份、公司、行业、市值、财报 | `symbol-directory.json` → `symbols`。人工 Scan ETF 资料与底层见 [etfs.json](../../config/etfs.json)。`additional-info/info.sqlite3` → `companies`、`earnings_days` | [证券目录](massive.md#nasdaq-trader-etf-筛查目录) · [公司资料](additional-info.md#定位) |
 | 手动画线、未读提示、暂停状态 | `alerts/alerts.sqlite3` → `alerts`、`unread`、`paused_auto`。价格提醒不代表止损单 | [Alert](alerts.md#生命周期与持久化) |
 
@@ -58,7 +58,9 @@ for symbol, row in d['rows'].items():
 | Monitor EMA | 行情 `trade_reference.ema10`、`ema20` | 美元/股。用已缓存日线和当前开放日 K 预览，无开放根时取最近闭合值 |
 | Scan 波动与均线 | Scan `atr20`、`ema10`、`ema20`、`sma50` | 美元/股。Massive 截至扫描日的[已完成日线](filters.md#1-共同口径)，与 Monitor 分开使用 |
 | Scan 流动性和强度 | Scan `adr20`、`mdv20`、`rfl1m`、`rfl3m`、`rfl6m` 和对应的 `*_rank` | ADR、RFL 为百分数，MDV 为美元成交额中位数，名次从 1 开始。[筛选口径](../shared/data-contracts.md#唯一指标口径) |
-| 原子特征 | Scan `ma_arrangement`、`extended_k`、`body_range_k_5d` 等 | 排列、离均线距离、收敛与支撑等见[原子特征表](filters.md) |
+| Scan V3 结构 | Scan `facts.high_context`、`run`、`lows`、`tight`、`levels`，判定见 `triage.tier`、`triage.reasons`、`triage.paths.B/P` | [算子定义](../../planning/manual-scan/development.md#unit-合同和逐项验收)。未进入位置判断时路径为空 |
+| Scan V3 排名 | `facts.returns`、`facts.ranks` / `market_counts`、`triage.peer_ranks` / `peer_counts` 按 21、63、126 字符串取值。列表摘要用 `returns`、`triage.ranks` 与 `triage.peers` 名次、分母对 | `triage.base` 为至少两期净涨幅的均值（百分数），`periods` 为有效期数。自动顺序见 `triage.order`。缺期不填零 |
+| Scan V3 审阅 | `triage.trend`、`triage.review`、`triage.momentum_windows` | 入口可为 setups、momentum、etf 或空。Momentum 仍保留原 tier，不能据此推断 candidate |
 | P/L 与 P/L Day | 持仓 `position.open_profit_loss`、`position.day_profit_loss` | 美元。分别为当前浮盈亏、现有持仓当日盈亏。后者不含已卖出部分的已实现盈亏 |
 | P/L % | 持仓 `position` 中的浮盈亏、`average_price` 和 `quantity` | 按[持仓表](holdings.md#账户字段与持仓表)计算百分数，无单独字段 |
 | 持仓天数、Sold、止损 | 持仓 `holding_days`、`sold_percent`、`orders[].stop_price` | 天、本轮累计卖出百分数、美元/股。结合[订单方向和状态](#holdings-快照)读取 |

@@ -18,8 +18,8 @@ from .massive.daily import target_date
 from .massive.history import MassiveDaily, latest_completed_date
 from .paths import RuntimePaths
 from .research_list import published_research, project_research
-from .preferences import INITIAL_PREFERENCES, tag_role, validate_display, validate_preferences
-from .scan import candidates, previous_candidates, read_snapshot, build_day, publish_day, workspace_scope, enrich_snapshot
+from .preferences import INITIAL_PREFERENCES, validate_display, validate_preferences
+from .scan import board_row, candidates, previous_candidates, read_snapshot, build_day, publish_day, workspace_scope, enrich_snapshot
 from .chart_cache import volume_mode
 from .market import MarketService
 from .workspace import derive_day_view, normalize_ticker
@@ -31,7 +31,8 @@ from .alerts import AlertEngine
 from .alerts.engine import symbol_key
 from .alerts.sound import AlertSound
 from .list_batch import apply_batch
-from .list_rules import NEGATIVE_ROLES, apply_rules, automatic_underlying, focus_classification, matches_filters
+from .list_rules import apply_rules, automatic_underlying, earnings_window, focus_classification, in_pool, needs_live_data
+from .features.triage import ACTIVE
 from .features.events import days_to_earnings
 
 log = logging.getLogger(__name__)
@@ -90,7 +91,8 @@ class Workbench:
 
     def refresh_list_quotes(self):
         if self.market:
-            symbols = [row['symbol'] for row in self.scan_board(self.workspace.date)] if (
+            symbols = [row['symbol'] for row in self.scan_board(self.workspace.date)
+                       if needs_live_data(row)] if (
                 not self.mock and self.only is None) else []
             self.market.update_quote_symbols(symbols)
 
@@ -170,10 +172,10 @@ class Workbench:
             if self.workspace.reclassify(snapshot, self.preferences):
                 return  # The save callback publishes the completed classification.
             # Retained and manually added Focus members may not qualify for Discover.
-            negative = {tag['id'] for tag in self.preferences['tags'] if tag_role(tag) in NEGATIVE_ROLES}
-            self.discover_eligible = {ticker for ticker in candidates(snapshot)
-                                      if self.workspace.section(ticker) in ('focus', 'discover')
-                                      and negative.isdisjoint(self.workspace.data['statuses'][ticker]['tags'])}
+            self.discover_eligible = {
+                row['symbol'].removesuffix('.US') for row in snapshot['rows']
+                if row.get('candidate') and not earnings_window(row.get('days_to_earnings'))
+                and self.workspace.section(row['symbol'].removesuffix('.US')) in ('focus', 'discover')}
         if self.review:
             self.review.read_focus()
         context = self._list_context()
@@ -278,8 +280,8 @@ class Workbench:
                 and alpaca.main_checkout()
                 and self.workspace.date == state['features']['date'] and self.has_snapshot(self.workspace.date)
                 and not self.snapshot(self.workspace.date)['mock']):
-            orders = self.workspace.data['orders']
-            symbols = set(orders['discover']) | set(orders['focus'])
+            symbols = {r['ticker'] for r in self.scan_board(self.workspace.date)
+                       if r['status'] in ('discover', 'focus') and needs_live_data(r)}
             self.scan_history.prepare(symbols, self.massive_target)
         if self.review:
             await self.run_review(self.review.prepare, self.massive_target)
@@ -417,7 +419,7 @@ class Workbench:
             return snapshot
         today = datetime.fromtimestamp(self.additional.now(), ET).date()
         rows = {row['symbol']: row for row in snapshot['rows']}
-        symbols = {symbol for symbol, row in rows.items() if row.get('candidate')}
+        symbols = {symbol for symbol, row in rows.items() if in_pool(row)}
         symbols.update(ticker + '.US' for ticker in self.workspace.data['statuses'])
         symbols.update(ticker + '.US' for ticker in extra)
         for symbol in sorted(symbols):
@@ -436,7 +438,6 @@ class Workbench:
         prior = previous_candidates(self.workspace.root, value) if value != self.selected_date else self.previous()
         view = derive_day_view(value, candidates(snapshot), prior, data)
         rows = {row['symbol']: row for row in snapshot['rows']}
-        priority = {ticker: index for index,ticker in enumerate(data.get('discover_order', []))}
         pins = {ticker: index for index, ticker in enumerate(data.get('pinned', []))}
         blocked = {symbol.removesuffix('.US') for symbol in holdings}
         result = []
@@ -446,10 +447,12 @@ class Workbench:
                 state = view.statuses[ticker]
                 if blocked and automatic_underlying(ticker, state, value) in blocked:
                     continue
-                result.append({**rows.get(symbol, {}), **state, 'symbol': symbol, 'ticker': ticker,
-                               'status': group, 'order_index': index, 'discover_priority': priority.get(ticker),
+                row = rows.get(symbol, {})
+                summary = board_row(row, snapshot.get('market_counts', {}), snapshot.get('peer_counts', {}))
+                result.append({**summary, **state, 'symbol': symbol, 'ticker': ticker,
+                               'status': group, 'order_index': index,
                                'pinned': ticker in pins, 'pin_index': pins.get(ticker),
-                               'is_new': ticker in view.new})
+                               'is_new': row.get('triage', {}).get('new', False) if 'triage' in row else ticker in view.new})
         return result
 
     def focus_board(self):
@@ -640,12 +643,7 @@ class Workbench:
                 'scan_running': self.generating or bool(massive and massive['running'])}
 
     def earnings_warning(self):
-        key = 'days_to_earnings'
-        rules = [{key: tag['filters'][key]} for tag in self.preferences['tags']
-                 if tag_role(tag) == 'earnings' and key in tag.get('filters', {})
-                 and any(bound in tag['filters'][key] for bound in ('min', 'max', 'values'))]
-        return bool(rules) and any(matches_filters({key: offset}, rule)
-                                   for offset in self.additional.unconfirmed_earnings_offsets() for rule in rules)
+        return any(earnings_window(offset) for offset in self.additional.unconfirmed_earnings_offsets())
 
     def intraday_state(self, mode=None):
         if self.market and self.market.intraday and ((mode or self.mode) == 'monitor' or self.selected_date == self.workspace.date):
@@ -805,6 +803,8 @@ class Workbench:
             self.workspace.move_member(ticker, payload['target'], current, classification=classification)
         elif action == 'move':
             sections = {'unclassified', 'focus', 'wait'} | {tag['id'] for tag in self.preferences['tags'] if tag['role'] == 'setup'}
+            if payload.get('list_name') == 'discover':
+                sections = set(ACTIVE)
             if payload['section'] not in sections:
                 raise ValueError('Unknown setup section')
             self.workspace.move_ticker(normalize_ticker(payload['ticker']), payload['section'], payload['index'],
@@ -905,8 +905,8 @@ class Workbench:
                     self.generating = False
             return self.list_state()
         if resource == 'preferences':
-            if set(payload) != {'activeList', 'sort'}:
-                raise ValueError('Only list and sort can be changed')
+            if set(payload) != {'activeList'}:
+                raise ValueError('Only list selection can be changed')
             updated = {**self.preferences, **validate_display(payload)}
             atomic_json(self.preferences_path, updated)
             self.preferences = updated

@@ -12,6 +12,7 @@ import pandas as pd
 from ..alpaca import read_adjusted
 from ..calendar import ET, TradingCalendar
 from ..indicators import add_indicators, ema_step
+from ..features.facts import pivots
 from ..massive.history import checked_history
 from ..storage import aggregate_bar, bar_row, connect_readonly
 from .market import normalize
@@ -66,11 +67,10 @@ def daily(paths, metadata, symbol, period, calendar, target, limit, anchor=None,
                 value = ema_step(value, row['close'], n)
                 row[f'ema{n}'] = value if i >= n-1 else None
         swings = []
-        for i in range(2, len(rows)-2):
-            for key, sign in [('high', 1), ('low', -1)]:
-                value = rows[i][key]
-                if all(sign * (value - rows[j][key]) > 0 for j in (i-2, i-1, i+1, i+2)):
-                    swings.append(dict(kind=key, price=value, day=str(dates[i]), confirmed=str(dates[i+2])))
+        for key in ('high', 'low'):
+            for i in pivots([r[key] for r in rows], high=key == 'high'):
+                swings.append(dict(kind=key, price=rows[i][key], day=str(dates[i]), confirmed=str(dates[i+2])))
+        swings.sort(key=lambda point: point['day'])
         info['swings'] = [s for s in swings if s['confirmed'] >= str(dates[-limit:][0])]
     info['available'] = len(rows)
     if rows:

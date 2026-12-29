@@ -37,15 +37,17 @@ def market(tmp_path):
 def test_etf_and_49_records_filtered_before_rfl_ranking(tmp_path, monkeypatch):
     path, calendar, _ = market(tmp_path)
     called = []
-    original = scan.return_from_low
+    from data_service.features import snapshot as features
+    original = features.return_from_low
     def rfl(history):
-        called.append(history['close'][-1])
+        called.append(history['close'].iat[-1])
         return original(history)
-    monkeypatch.setattr(scan, 'return_from_low', rfl)
+    monkeypatch.setattr(features, 'return_from_low', rfl)
     snapshot = scan.build_day(path, '2026-10-01', calendar, screening_config=replace(load_config(), momentum_top_n=1))
     rows = {row['symbol']: row for row in snapshot['rows']}
     assert called == [15, 20]  # Only confirmed non-ETF securities with sufficient history.
-    assert scan.candidates(snapshot) == {'STOCK'}
+    assert not scan.candidates(snapshot)
+    assert rows['STOCK.US']['triage']['tier'] == 'unknown'
     assert rows['STOCK.US']['rfl1m_rank'] == rows['STOCK.US']['rfl6m_rank'] == 1
     assert rows['STOCK.US']['sma50'] == 20 and 'security_name' not in rows['STOCK.US']
     for symbol in ('ETF.US', 'YOUNG.US', 'UNKNOWN.US'):
@@ -68,7 +70,7 @@ def test_retained_members_keep_features_even_when_not_scan_candidates(tmp_path):
         for name in ('rfl1m', 'rfl3m', 'rfl6m'):
             assert rows[symbol][name] == pytest.approx((close / 10 - 1) * 100)
             assert rows[symbol][name + '_rank'] is None
-    assert result['feature_scope'] == ['ETF.US', 'STOCK.US', 'YOUNG.US']
+    assert result['feature_scope'] == ['ETF.US', 'SECOND.US', 'STOCK.US', 'YOUNG.US']
 
 
 def test_manual_etfs_have_independent_thresholds_values_and_no_stock_rank(tmp_path):
@@ -90,8 +92,13 @@ def test_manual_etfs_have_independent_thresholds_values_and_no_stock_rank(tmp_pa
     atomic_json(directory, flags)
     rows = build()
     for symbol, row in before.items():
-        assert rows[symbol] == row
-    assert {k for k,v in rows.items() if v['candidate']} == {'STOCK.US', 'SOXX.US', 'SOXL.US', 'TSLL.US'}
+        # Adding another stock changes the market denominator and ETF sections can move list offsets.
+        for key in ('eligible', 'candidate', 'rfl1m_rank', 'rfl3m_rank', 'rfl6m_rank'):
+            assert rows[symbol][key] == row[key]
+    assert {k for k,v in rows.items() if v['eligible'] and v['etf']} == {'SOXX.US', 'SOXL.US', 'TSLL.US'}
+    assert not any(v['candidate'] for v in rows.values())
+    assert rows['TSLL.US']['triage']['tier']=='unknown'  # Only 50 bars.
+    assert scan.board_row(rows['TSLL.US'], {}, {})['triage']['underlying']=='TSLA'
     assert not rows['TSLA.US']['adr_pass'] and not rows['SMH.US']['mdv_pass']
     assert not rows['NVDL.US']['etf_pass']  # Parent identity is unavailable.
     assert rows['TSLL.US']['rfl1m'] == pytest.approx(20)
@@ -99,10 +106,11 @@ def test_manual_etfs_have_independent_thresholds_values_and_no_stock_rank(tmp_pa
     assert 'ema10' in rows['TSLL.US']
     stricter = build(replace(config, etf=replace(config.etf, minimum_adr20_percent=2.5),
                              leveraged_etf=replace(config.leveraged_etf, minimum_mdv20_usd=30_000_001)))
-    assert {k for k,v in stricter.items() if v['candidate']} == {'STOCK.US'}
+    assert not any(v['eligible'] and v['etf'] for v in stricter.values())
     # A conflicting official flag must not promote a known fund into the stock ranking.
     flags['symbols']['SOXX.US']['etf'] = False
     atomic_json(directory, flags)
     conflict = build()
     assert not conflict['SOXX.US']['etf_pass'] and not conflict['SOXL.US']['etf_pass']
-    assert conflict['STOCK.US'] == before['STOCK.US']
+    for key in ('facts', 'candidate', 'rfl1m_rank', 'rfl3m_rank', 'rfl6m_rank'):
+        assert conflict['STOCK.US'][key] == rows['STOCK.US'][key]

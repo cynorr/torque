@@ -118,6 +118,17 @@
     </div>
     <div id="list-divider" aria-hidden="true"></div>
     <section id="scan-controls" class="scan-controls" hidden aria-label="Scan status">
+      <div id="discover-tools" hidden>
+        <div class="mode-switch" role="group" aria-label="Stock view">
+          <button data-view="setups">Setups <span></span></button>
+          <button data-view="momentum">Momentum <span></span></button>
+          <button data-view="all">All <span></span></button>
+        </div>
+        <div class="scan-pills" role="group" aria-label="Temporary stock filters">
+          <button data-cut="mdv" title="Stock median daily dollar volume, 20 sessions">MDV ≥ $50M</button>
+          <button data-cut="adr" title="Stock average daily range, 20 sessions">ADR ≥ 5%</button>
+        </div>
+      </div>
       <div id="research-status" hidden></div>
       <div id="scan-error" class="list-message" role="alert"></div>
     </section>

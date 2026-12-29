@@ -53,11 +53,11 @@
 
 | 模式 | 名单 | 数据与控件 |
 | --- | --- | --- |
-| Scan | Discover / Research / Focus / Excluded | 本地 Massive Daily、Alpaca 日内、日期、Refresh、RFL 排序、名单操作、只读 Tag |
+| Scan | Discover / Research / Focus / Excluded | 本地 Massive Daily、Alpaca 日内、日期、Refresh、三期净涨幅、名单操作、结构复核 |
 | Monitor | 上卡为模式工具栏和 Holdings，下卡为 Focus | 实时 Daily/Intraday、Search、名单行操作 |
 | Review | Trades / Focus | 独立就绪的历史双图、Search、Refresh。见 [Review](../domains/review.md) |
 
-- [Research](../domains/watchlist.md#research) 在列头上方显示目标日、来源发布时间（ET）、覆盖和屏蔽数量。From GPT、From Gemini 分组，角标统计可见来源行数。沿用 Symbol 行宽，Setup 与 List 占用 RFL 与 Tag 列，显示形态、归属或冲突原因。折角展开依据、反证、开盘撤销、确认、失效、到期和批次。控件为英文，研究内容保留原文。
+- [Research](../domains/watchlist.md#research) 在列头上方显示目标日、来源发布时间（ET）、覆盖和屏蔽数量。From GPT、From Gemini 分组，角标统计可见来源行数。沿用 Symbol 行宽，Setup 与 List 占用净涨幅与形态列，显示形态、归属或冲突原因。折角展开依据、反证、开盘撤销、确认、失效、到期和批次。控件为英文，研究内容保留原文。
 
 - 三个模式共用 Section 和 Holdings 的标题样式。悬停底色左端以直角贴齐名单面板左缘，右端以半圆收尾。标题和明细折角共用左侧列，明细折角略靠右。标题文字、Symbol 文字及没有明细的行保持同一起点。Section 以标题行和间距区分。
 
@@ -65,14 +65,13 @@
 
 | 模式 | 列 |
 | --- | --- |
-| Scan | Symbol / Price / ADR20 / MDV20 / RFL 排序 / Tags / 行操作 |
+| Scan | Symbol / Price / ADR20 / MDV20 / Base、1M、3M、6M / Setup / 行操作 |
 | Monitor | Symbol / Last / Chg% / Ext（仅非 regular）/ Tags / 行操作 |
 | Review | Symbol |
 
-- 常规名单同 ticker 只有一行，固定行高 **28px**，主体数据列保持同一水平行；Scan Growth、Tags 与行操作不换行、不增加副标题。
-- **仅 Scan** 的 Growth 数据列以排序下拉作为列头，显示当前 **RFL 1M / RFL 3M / RFL 6M / Default order**。控件沿用列名的字体与颜色，无背景或边框，右侧使用黑色向下折号。没有独立排序工具行。
-- 该列始终依次显示 **1m / 3m / 6m** 三个值，不随所选排序改变顺序，不显示周期 key。三个等宽子列右对齐，以浅色竖线分隔，所有数据行的竖线位置一致。原始 `rfl=(close/low-1)×100`：小于 100 显示最多一位小数的百分比、去掉 `.0`；大于等于 100 显示 `(1+rfl/100)`，保留一位小数和小写 `x`。例如 `65%`、`12.3%`、100% 显示 `2.0x`、130% 显示 `2.3x`。空值和非有限值显示 `—`；只改变显示，不改变原始数据、排序和筛选。
-- Scan 与 Monitor 共用 Tags 弹性列宽，最小 **80px**，伸展权重 **0.45fr**。列头留空。按规则结果顺序靠左平铺前四个只读图标，图标间隔 **3px**，距列左缘 **4px**。每行首个图标对齐，Ext 与首个图标之间留 **16px**。无 Tag 时留空。图标提供可访问名称，行内仅显示图标。图案、尺寸与配色见 [Logo / Icon](#logo--icon)。
+- 常规名单同 ticker 只有一行，固定行高 **28px**，主体数据列保持同一水平行。Scan 的 Setup 列占用原 Tag 区，最小 132px，权重 1.5fr。首行展示路径、Momentum、ETF 或观察组，次行显示 HL、52W High、距高回撤或等待原因。仅有两期涨幅标 2/3，短历史回撤标星。LL、Undercut 优先用风险色展示。悬停可查两路价位、波谷确认日、收缩、AVWAP 与附近价位。
+- **仅 Scan** 的 Base / 1M / 3M / 6M 显示均值与收盘净涨幅百分数。按右对齐等宽排列，空值留空。悬停查看有效期数、市场和合格池名次、分母及 RFL。Discover 列头可切换[临时排序](../../planning/manual-scan/development.md#排序)。
+- Monitor 使用 Tags 弹性列宽，最小 **80px**，伸展权重 **0.45fr**。列头留空。按规则结果顺序靠左平铺前四个只读图标，图标间隔 **3px**，距列左缘 **4px**。每行首个图标对齐，Ext 与首个图标之间留 **16px**。无 Tag 时留空。图标提供可访问名称，行内仅显示图标。图案、尺寸与配色见 [Logo / Icon](#logo--icon)。
 - NEW 使用 Symbol 旁的小标记，颜色与 EMA10 一致为蓝色。ticker 不显示 `.US`。不显示成员勾选框。
 - Scan Price 是完成日收盘价，ADR20/MDV20 用共用日线定义。Monitor Last 是 Regular 价格，Chg% 使用前一完成交易日 Regular 收盘价。Focus 和 Holdings 的 Ext 使用更新的扩展时段报价相对 Regular 收盘价，保留两位小数。缺数据或显示精度下为 0.00% 时留空。Regular 时段隐藏整列，时段由服务端交易日历决定。
 - 选中、hover 与价格区域外观共用 [Symbol row template](#symbol-row-template)。行操作在选中、悬停或获得焦点时可见，已置顶和已暂停自动报警的按钮持续显示。报价更新保留行结构，仅刷新值。

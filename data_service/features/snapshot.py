@@ -1,46 +1,68 @@
-"""Build one date's cross section from daily bars, without reading or writing storage."""
+"""One closed cross section. Coverage is checked against sessions, not row counts."""
+from datetime import date, datetime
 
 import pandas as pd
 
-from .atomic import atomic_features
-from ..indicators import add_indicators, daily_metrics
+from .facts import structure
+from ..calendar import ET
+from ..indicators import add_indicators, return_from_low
 
 
-def feature_row(history: pd.DataFrame, window: int = 5) -> dict:
-    enriched = add_indicators(history)
-    columns = ['date', 'symbol', 'open', 'high', 'low', 'close', 'volume',
-               'ema10', 'ema20', 'sma50', 'atr20']
-    return {**enriched.iloc[-1][columns].to_dict(), **daily_metrics(enriched),
-            **atomic_features(enriched, window)}
+WINDOWS = (21, 63, 126)
 
 
-def build_feature_snapshot(bars: pd.DataFrame, date, window: int = 5) -> pd.DataFrame:
-    """Return one row per ticker trading on date; window is at least two days."""
-    history = bars.copy()
-    history["date"] = pd.to_datetime(history["date"])
-    date = pd.Timestamp(date)
-    history = history.loc[history["date"] <= date].sort_values(["symbol", "date"])
-    tickers = history.loc[history["date"] == date, "symbol"]
-    history = history.loc[history["symbol"].isin(tickers)].reset_index(drop=True)
-
-    return feature_frame([feature_row(group, window)
-                          for _, group in history.groupby('symbol', sort=False)], window)
+def sessions(calendar, value):
+    day = date.fromisoformat(value)
+    return tuple(calendar.grid(d, '1d')[0][0] for d in (*calendar.previous_days(day, 267), day))
 
 
-def feature_frame(rows: list[dict], window: int = 5) -> pd.DataFrame:
-    result = pd.DataFrame(rows)
-    count_columns = ["below_days"]
-    for ma in ("ema10", "ema20"):
-        count_columns.extend(
-            f"{ma}_{name}"
-            for name in (
-                f"touch_days_{window}d",
-                f"close_below_days_{window}d",
-                "days_since_close_downcross",
-                f"reclaim_count_{window}d",
-                "days_since_reclaim",
-                f"close_cross_count_{window}d",
-            )
-        )
-    result[count_columns] = result[count_columns].astype("Int64")
-    return result.reset_index(drop=True)
+def coverage(bars, expected):
+    count = 0
+    for bar, stamp in zip(reversed(bars), reversed(expected)):
+        if bar.ts != stamp:
+            break
+        count += 1
+    return count
+
+
+def returns(bars, expected):
+    count = coverage(bars, expected)
+    return {str(n): 100*(bars[-1].close/bars[-1-n].close-1) for n in WINDOWS if count > n}
+
+
+def market_ranks(changes):
+    ranks = {symbol: {} for symbol in changes}
+    counts = {}
+    for window in WINDOWS:
+        key = str(window)
+        members = sorted((s for s in changes if key in changes[s]), key=lambda s: (-changes[s][key], s))
+        counts[key] = len(members)
+        for rank, symbol in enumerate(members, 1):
+            ranks[symbol][key] = rank
+    return ranks, counts
+
+
+def feature_row(bars, expected, *, market=None):
+    frame = add_indicators(pd.DataFrame({key: [getattr(b, key) for b in bars]
+                                        for key in ('high', 'low', 'close')}))
+    dates = [datetime.fromtimestamp(b.ts, ET).date().isoformat() for b in bars]
+    count = coverage(bars, expected)
+    facts = structure(bars, frame, dates, count)
+    result = {key: (float(frame[key].iat[-1]) if len(bars) >= period else None)
+              for key, period in [('ema10', 10), ('ema20', 20), ('sma50', 50), ('atr20', 20)]}
+    result.update(return_from_low(frame))
+    averages = [result[k] for k in ('ema10', 'ema20', 'sma50')]
+    result['ma_arrangement'] = ('missing' if None in averages else 'others' if len(set(averages)) < 3
+                                else 'under50' if max(averages) == averages[2]
+                                else 'straddle' if min(averages) != averages[2]
+                                else 'ema10_lead' if averages[0] > averages[1] else 'ema20_lead')
+    result['extended_k'] = ((bars[-1].close-max(averages[:2]))/facts['atr'] if facts['atr'] else None)
+    result['facts'] = facts
+    if market is None:
+        facts['returns'] = returns(bars, expected)
+    else:
+        changes, ranks = market
+        facts.update(returns=changes, ranks=ranks)
+        facts['previous'] = (structure(bars[:-1], frame.iloc[:-1], dates[:-1], count-1, position_only=True)
+                             if count >= 87 else None)
+    return result

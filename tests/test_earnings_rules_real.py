@@ -13,7 +13,7 @@ from data_service.additional_info import AdditionalInfo
 from data_service.additional_info.nasdaq import EARNINGS, parse_earnings
 from data_service.additional_info.service import ET
 from data_service.features.events import days_to_earnings
-from data_service.list_rules import matched_tags
+from data_service.list_rules import in_pool
 from data_service.workbench import Workbench
 from data_service.workspace import Workspace
 
@@ -31,7 +31,7 @@ def real_data():
     # A quiet fortnight can have no candidate reports. Replay the busiest cached
     # unreported day with the same ET clock for cache load and response commit.
     today = date.fromisoformat(snapshot['date'])
-    symbols = {row['symbol'] for row in snapshot['rows'] if row['candidate']}
+    symbols = {row['symbol'] for row in snapshot['rows'] if in_pool(row)}
     with closing(sqlite3.connect((RUNTIME / 'additional-info/info.sqlite3').resolve().as_uri() + '?mode=ro', uri=True)) as db:
         pages = [(day, json.loads(payload)) for day, payload in db.execute(
             'SELECT date, payload FROM earnings_days WHERE date BETWEEN ? AND ?',
@@ -78,20 +78,20 @@ def test_real_cache_load_classifies_with_highest_priority_and_keeps_raw_scan(tmp
             states = app.workspace.data['statuses']
             earnings = {ticker for ticker, state in states.items() if state.get('section') == 'earnings'}
             assert earnings
-            overlaps = 0
+            verified = 0
             missing = 0
             for ticker, state in states.items():
                 row = rows.get(ticker, {})
                 if state.get('section') == 'hidden':
                     assert state['excluded_at'] == before['statuses'][ticker]['excluded_at']
                 elif state['status'] == 'excluded' and 'earnings' in state['tags']:
-                    assert state['section'] == 'earnings' and row['candidate']
-                    roles = {tag['role'] for tag in matched_tags(row, app.preferences['tags'])}
-                    overlaps += bool(roles & {'broken', 'extended', 'under50'})
+                    assert state['section'] == 'earnings' and in_pool(row)
+                    assert 0 <= row['days_to_earnings'] <= 14
+                    verified += 1
                 if row.get('days_to_earnings') is None and ticker in before['statuses']:
                     missing += 1
                     assert state == before['statuses'][ticker]
-            assert missing and overlaps
+            assert missing and verified
             assert app.snapshot(app.workspace.date) == raw
             assert (app.workspace.path.parent / 'scan.json').read_bytes() == scan_bytes
             assert all('days_to_earnings' not in row for row in raw['rows'])

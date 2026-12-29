@@ -14,7 +14,7 @@
 | GET /v1/scan | 当前名单、日期、偏好、模式及适用的实时报价状态 |
 | POST /v1/mode | 按 `mode` 切换 `scan`、`monitor` 或 `review` |
 | POST /v1/scan | 选择日期`{"date":"D"}`；补齐并打开最新可用日`{"generate":true}`；指定日重算只用 CLI |
-| POST /v1/preferences | 只接受 `activeList` 和 `sort`，额外字段拒绝。Tag 仅返回展示元数据，条件留在后端 |
+| POST /v1/preferences | 只接受 `activeList`，额外字段拒绝。Tag 仅返回展示元数据，条件留在后端 |
 | POST /v1/list | 查询、新增、删除、拖动、当日置顶/取消/置顶区调序；两模式共用三列表/主 section 移动 |
 | GET /v1/chart?symbol=PAYS.US&timeframe=1h | 只读图表。`limit` 选择短窗，`timeframe=1d` 只读 Daily |
 | GET /v1/universe、/v1/quotes、/v1/bars、/v1/readiness | Monitor诊断 |

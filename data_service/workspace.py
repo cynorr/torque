@@ -15,6 +15,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from .config import workspace_tickers
+from .features.triage import FOLDED
 
 DAYS = Path(__file__).resolve().parents[1] / 'runtime' / 'days'
 SECTIONS = ('focus',)
@@ -81,10 +82,15 @@ def prune_focus_sections(data):
 
 
 def persistent_workspace(data: dict) -> dict:
-    """Machine exclusions are a daily projection, not saved member identities."""
-    result = deepcopy(data)
-    result['statuses'] = {ticker: state for ticker, state in result['statuses'].items()
-                          if state.get('status') != 'excluded' or state.get('section') == 'hidden'}
+    """Only manual state and active queues persist. Pins are independent of membership."""
+    def stored(state):
+        if state.get('status') == 'excluded':
+            return state.get('section') == 'hidden'
+        if state.get('status') == 'discover' and state.get('section') in FOLDED:
+            return bool(state.get('manual_discover_date'))
+        return True
+
+    result = deepcopy({**data, 'statuses': {t: s for t, s in data['statuses'].items() if stored(s)}})
     result['orders'] = _workspace_orders(result)
     return result
 
@@ -96,7 +102,7 @@ def migrate_workspace(data: dict, selected_date: str | None = None) -> dict:
     result.setdefault('carried', [])
     states = result.setdefault('statuses', {})
     old_orders = result.get('orders', {})
-    result['orders'] = {'discover': list(old_orders.get('discover', result.get('discover_order', []))),
+    result['orders'] = {'discover': list(old_orders.get('discover', result.pop('discover_order', []))),
                         'focus': list(old_orders.get('focus', [])) + list(old_orders.get('wait', [])),
                         'excluded': list(old_orders.get('excluded', [])) + list(old_orders.get('hidden', []))}
     for ticker, state in list(states.items()):
@@ -230,7 +236,11 @@ class Workspace:
         if result == self.data:
             return False
         previous, self.data = self.data, result
-        self.save(previous)
+        if persistent_workspace(previous) == persistent_workspace(result):
+            # Rebuilding folded rows or earnings alone must not rewrite the file.
+            self.on_change()
+        else:
+            self.save(previous)
         return True
 
     def _remove_order(self, ticker):
@@ -325,8 +335,10 @@ class Workspace:
             raise ValueError('Ticker is not in this list')
         if list_name == 'excluded':
             raise ValueError('Excluded sections are assigned by rules')
-        self._remove_order(ticker)
         state = self.data['statuses'][ticker]
+        if list_name == 'discover' and (section != state['section'] or section in FOLDED):
+            raise ValueError('Automatic scan groups cannot be changed')
+        self._remove_order(ticker)
         state.update(section=section, manual_section_date=self.date)
         order = self.data['orders'][list_name]
         positions = [i for i, item in enumerate(order) if self.data['statuses'][item].get('section') == section]

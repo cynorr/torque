@@ -201,7 +201,7 @@ async def test_schwab_reauthorization_requires_loopback_origin_and_consumes_call
 
 
 @pytest.mark.asyncio
-async def test_flat_exits_use_real_discover_rules_and_respect_release(saved_real_workspace):
+async def test_flat_exits_use_real_discover_rules_and_respect_release(saved_real_workspace, monkeypatch):
     ws = saved_real_workspace
     value = runtime()
     app = Workbench(ws, ws.root.parent, ws.root.parent / 'daily.sqlite3', None,
@@ -210,8 +210,13 @@ async def test_flat_exits_use_real_discover_rules_and_respect_release(saved_real
     app.market = MarketService(ws.tickers(), ws.root.parent, clock=lambda: now, intraday=True)
     try:
         new, existing, hidden, pending = sorted(t for t in app.discover_eligible if ws.section(t) == 'discover')[:4]
-        negative = next(t for t, state in ws.data['statuses'].items()
-                        if state['status'] == 'excluded' and state['section'] != 'hidden')
+        negative = next(t for t in app.discover_eligible if ws.section(t) == 'discover'
+                        and t not in {new, existing, hidden, pending})
+        original = app.additional.next_earnings
+        monkeypatch.setattr(app.additional, 'next_earnings', lambda symbol, today:
+                            {'date': today} if symbol == negative+'.US' else original(symbol, today))
+        app.workspace_changed()
+        assert ws.section(negative) == 'excluded' and negative not in app.discover_eligible
         ws.hide_ticker(hidden)
         ws.add_ticker(existing)
         ws.pin_ticker(existing, True)

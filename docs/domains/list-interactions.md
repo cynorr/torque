@@ -17,7 +17,7 @@ Scan 的核心工作是逐只查看候选，决定是否纳入 Focus；Monitor �
 
 ## Research
 
-- 入口仅在当前 Scan 会话有效，保留原名单与排序偏好。方向键、Page 翻组和折叠沿用原导航。Search 只定位当前推荐，Enter 不新增或置顶。Research 不提供拖动、置顶、删除或重排。
+- 入口仅在当前 Scan 会话有效，保留原名单和人工顺序。方向键、Page 翻组和折叠沿用原导航。Search 只定位当前推荐，Enter 不新增或置顶。Research 不提供拖动、置顶、删除或重排。
 - 折角展开或收起依据，同股跨来源独立选中和展开。冲突组默认折叠，点击 Excluded 返回原组和代码。
 - 仅对[允许加入的推荐](watchlist.md#research)显示 Add to Focus。成功后保留研究行，所有来源同步显示 In Focus。失败在名单区提示。
 
@@ -48,7 +48,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 - Page 导航只在当前 List 内进行，不切换其他入口。Pinned、临时复核组、In Play 参与 section 导航，空组跳过，目标折叠时展开。
 - 点击主行、↑ / ↓ 和 Page 导航让目标 Symbol 行获得键盘焦点，选中外观走整行轮廓。键盘切股后隐藏名单内的鼠标指针和悬停高亮，指针实际移动或鼠标按下时恢复。行内按钮可以单独用 Tab 聚焦。
-- Shift 移动复用原人工排序范围：Default order 的普通 setup section、Pinned；Scan RFL 排序时普通组不重排，机器 Excluded 普通组与 In Play 保持自动顺序。拖动及其原选择行为不变。
+- Shift 移动与拖动共用[人工排序范围](watchlist.md#分组与显示)。In Play 保持自动顺序。
 - 已置顶再按置顶、未置顶再按取消，均无操作、不跳下一只。来源组优先于置顶，置顶优先于临时复核组，取消置顶后按当前分组展示；若当前满足 In Play，仍按现有聚集规则显示。
 - 输入框、搜索及可编辑内容保留文本编辑行为；历史 Scan 与受限会话不可修改名单，导航仍可用。
 - Focus 获得名单焦点时，Delete / Backspace 执行 Release。Monitor 在图表选中手动提醒线后，Backspace 只删除该线。Scan 手动线使用其图表垃圾桶。
@@ -65,7 +65,7 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 鼠标按钮和快捷键共用同一名单动作。Scan Discover 提供 Add to Focus 与 Hide，机器 Excluded 提供 Add to Focus，Hidden 提供 Add to Focus 与 Release。Scan 和 Monitor 的 Focus 均提供同一个 Release 和自动报警按钮。两模式均保留 Pin/Unpin。
 
-释放不保证返回 Discover：非当天 candidate 退出名单；候选无负面条件进入 Discover，仍有负面条件进入机器 Excluded。入选 Focus 复用后端统一重新匹配及 section 队首规则，不复制来源 Tag。详见 [List 明确操作](watchlist.md#明确操作)。
+释放不保证返回 Discover：当天合格股按当前分层回到 Discover 或财报排除组，其他股票退出名单。入选 Focus 复用后端统一重新匹配及 section 队首规则，不复制来源 Tag。详见 [List 明确操作](watchlist.md#明确操作)。
 
 没有行勾选框、Space 勾选、批量 Move to 工具栏、选中集合或批量移动接口。操作即时提交，成功后使用后端结果；失败保留原选择并显示错误。
 
@@ -97,7 +97,7 @@ Review 复用同一输入与确认流程。精确匹配已有股票时跳转到�
 
 - Section 加号为 26×26 px，字号 21 px，圆形 hover 背景，距面板右边 8 px。
 - 共用顶栏的 Search 与可编辑 Focus setup 组的 `+` 使用同一个输入框。`/` 随时清空并开始搜索；Scan 常规名单全局新股加入当日Discover置顶，Monitor仍加入Focus；Focus 组内 `+` 指定该 section 为新增目标。Esc 退出并恢复全名单。
-- 即时筛选本地 ticker，仅显示匹配组，无空组或 No matches；没有本地结果时隐藏报价列头。搜索临时展示折叠组，选中结果只展开当前模式的对应组。
+- 即时筛选本地 ticker，仅显示匹配组，无空组或 No matches；没有本地结果时隐藏报价列头。搜索临时展示折叠组和 Discover 其他股票视图，忽略临时条件。点击结果时切到可见视图并清除妨碍显示的条件，只展开对应组。
 - 没有精确本地 ticker 时，停输一秒发起精确查询：Scan 读本地 Daily，Monitor 经后端官方 static_info。查询不保存、不订阅；输入变化或退出后丢弃旧响应。
 - 有效新候选位于本地匹配前，显示蓝色 ticker、公司名和 Add。Enter 优先选择精确已有 ticker；已展示的新候选优先于局部匹配，否则选择首个本地匹配或发起/等待查询。确认新候选后沿用add保存、选图并退出；Scan全局Search新股进入Discover置顶并切到Discover，section的+仍按显式目标加入。已有Discover可置顶并选中，已有Focus/Excluded只选择、不移动。
 - 未找到 ticker 保持空结果，查询/保存失败保留行内错误。只支持美股正股，不新增模糊查询和其他市场入口。

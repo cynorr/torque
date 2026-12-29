@@ -17,6 +17,7 @@ from .settings import read_massive_token
 from ..network import create_session, proxy_url
 from ..scan import build_day, publish_day, workspace_scope
 from ..storage import atomic_json
+from ..features.triage import VERSION as SCAN_VERSION
 
 RETRY_DELAYS = (2, 5, 10)
 REQUEST_INTERVAL = 15
@@ -102,7 +103,8 @@ class MassivePipeline:
                     continue
                 self._data['features'].update(date=snapshot['date'], input_revision=snapshot.get('input_revision'),
                                                updated_at=snapshot.get('updated_at') or updated_at(path.stat().st_mtime))
-                if (snapshot['date'] == target.isoformat() and snapshot.get('input_revision')
+                if (snapshot.get('scan_version') == SCAN_VERSION and snapshot['date'] == target.isoformat()
+                        and snapshot.get('input_revision')
                         and snapshot['input_revision'] == self._data['bars']['input_revision']):
                     self._data['features']['status'] = 'ready'
                 break

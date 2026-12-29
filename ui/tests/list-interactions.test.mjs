@@ -131,7 +131,7 @@ test('unread Focus navigation shares section order, includes folded symbols and 
     const scan = Object.create(ScanControls.prototype);
     const tags = ['surf', 'bounce'].map(id => ({ id, name: id, role: 'setup' }));
     Object.assign(scan, { enabled: true, holdingSymbols: new Set(['HELD.US']),
-        preferences: { activeList: 'discover', sort: 'default', tags } });
+        preferences: { activeList: 'discover', tags } });
     scan.render = () => {};
     scan.persist = async () => {};
     list.scan = scan;
@@ -155,7 +155,7 @@ test('Index precedes pinned Focus, stays independent of holdings and only reorde
     const list = listFixture(), calls = [];
     const scan = Object.create(ScanControls.prototype);
     Object.assign(scan, { enabled: true, holdingSymbols: new Set(['QQQ.US']),
-        preferences: { activeList: 'focus', sort: 'rfl1m', tags: [] } });
+        preferences: { activeList: 'focus', tags: [] } });
     const index = ['IXIC','QQQ'].map((ticker, order_index) => ({
         ticker, order_index, symbol: 'index:' + ticker, status: 'index', section: 'index' }));
     Object.assign(list, { scan, hasIndex: true, intraday: { enabled: false }, selected: 'index:QQQ', rows: new Map(),
@@ -259,7 +259,6 @@ test('wide spreads override pins, batches and In Play without changing their ord
 test('Focus review keeps its next row after pin and release, with no underlying manual reorder', async () => {
     const list = listFixture(), choices = [];
     list.scan.activeList = 'focus';
-    list.scan.manualOrder = true;
     list.tickers = [...'ABC'].map(t => ticker(t, 'focus'));
     list.focusSections = [{ name: 'Review 1', tickers: ['A', 'C'] }, { name: 'Review 2', tickers: ['B'] }];
     list.visible = () => list.tickers;

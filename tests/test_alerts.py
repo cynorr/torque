@@ -198,7 +198,7 @@ def test_quote_pipeline_accepts_same_second_push_rejects_old_snapshot_and_resets
     assert [q['last_price'] for q in received] == [9,10,10]
 
 
-@pytest.mark.parametrize('source', ['discover', 'under50'])
+@pytest.mark.parametrize('source', ['discover', 'earnings'])
 def test_scan_alert_keeps_membership_and_manual_focus_classification(app_data, source):
     async def scenario():
         app, brokers = make_app(app_data)
@@ -208,15 +208,21 @@ def test_scan_alert_keeps_membership_and_manual_focus_classification(app_data, s
             app.preferences['tags'].extend([
                 {'id':'first', 'name':'Surf', 'role':'setup', 'filters':{'adr20':{'min':0}}},
                 {'id':'second', 'name':'Bounce', 'role':'setup', 'filters':{'adr20':{'min':0}}}])
-            matched = ['first', 'second']
-            if source == 'under50':
-                app.preferences['tags'].append({'id':'under', 'name':'Under-50', 'role':'under50', 'filters':{'adr20':{'min':0}}})
-                matched.append('under')
+            matched = []
+            if source == 'earnings':
+                app.preferences['tags'].append({'id': 'window', 'name': 'Earnings', 'role': 'earnings'})
+                original = app.list_snapshot
+                def with_earnings(value, **kwargs):
+                    snapshot = original(value, **kwargs)
+                    next(r for r in snapshot['rows'] if r['symbol'] == row['symbol'])['days_to_earnings'] = 0
+                    return snapshot
+                app.list_snapshot = with_earnings
+                matched.append('window')
             await app.prepare_lists()
             state = app.workspace.data['statuses'].setdefault(ticker, {'status':'discover'})
-            assert state['status'] == ('excluded' if source == 'under50' else 'discover')
-            if source == 'under50':
-                assert state['section'] == 'under50'
+            assert state['status'] == ('excluded' if source == 'earnings' else 'discover')
+            if source == 'earnings':
+                assert state['section'] == 'earnings'
             state.update(tags=['stale'], manual_section_date=app.workspace.date, section='second')
             saved = app.workspace.path.read_bytes()
             result = await app.action('alerts', {'action':'create','symbol':row['symbol'],'price':12.345,'mode':'scan'})
@@ -224,7 +230,7 @@ def test_scan_alert_keeps_membership_and_manual_focus_classification(app_data, s
             assert result['alerts'][0]['price_cents'] == 1235 and result['alerts'][0]['focus_only'] and not brokers
             await app.list_action({'action':'move','target':'focus','ticker': ticker})
             selected = app.workspace.data['statuses'][ticker]
-            assert selected['section'] == 'first' and selected['tags'] == matched
+            assert selected['section'] == 'unclassified' and selected['tags'] == matched
             assert 'manual_section_date' not in selected
             assert app.workspace.data['orders']['focus'][0] == ticker
             app.workspace.move_ticker(ticker, 'second', 1)
@@ -234,7 +240,7 @@ def test_scan_alert_keeps_membership_and_manual_focus_classification(app_data, s
             app.workspace.hide_ticker(ticker)
             assert len(app.alerts.alerts) == 2
             await app.list_action({'action':'move','target':'focus','ticker': ticker})
-            assert app.workspace.data['statuses'][ticker]['section'] == 'first'
+            assert app.workspace.data['statuses'][ticker]['section'] == 'unclassified'
             assert app.workspace.data['orders']['focus'][0] == ticker
         finally:
             await app.close()

@@ -50,9 +50,9 @@ def test_retained_scope_completes_rfl_and_features_without_changing_screening(tm
     ])
     called = []
     original = scan.feature_row
-    def feature_row(history):
-        called.append(history['symbol'].iloc[-1])
-        return original(history)
+    def feature_row(history, *args, **kwargs):
+        called.append(history[-1].symbol)
+        return original(history, *args, **kwargs)
     monkeypatch.setattr(scan, 'feature_row', feature_row)
     snapshot = scan.build_day(path, '2026-10-01', calendar, now,
                               screening_config=replace(load_config(), momentum_top_n=1, minimum_mdv20_usd=5_000_000),
@@ -66,7 +66,7 @@ def test_retained_scope_completes_rfl_and_features_without_changing_screening(tm
         assert rows['ILLIQUID.US'][name] == pytest.approx((10 / 9 - 1) * 100)
         assert rows['ILLIQUID.US'][name + '_rank'] is None
         assert rows['ALSO.US'][name + '_rank'] == 1
-    assert rows['ALSO.US']['candidate'] and rows['ALSO.US']['sma50'] == 10
+    assert rows['ALSO.US']['eligible'] and not rows['ALSO.US']['candidate'] and rows['ALSO.US']['sma50'] == 10
 
 
 def test_enrich_completes_saved_rfl_and_missing_features_once_and_preserves_ranks(tmp_path, monkeypatch):
@@ -83,9 +83,9 @@ def test_enrich_completes_saved_rfl_and_missing_features_once_and_preserves_rank
     before = json.dumps(snapshot, sort_keys=True)
     called = []
     original = scan.feature_row
-    def feature_row(history):
-        called.append(history['symbol'].iloc[-1])
-        return original(history)
+    def feature_row(history, *args, **kwargs):
+        called.append(history[-1].symbol)
+        return original(history, *args, **kwargs)
     monkeypatch.setattr(scan, 'feature_row', feature_row)
     enriched = scan.enrich_snapshot(path, snapshot, calendar, tracked_tickers={'ILLIQUID', 'ALSO'})
     assert called == ['ILLIQUID.US']
@@ -140,11 +140,10 @@ def test_workspace_scope_inherits_only_focus_and_active_hidden(tmp_path):
             assert 'ema10' not in row
 
 
-@pytest.mark.parametrize('section,name,filters,fields', [
-    ('extended', 'Extended', {'extended_k': {'min': 1.5}}, {'extended_k': 2}),
-    ('under50', 'Under-50', {'ma_arrangement': {'values': ['under50']}}, {'ma_arrangement': 'under50'}),
-])
-def test_publish_classifies_candidates_and_preserves_same_day_manual_focus(tmp_path, section, name, filters, fields):
+@pytest.mark.parametrize('offset', [0, 14])
+def test_publish_classifies_candidates_and_preserves_same_day_manual_focus(tmp_path, offset):
+    section, name = 'earnings', 'In 14 Days'
+    fields = {'days_to_earnings': offset}
     days = tmp_path / 'days'
     previous = days / '2026-09-30' / 'workspace.json'
     previous.parent.mkdir(parents=True)
@@ -154,7 +153,7 @@ def test_publish_classifies_candidates_and_preserves_same_day_manual_focus(tmp_p
     previous_bytes = previous.read_bytes()
     (tmp_path / 'preferences.json').write_text(json.dumps({
         'activeList': 'wait', 'sort': 'default', 'activeTag': None,
-        'tags': [{'id': section, 'name': name, 'filters': filters}],
+        'tags': [{'id': section, 'name': name, 'role': 'earnings'}],
     }))
     snapshot = {'date': '2026-10-01', 'rows': [
         {'symbol': 'LOW.US', 'candidate': True, **fields},
@@ -204,8 +203,8 @@ def test_publish_invalid_preferences_keeps_existing_day(tmp_path):
 
 def test_preferences_drop_legacy_scan_filter_and_keep_tag_definitions():
     tag = {'id': 'surf', 'name': 'Surf', 'role': 'setup', 'filters': {'adr20': {'min': 5}}}
-    expected = {'activeList': 'focus', 'sort': 'rfl1m', 'tags': [tag]}
-    assert validate_preferences({**expected, 'activeTag': 'missing-old-selection'}) == expected
+    expected = {'activeList': 'focus', 'tags': [tag]}
+    assert validate_preferences({**expected, 'sort': 'rfl1m', 'activeTag': 'missing-old-selection'}) == expected
 
 
 def test_invalid_non_candidate_is_still_rejected(tmp_path):
@@ -222,7 +221,7 @@ def test_range_anomaly_logged_once_across_stages(tmp_path):
         db.execute("UPDATE bars SET close=high*1.05 WHERE symbol='NVDA.US' AND ts=?", (stamp,))
     log = tmp_path / 'invalid_ohlc.jsonl'
     snapshot = scan.build_day(path, '2026-09-30', calendar, calendar.session(date(2026, 9, 30))[1], log)
-    assert 'NVDA' in scan.candidates(snapshot)
+    assert 'NVDA.US' in snapshot['feature_scope']
     records = [json.loads(line) for line in log.read_text().splitlines()]
     assert len([r for r in records if r['symbol'] == 'NVDA.US' and r['start'] == stamp]) == 1
 

@@ -17,7 +17,7 @@
 |---|---|---|---|
 | 0 | [E 精度评估](tasks/evaluation.md) | 有效、漏选、及时、打扰和留出集口径 | 先于调参、批量选例和效果宣称 |
 | 1 | [A 提醒降噪](tasks/alerts.md) | 手动线、余仓风险与普通状态如何共存 | 与 H、X 分开 |
-| 1 | [M Manual Scan](tasks/manual.md) | 榜外发现、结构事实、分组与淘汰边界 | 先理清语义，调阈值前用 E |
+| 1 | [M Manual Scan](tasks/manual.md) | V3 涨幅排序、人工强股池与审阅效率 | 下一步按 E 盲审 |
 | 1 | [U ETF](tasks/etf.md) | 研究推荐的 ETF 授权范围 | 独立于[人工 Scan](../docs/domains/massive.md#人工-scan-etf-白名单)和 Index |
 | 1 → 2 | [N 实盘手工标图](tasks/annotations.md) | 水平线、区间框与 AVWAP 的编辑、持久化和跨周期投影 | 图表坐标与同源行情 |
 | 2 | [B 市场背景研究](tasks/market.md) | 单指数、宽基组合与行业代表的选股增量 | E 的对照口径 |

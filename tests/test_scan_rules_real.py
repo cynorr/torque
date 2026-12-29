@@ -1,6 +1,7 @@
 """Core screening checks against the installed real daily database only."""
 from contextlib import closing
 from copy import deepcopy
+from datetime import date
 import json
 from pathlib import Path
 
@@ -64,7 +65,10 @@ def test_ranks_use_all_real_eligible_stocks_before_tag_classification(real_scan)
         for rank, row in enumerate(ordered, 1):
             assert row[name+'_rank'] == rank
         selected.update(r['symbol'] for r in ordered[:75])
-    assert {r['symbol'] for r in stocks if r['candidate']} == selected
+    active = {r['symbol'] for r in stocks if r['candidate']}
+    assert active == {r['symbol'] for r in stocks if r.get('triage', {}).get('tier') == 'setups'}
+    assert all('triage' in r for r in stocks if r['symbol'] in expected_eligible - selected)
+    assert all(r['facts']['through'] == snapshot['date'] for r in stocks if r['eligible'])
     for row in rows:
         if row['symbol'] not in expected_eligible:
             assert all(row[n+'_rank'] is None for n in ('rfl1m', 'rfl3m', 'rfl6m'))
@@ -74,17 +78,66 @@ def test_ranks_use_all_real_eligible_stocks_before_tag_classification(real_scan)
     assert any(r['close'] <= 5 for r in rows)
 
 
-def test_features_only_cover_real_candidates_and_retained_members(real_scan):
+def test_review_base_and_peer_ranks_from_market_closes(real_scan):
+    path, calendar, snapshot, _ = real_scan
+    today = date.fromisoformat(snapshot['date'])
+    end = day_start(calendar, snapshot['date'])
+    stocks = {r['symbol']: r for r in snapshot['rows'] if r['etf'] is False and r['etf_pass']}
+    scores = {s: [] for s, r in stocks.items() if r['eligible']}
+    with closing(connect_readonly(path)) as db:
+        for n in (21, 63, 126):
+            start = day_start(calendar, calendar.previous_days(today, n)[0].isoformat())
+            # Independently reconstruct each market cross section from its two endpoints.
+            pairs = db.execute("""SELECT symbol, MAX(CASE WHEN ts=? THEN close END),
+                                    MAX(CASE WHEN ts=? THEN close END)
+                                    FROM bars WHERE timeframe='1d' AND ts BETWEEN ? AND ?
+                                    GROUP BY symbol HAVING COUNT(*)=?""", (start, end, start, end, n+1))
+            ordered = [(100*(last/first-1), s) for s, first, last in pairs if s in stocks]
+            assert len(ordered) == snapshot['market_counts'][str(n)]
+            peers = sorted(((-change, symbol) for change, symbol in ordered if symbol in scores))
+            assert snapshot['peer_counts'][str(n)] == len(peers)
+            for index, (_, symbol) in enumerate(peers, 1):
+                assert stocks[symbol]['triage']['peer_ranks'][str(n)] == index
+            for rank, (change, symbol) in enumerate(sorted(ordered, key=lambda x: (-x[0], x[1])), 1):
+                if symbol in scores:
+                    facts = stocks[symbol]['facts']
+                    assert facts['ranks'][str(n)] == rank
+                    assert facts['returns'][str(n)] == pytest.approx(change)
+                    scores[symbol].append(change)
+    queue = []
+    for symbol, values in scores.items():
+        row = stocks[symbol]
+        result = row['triage']
+        expected = sum(values)/len(values) if len(values) >= 2 else None
+        assert result['base'] == pytest.approx(expected)
+        assert result['periods'] == len(values)
+        if row['candidate']:
+            assert expected is not None and any(p['matched'] for p in result['paths'].values())
+            queue.append((result['order'], result['base']))
+    assert [v for _, v in sorted(queue)] == sorted((v for _, v in queue), reverse=True)
+
+
+def test_features_cover_all_eligible_and_retained_members(real_scan):
     _, _, snapshot, tracked = real_scan
     universe = {r['symbol'] for r in snapshot['rows']}
-    expected = ({r['symbol'] for r in snapshot['rows'] if r['candidate']} | {t+'.US' for t in tracked}) & universe
+    expected = ({r['symbol'] for r in snapshot['rows'] if r['eligible']} | {t+'.US' for t in tracked}) & universe
     assert set(snapshot['feature_scope']) == expected
     assert all('extended_k' in r for r in snapshot['rows'] if r['candidate'])
 
 
-def test_saved_real_tags_keep_shape_filters():
+def test_real_display_definitions_round_trip():
     preferences = json.loads((RUNTIME / 'preferences.json').read_text())
     saved = validate_preferences(deepcopy(preferences))
-    assert preferences['tags']
-    for original, tag in zip(preferences['tags'], saved['tags']):
-        assert tag['filters'] == original['filters']
+    assert [t['id'] for t in preferences['tags']] == [t['id'] for t in saved['tags']]
+
+
+def test_saved_facts_reproduce_queue_without_bars(real_scan):
+    from data_service.features.triage import grade_pool
+    snapshot = real_scan[2]
+    rows = [deepcopy(r) for r in snapshot['rows'] if r['eligible']]
+    expected = [r.pop('triage') for r in rows]
+    for row in rows:
+        row.pop('candidate')
+    grade_pool(rows, snapshot['market_counts'])
+    assert [r['triage'] for r in rows] == expected
+    assert sorted(t['order'] for t in expected) == list(range(len(rows)))

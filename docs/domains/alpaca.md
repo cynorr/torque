@@ -9,7 +9,7 @@
 
 | 任务 | 读取与截止 | 补数触发 |
 |---|---|---|
-| Scan | 截至所选交易日 T 的 50 个交易日，按 T 复权 | 正式服务的日线 features 就绪后后台补 Discover ∪ Focus。日线发布不等分时 |
+| Scan | 截至所选交易日 T 的 50 个交易日，按 T 复权 | 正式服务的日线 features 就绪后后台补活跃 Discover（候选、人工新增或置顶）∪ Focus，Momentum 与折叠观察资格不触发补数。日线发布不等分时 |
 | [Review](review.md#数据源与范围) | 只显示每股已发布的 `windows` 范围，复权用最新已发布的拆股记录 | Trades、Focus 按事件更新。新搜索排队，Refresh 延长 Unclassified |
 | Learn Martin、离线分析 | 日内结构用 5m，需要开盘顺序时单独取目标日 1m。预热和观察窗口由分析者指定 | 先读覆盖，再按需 [补数](#独立补数) |
 | [研究命令](research.md#分时取证) | `history --source alpaca` 读共享库，按截面日期复权。显式 `--source sip` 只读对应的冻结切片 | 查询不下载 |

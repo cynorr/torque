@@ -1,7 +1,7 @@
 """Backend Tag definitions and Scan display preferences."""
 import re
 
-INITIAL_PREFERENCES = {'activeList': 'discover', 'sort': 'default', 'tags': []}
+INITIAL_PREFERENCES = {'activeList': 'discover', 'tags': []}
 APPEARANCE_KEYS = {'icon', 'color', 'background', 'backgroundColor'}
 TAG_ICONS = {'surf', 'bounce', 'prior-run', 'orderly-pullback', 'extended', 'broken', 'under50', 'label'}
 
@@ -24,8 +24,8 @@ def tag_role(tag):
 
 def validate_display(value):
     value['activeList'] = {'wait': 'focus', 'hidden': 'excluded'}.get(value['activeList'], value['activeList'])
-    if value['activeList'] not in ('discover','focus','excluded') or value['sort'] not in ('default','rfl1m','rfl3m','rfl6m'):
-        raise ValueError('Invalid list or sort')
+    if value['activeList'] not in ('discover','focus','excluded'):
+        raise ValueError('Invalid list')
     return value
 
 
@@ -45,5 +45,6 @@ def validate_preferences(value):
         tag['name'] = name
         if 'appearance' in tag:
             validate_appearance(tag['appearance'])
+    value.pop('sort', None)
     value.pop('activeTag', None)
     return value

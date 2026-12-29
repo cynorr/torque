@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from data_service.list_rules import apply_rules, focus_classification, matched_tags, NEGATIVE_ROLES
+from data_service.list_rules import apply_rules, focus_classification, in_pool
 from data_service.preferences import tag_role, validate_preferences
 from data_service.scan import candidates, publish_day, workspace_scope
 from data_service.workspace import Workspace, inherit_workspace, is_hidden, persistent_workspace
@@ -42,7 +42,7 @@ def test_machine_exclusions_belong_only_to_current_real_candidates(real_data):
     data, snapshot, preferences = real_data
     before = deepcopy(data)
     result = apply_rules(data, snapshot, preferences)
-    current = candidates(snapshot)
+    current = {row['symbol'].removesuffix('.US') for row in snapshot['rows'] if in_pool(row)}
     for ticker, state in result['statuses'].items():
         if state['status'] == 'excluded' and state['section'] != 'hidden':
             assert ticker in current
@@ -63,24 +63,13 @@ def test_new_date_inherits_only_focus_and_unexpired_hidden(real_data):
                for s in inherited['statuses'].values())
 
 
-def test_real_focus_daily_elimination_keeps_candidate_scope(real_data):
-    _, snapshot, preferences = real_data
-    source = json.loads((RUNTIME / 'days/2026-10-09/workspace.json').read_text())
-    inherited = inherit_workspace(source, snapshot['date'])
-    rows = {r['symbol'].removesuffix('.US'): r for r in snapshot['rows']}
-    negative = {t for t, s in inherited['statuses'].items() if s['status'] == 'focus' and any(
-        tag_role(tag) in NEGATIVE_ROLES for tag in matched_tags(rows.get(t, {}), preferences['tags']))}
-    if not negative:
-        pytest.skip('Current real features contain no negative member from that saved Focus')
+def test_real_focus_retains_technically_weak_members(real_data):
+    data, snapshot, preferences = real_data
+    inherited = inherit_workspace(data, snapshot['date'])
+    focus = set(inherited['orders']['focus'])
     result = apply_rules(inherited, snapshot, preferences)
-    for ticker in negative:
-        if ticker in candidates(snapshot):
-            assert result['statuses'][ticker]['status'] == 'excluded'
-        else:
-            assert ticker not in result['statuses']
-    for ticker, state in inherited['statuses'].items():
-        if state['status'] == 'focus' and ticker not in negative:
-            assert result['statuses'][ticker]['status'] == 'focus'
+    assert set(result['orders']['focus']) == focus
+    assert result['orders']['focus'] == inherited['orders']['focus']
 
 
 def test_real_hidden_expires_after_seven_calendar_days(real_data):
@@ -97,7 +86,7 @@ def test_real_hidden_expires_after_seven_calendar_days(real_data):
 def test_saved_rules_recompute_machine_sections_without_old_identity(real_data):
     data, snapshot, preferences = real_data
     preferences = deepcopy(preferences)
-    preferences['tags'] = [t for t in preferences['tags'] if tag_role(t) not in NEGATIVE_ROLES]
+    preferences['tags'] = [t for t in preferences['tags'] if tag_role(t) != 'earnings']
     result = apply_rules(data, snapshot, preferences)
     assert not any(s['status'] == 'excluded' and s['section'] != 'hidden' for s in result['statuses'].values())
 
@@ -105,7 +94,11 @@ def test_saved_rules_recompute_machine_sections_without_old_identity(real_data):
 def test_real_machine_pin_hidden_release_and_focus_round_trip(saved_real_workspace, real_data):
     ws = saved_real_workspace
     _, snapshot, preferences = real_data
-    ticker = next(t for t, s in ws.data['statuses'].items() if s['status'] == 'excluded' and s['section'] != 'hidden')
+    snapshot = deepcopy(snapshot)
+    active = candidates(snapshot)
+    ticker = next(t for t in ws.data['orders']['discover'] if t in active)
+    next(r for r in snapshot['rows'] if r['symbol'] == ticker + '.US')['days_to_earnings'] = 5
+    ws.reclassify(snapshot, preferences)
     original_rows = deepcopy(snapshot['rows'])
     ws.pin_ticker(ticker, True)
     saved = json.loads(ws.path.read_text())
@@ -154,8 +147,8 @@ def test_real_publication_discards_legacy_annotations(saved_real_workspace, real
     _, snapshot, _ = real_data
     saved = json.loads(ws.path.read_text())
     member = next(t for t, state in saved['statuses'].items() if state['status'] == 'focus')
-    machine = next(t for t, state in ws.data['statuses'].items()
-                   if state['status'] == 'excluded' and state['section'] != 'hidden')
+    machine = next(row['symbol'].removesuffix('.US') for row in snapshot['rows']
+                   if row['symbol'].removesuffix('.US') not in saved['statuses'])
     former_tag = 'old-manual-label'
     annotation = {'manual_tags': [former_tag], 'manual_tags_date': ws.date}
     saved['statuses'][member]['tags'].append(former_tag)
@@ -192,8 +185,9 @@ def test_explicit_refresh_resets_real_manual_state_like_new_day(saved_real_works
     from data_service.workbench import Workbench
     ws = saved_real_workspace
     _, snapshot, preferences = real_data
-    machine = next(t for t, s in ws.data['statuses'].items() if s['status'] == 'excluded' and s['section'] != 'hidden')
-    hidden = next(t for t in candidates(snapshot) if t != machine)
+    # Candidate ETFs can be absent after underlying deduplication.
+    active = candidates(snapshot)
+    machine, hidden = [t for t in ws.data['orders']['discover'] if t in active][:2]
     extra = next(r['symbol'].removesuffix('.US') for r in snapshot['rows']
                  if not r['candidate'] and r['symbol'].removesuffix('.US') not in ws.data['statuses'])
     rows = {r['symbol'].removesuffix('.US'): r for r in snapshot['rows']}
@@ -204,12 +198,15 @@ def test_explicit_refresh_resets_real_manual_state_like_new_day(saved_real_works
     setup = next(t['id'] for t in preferences['tags'] if tag_role(t) == 'setup')
     ws.move_ticker(machine, setup, 0)
     ws.reclassify(snapshot, preferences)
+    snapshot = deepcopy(snapshot)
+    next(r for r in snapshot['rows'] if r['symbol'] == machine+'.US')['days_to_earnings'] = 5
     expiry = ws.data['statuses'][hidden]['excluded_at']
     before = deepcopy(ws.data)
     expected = apply_rules(inherit_workspace(before, ws.date), snapshot, preferences)
     cached = (ws.path.parent / 'scan.json').read_bytes()
     app = Workbench(ws, ws.root.parent, RUNTIME / 'massive/daily.sqlite3',
                     lambda *_: pytest.fail('No broker is needed for List Refresh'))
+    monkeypatch.setattr(app, 'list_snapshot', lambda *args, **kwargs: snapshot)
     monkeypatch.setattr('data_service.workbench.latest_completed_date', lambda _: ws.date)
     monkeypatch.setattr('data_service.workbench.build_day', lambda *a, **kw: pytest.fail('Do not rebuild ready data'))
 
@@ -252,7 +249,8 @@ def test_etf_dedup_uses_final_membership_not_parent_metrics_or_tag_ids():
     assert data['orders']['discover'] == ['TSLL']
     assert classify(data, adr_pass=False)['orders']['discover'] == ['TSLL']
     assert classify(data, candidate=True)['orders']['discover'] == ['TSLA']
-    excluded = classify(data, candidate=True, broken_k=1)
+    assert classify(data, candidate=True, broken_k=1)['orders']['discover'] == ['TSLA']
+    excluded = classify(data, candidate=True, days_to_earnings=0)
     assert excluded['orders']['excluded'] == ['TSLA'] and not excluded['orders']['discover']
     assert classify(excluded)['orders']['discover'] == ['TSLL']
     data['statuses']['TSLA'] = dict(status='excluded', section='hidden', excluded_at=day)
@@ -263,3 +261,42 @@ def test_etf_dedup_uses_final_membership_not_parent_metrics_or_tag_ids():
     assert classify(data)['orders']['discover'] == ['TSLL']
     data['statuses']['TSLL'] = dict(status='focus')
     assert set(classify(data)['orders']['focus']) == {'TSLL', 'TSLA'}
+
+
+def test_folded_discover_projection_and_independent_pins_survive_restart(tmp_path):
+    from data_service.list_rules import needs_live_data
+    from data_service.workspace import empty_workspace
+    tiers = ['setups','setups','etf','waiting','unknown','no-setup']
+    rows = [dict(symbol=code+'.US', candidate=i<3, triage=dict(tier=tier, order=i))
+            for i, (code, tier) in enumerate(zip('ABCDEF', tiers))]
+    rows[3]['triage']['review'] = 'momentum'
+    snapshot = dict(date='2026-12-28', rows=rows)
+    prefs = {'tags':[]}
+    path = tmp_path / snapshot['date'] / 'workspace.json'
+    path.parent.mkdir()
+    path.write_text(json.dumps(empty_workspace()))
+    ws = Workspace(path)
+    ws.reclassify(snapshot, prefs)
+    assert ws.data['orders']['discover'] == list('ABCDEF')
+    assert not needs_live_data(rows[3])
+    ws.pin_ticker('D', True)
+    ws.move_ticker('B', 'setups', 0, 'discover')
+    with pytest.raises(ValueError, match='Automatic'):
+        ws.move_ticker('E', 'setups', 0, 'discover')
+    saved = json.loads(path.read_text())
+    assert saved['orders']['discover'] == list('BAC')
+    assert set(saved['statuses']) == set('ABC') and saved['pinned'] == ['D']
+    ws.reload()
+    assert ws.section('D') == 'discover'
+    restored = Workspace(path)
+    stamp = path.stat().st_mtime_ns
+    changes = []
+    restored.on_change = lambda: changes.append(restored.section('D'))
+    restored.reclassify(snapshot, prefs)
+    assert changes == ['discover'] and path.stat().st_mtime_ns == stamp
+    assert restored.data['orders']['discover'] == list('BACDEF') and restored.data['pinned'] == ['D']
+    restored.add_ticker('D', 'focus')
+    restored.hide_ticker('E')
+    restored.reclassify(snapshot, prefs)
+    assert restored.section('D') == 'focus' and restored.section('E') == 'excluded'
+    assert set(json.loads(path.read_text())['statuses']) == set('ABCDE')

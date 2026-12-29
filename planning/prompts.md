@@ -21,7 +21,7 @@
 ### M Manual Scan
 
 ```text
-在当前 Torque worktree 只讨论 M。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/manual.md。从 NUVB 榜外案例开始，先定独立结构复查怎样与原榜去重和对照。讨论 Higher Lows、Bounce、Extended 和 100k 资金下 ADR/MDV 的边界。请把已有明确依据、可先改善的可见性、尚需对照验证的规则分列，指出最值得先确定的一处。暂不展开 ETF、Bot 和图表开发。只读，不改配置、名单或文件。
+在当前 Torque worktree 只讨论 M。读 AGENTS.md、planning/INDEX.md 和 planning/tasks/manual.md。从 planning/manual-scan/development.md 的 V3 Base、Setups 和 Momentum出发，复核峰值锚点、单期领涨与 LL、破谷提示。按 E 区分事实误差、分层和 15 分钟内实际遗漏。只读，不改配置、名单或文件。
 ```
 
 ### U ETF

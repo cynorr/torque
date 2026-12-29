@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from .calendar import ET
-from .features.screening import apply_filter, add_rank, mark_candidate
-from .features.snapshot import feature_row, feature_frame
-from .indicators import adr_mdv, return_from_low
+from .features.screening import apply_filter, add_rank
+from .features.snapshot import WINDOWS, feature_row, market_ranks, returns, sessions
+from .features.triage import VERSION, grade_pool
+from .indicators import adr_mdv
 from .storage import atomic_json, connect_readonly
 from .workspace import inherit_workspace, migrate_workspace, is_hidden, persistent_workspace
 from .preferences import INITIAL_PREFERENCES, validate_preferences
@@ -57,21 +57,6 @@ def _symbols(tickers):
     return {ticker.removesuffix('.US') + '.US' for ticker in tickers}
 
 
-def _feature_row(history):
-    frame = pd.DataFrame([vars(bar) for bar in history])
-    frame['date'] = pd.to_datetime(frame['ts'], unit='s', utc=True).dt.tz_convert(ET).dt.tz_localize(None).dt.normalize()
-    return feature_row(frame)
-
-
-def _feature_updates(rows):
-    if not rows:
-        return {}
-    # Complete metrics, including RFL values, without changing screening or ranks.
-    features = feature_frame(rows).drop(columns=['date', 'open', 'high', 'low', 'close', 'volume',
-                                                 'adr20', 'mdv20'])
-    return {row['symbol']: row for row in json.loads(features.to_json(orient='records', double_precision=15))}
-
-
 def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tracked_tickers=(),
               directory_path=None, screening_config=None):
     started = time.perf_counter()
@@ -84,7 +69,10 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
     funds = scan_funds(directory)
     rows = []
     window_starts = {}
+    expected = sessions(calendar, value)
+    changes = {}
     with closing(connect_readonly(path)) as db:
+        db.execute("BEGIN")
         symbols = [row[0] for row in db.execute("SELECT symbol FROM bars WHERE timeframe='1d' AND ts=? ORDER BY symbol", (cutoff,))]
         if not symbols:
             raise ValueError('No daily bars on the requested date')
@@ -93,7 +81,11 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
             etf = directory.get(symbol, {}).get('etf')
             etf_pass = symbol in funds if symbol.removesuffix('.US') in FUNDS else etf is False
             limit = max(20, config.minimum_daily_bars) if etf_pass else 20
+            if etf is False and etf_pass:
+                limit = max(limit, max(WINDOWS)+1)
             history = checked_history(db, symbol, cutoff, calendar, now, limit, log_path)
+            if etf is False and etf_pass:
+                changes[symbol] = returns(history, expected)
             window_starts[symbol] = history[0].ts
             metrics = adr_mdv({key: [getattr(bar, key) for bar in history[-20:]]
                                for key in ('high', 'low', 'turnover')})
@@ -101,62 +93,94 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
                          'etf': etf,
                          'etf_pass': etf_pass, 'history_pass': len(history) >= config.minimum_daily_bars})
         screen = apply_filter(pd.DataFrame(rows), config, funds=funds)
-        for name in ('rfl1m', 'rfl3m', 'rfl6m'):
-            screen[name] = float('nan')
-        # Only eligible symbols need 21/63/126-record lows and cross-sectional ranks.
-        for index in screen.index[screen['eligible']]:
-            symbol = screen.at[index, 'symbol']
-            history = checked_history(db, symbol, cutoff, calendar, now, 126,
-                                      log_path, log_before=window_starts[symbol])
-            window_starts[symbol] = history[0].ts
-            metrics = return_from_low({key: [getattr(bar, key) for bar in history]
-                                       for key in ('low', 'close')})
-            for name, value_ in metrics.items():
-                screen.at[index, name] = value_
-        # Funds get RFL values for display, never a place in the stock ranking.
-        is_fund = screen.symbol.isin(funds)
-        screen = mark_candidate(add_rank(screen, pool=screen.eligible & ~is_fund), config)
-        screen.loc[is_fund, 'candidate'] = screen.loc[is_fund, 'eligible']
-        selected = screen.loc[screen['candidate'], 'symbol'].tolist()
-        feature_symbols = sorted((set(selected) | _symbols(tracked_tickers)) & set(symbols))
+        ranks, counts = market_ranks(changes)
+        records = json.loads(screen.to_json(orient='records', double_precision=15))
+        selected = {row['symbol'] for row in records if row['eligible']}
+        tracked = selected | _symbols(tracked_tickers)
+        feature_symbols = []
         screened = time.perf_counter()
-        feature_rows = []
-        # Candidates plus retained Focus/Hidden and same-day manual Discover.
-        for symbol in feature_symbols:
+        for row in records:
+            symbol = row['symbol']
+            row['candidate'] = False
+            if symbol not in tracked:
+                continue
+            feature_symbols.append(symbol)
             history = checked_history(db, symbol, cutoff, calendar, now, 1000,
                                       log_path, log_before=window_starts[symbol])
-            feature_rows.append(_feature_row(history))
-    records = json.loads(screen.to_json(orient='records', double_precision=15))
-    by_symbol = _feature_updates(feature_rows)
-    for row in records:
-        row.update(by_symbol.get(row['symbol'], {}))
+            stock = row['eligible'] and symbol not in funds
+            market = (changes[symbol], ranks[symbol]) if stock else None
+            row.update(feature_row(history, expected, market=market))
+    # Keep the full-precision facts out of Pandas' JSON rounding path.
+    for key in ('rfl1m', 'rfl3m', 'rfl6m'):
+        screen[key] = [row.get(key) for row in records]
+    screen = add_rank(screen, pool=screen.eligible & ~screen.symbol.isin(funds))
+    for row, ranking in zip(records, screen[['rfl1m_rank','rfl3m_rank','rfl6m_rank']].to_dict('records')):
+        row.update(ranking)
+        for key in ('rfl1m', 'rfl3m', 'rfl6m'):
+            row.setdefault(key, None)
+    peer_counts = grade_pool(records, counts)
     finished = time.perf_counter()
     log.info('Scan %s: symbols=%d candidates=%d screening=%.3fs features=%.3fs total=%.3fs',
-             value, len(symbols), len(selected), screened - started, finished - screened, finished - started)
-    return {'date': value, 'mock': mock, 'rows': records, 'feature_scope': feature_symbols}
+             value, len(symbols), sum(r['candidate'] for r in records), screened - started, finished - screened, finished - started)
+    return {'date': value, 'mock': mock, 'rows': records, 'feature_scope': feature_symbols,
+            'scan_version': VERSION, 'market_counts': counts, 'peer_counts': peer_counts}
 
 
 def enrich_snapshot(path, snapshot, calendar, *, tracked_tickers=(), log_path=None):
     """Complete a local snapshot's missing features without rescreening the market."""
-    result = deepcopy(snapshot)
-    rows = {row['symbol']: row for row in result['rows']}
+    rows = {row['symbol']: row for row in snapshot['rows']}
     existing = {symbol for symbol, row in rows.items() if 'ema10' in row
                 and all(row.get(name) is not None for name in ('rfl1m', 'rfl3m', 'rfl6m'))}
-    requested = {symbol for symbol, row in rows.items() if row['candidate']} | _symbols(tracked_tickers)
+    requested = {symbol for symbol, row in rows.items() if row.get('eligible') or row['candidate']} | _symbols(tracked_tickers)
     pending = sorted((requested & set(rows)) - existing)
-    feature_rows = []
+    if not pending and sorted(existing) == snapshot.get('feature_scope'):
+        return snapshot
+    result = {**snapshot, 'rows': [dict(r) for r in snapshot['rows']]}
+    rows = {row['symbol']: row for row in result['rows']}
+    updates = {}
     if pending:
         cutoff = day_start(calendar, result['date'])
+        expected = sessions(calendar, result['date'])
         with closing(connect_readonly(path)) as db:
             for symbol in pending:
                 history = checked_history(db, symbol, cutoff, calendar, int(time.time()), 1000, log_path)
                 if history and history[-1].ts == cutoff:
-                    feature_rows.append(_feature_row(history))
-    updates = _feature_updates(feature_rows)
+                    updates[symbol] = feature_row(history, expected)
     for symbol, feature in updates.items():
         rows[symbol].update(feature)
     result['feature_scope'] = sorted(existing | set(updates))
     return result
+
+
+def board_row(row, counts, peer_counts):
+    """Send display evidence, keeping the complete coordinates in the daily snapshot."""
+    summary = {k: v for k, v in row.items() if k != 'facts'}
+    facts = row.get('facts', {})
+    if 'returns' in facts:
+        summary['returns'] = facts['returns']
+    if 'triage' not in row:
+        return summary
+    run, lows = facts['run'], facts.get('lows', {})
+    levels = facts.get('levels', {})
+    tight = facts.get('tight', {})
+    ranks = facts.get('ranks', {})
+    result = dict(row['triage'])
+    peers = result.pop('peer_ranks', {})
+    if row.get('etf'):
+        fund = FUNDS[row['symbol'].removesuffix('.US')]
+        result.update({k: fund[k] for k in ('underlying', 'multiple') if k in fund})
+    summary['triage'] = dict(
+        result, recent=facts['recent']['hit'], hl=lows.get('valid', False),
+        ll=lows.get('pair') == 'LL', undercut=lows.get('undercut'), pivots=lows.get('points'),
+        cleared=run.get('cleared'), peers={n: (rank, peer_counts[n]) for n, rank in peers.items()},
+        high_context=facts['high_context'], run=run.get('run'), depth=run.get('depth'),
+        age=run.get('age'), width3=tight.get('width3'), width5=tight.get('width5'),
+        contraction=(tight['last_tr'] < tight['prev_tr'] if tight.get('prev_tr') is not None else None),
+        ranks={n: (rank, counts[n]) for n, rank in ranks.items()},
+        nearby=[{k: p[k] for k in ('source', 'side', 'distance', 'price')}
+                for p in levels.get('points', []) if p.get('family') == 'avwap' or abs(p['distance']) <= .5],
+        missing=levels.get('missing', []))
+    return summary
 
 
 def publish_day(days, snapshot):

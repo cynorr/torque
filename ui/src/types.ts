@@ -97,6 +97,24 @@ export type Ticker = {
     status: string;
     section?: string;
     tags?: string[];
+    candidate?: boolean;
+    etf?: boolean;
+    returns?: Record<string, number>;
+    triage?: {
+        tier: string; name: string; reasons: string[]; order: number;
+        review?: 'setups' | 'momentum' | 'etf' | null; trend?: boolean | null;
+        base?: number | null; periods?: number; momentum_windows?: string[];
+        peers?: Record<string, [number, number]>; underlying?: string; multiple?: number;
+        cleared?: string | null; pivots?: { day: string; price: number; confirmed: string }[] | null;
+        recent?: boolean; hl?: boolean; ll?: boolean; undercut?: string | null; leader?: boolean;
+        run?: number | null; depth?: number | null; age?: number | null; width3?: number | null;
+        width5?: number | null; contraction?: boolean | null;
+        high_context?: { day: string; price: number; drawdown: number; sessions: number } | null;
+        ranks?: Record<string, [number, number]>;
+        paths: Record<string, { name: string; matched: boolean; levels: Record<string, number>; reasons: string[] }>;
+        nearby?: { source: string; side: string; distance: number; price: number }[];
+        missing?: string[];
+    };
     pinned?: boolean;
     pin_index?: number;
     excluded_at?: string;

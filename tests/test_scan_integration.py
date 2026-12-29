@@ -159,7 +159,7 @@ def test_monitor_defaults_and_stream_spreads(app_data):
     asyncio.run(app.close())
 
 
-def test_quote_scope_keeps_all_lists_in_both_modes_and_keeps_monitor_windows(app_data):
+def test_quote_scope_keeps_active_lists_in_both_modes_and_keeps_monitor_windows(app_data):
     async def scenario():
         app, brokers = make_app(app_data, mock=False)
         focus = {t.symbol for t in app.workspace.tickers()}
@@ -167,7 +167,8 @@ def test_quote_scope_keeps_all_lists_in_both_modes_and_keeps_monitor_windows(app
         broker = app.broker_factory(core)
         app.market = MarketService(app.workspace.tickers(), app_data, broker, app.calendar)
         app.workspace_changed()
-        all_scan = {row['symbol'] for row in app.scan_board()}
+        all_scan = {row['symbol'] for row in app.scan_board() if row['candidate'] or row['status'] == 'focus'}
+        assert all_scan < {row['symbol'] for row in app.scan_board()}
         assert broker.allowed == core | all_scan
         assert broker.candle_allowed == core
         windows = dict(app.market.sync)
@@ -353,7 +354,6 @@ def test_missing_first_scan_is_a_readonly_view_and_failed_preferences_keep_state
         assert app.market_task is task and not task.done() and not broker.closed
         before = json.loads(json.dumps(app.preferences))
         updated = {'activeList': before['activeList']}
-        updated['sort'] = 'rfl3m'
         app.preferences_path = app.workspace.path / 'preferences.json'
         with pytest.raises(FileExistsError):
             await app.action('preferences', updated)
@@ -519,17 +519,20 @@ def test_local_lists_classify_on_startup_and_keep_hidden_out_of_matching(app_dat
             await app.start_background()
             with pytest.raises(ValueError, match='Only list'):
                 await app.action('preferences', {**app.preferences, 'tags': []})
-            state = await app.action('preferences', {'activeList': 'focus', 'sort': 'rfl3m'})
+            with pytest.raises(ValueError, match='Only list'):
+                await app.action('preferences', {'activeList': 'focus', 'sort': 'rfl3m'})
+            state = await app.action('preferences', {'activeList': 'focus'})
+            assert 'sort' not in state['preferences']
             assert 'filters' not in state['preferences']['tags'][-1]
             assert json.loads(app.preferences_path.read_text())['tags'][-1] == negative
             assert app.market is not None and brokers
-            assert app.workspace.data['statuses']['NVDA']['section'] == role
-            assert app.workspace.data['statuses']['NVDA']['status'] == 'excluded'
+            assert app.workspace.data['statuses']['NVDA']['section'] == 'unclassified'
+            assert app.workspace.data['statuses']['NVDA']['status'] == 'focus'
             assert app.workspace.data['statuses']['AAPL']['section'] == 'hidden'
             assert app.workspace.data['statuses']['AAPL']['tags'] == []
-            assert set(app.market.symbols) == {'.IXIC.US', 'QQQ.US'}
-            assert not app.alerts.allowed
-            assert all(row['status'] == 'excluded' for row in app.scan_board())
+            assert set(app.market.symbols) == {'.IXIC.US', 'QQQ.US', 'PAYS.US', 'NVDA.US'}
+            assert 'NVDA.US' in app.alerts.allowed
+            assert all(r['section'] == 'hidden' for r in app.scan_board() if r['status'] == 'excluded')
         finally:
             await app.close()
     asyncio.run(scenario())
@@ -827,8 +830,8 @@ async def test_scan_alpaca_background_only_after_ready(app_data, monkeypatch):
         assert not calls
         await app.prepare_massive()
         await app.scan_history.task
-        orders = app.workspace.data['orders']
-        assert calls == [(set(orders['discover'] + orders['focus']),
+        active = {r['ticker'] for r in app.scan_board() if r['status'] == 'focus' or r['candidate']}
+        assert calls == [(active,
                           app.calendar.previous_days(date(2026,9,30), 49)[0], date(2026,9,30), '5m')]
         assert app.list_state()['intraday_error']
         assert app.view(symbol, '1h')['charts']['1d']['bars']

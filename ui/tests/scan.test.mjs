@@ -2,8 +2,8 @@ import { chartSymbol, researchSections, researchStatus, rowId } from '../public/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scanProgress, selectionRequest, extendedQuote, mdvText } from '../public/types.js';
-import { collapseKey, growthValue, listColumns, listSections, sectionKey } from '../public/board.js';
-import { ScanControls } from '../public/scan.js';
+import { collapseKey, growthTitle, growthValue, listColumns, listSections, scanSetup, sectionKey } from '../public/board.js';
+import { listCount, ScanControls } from '../public/scan.js';
 import { Watchlist } from '../public/list.js';
 import { extendedPercentText } from '../public/symbol-row.js';
 
@@ -25,6 +25,7 @@ test('Ext hides missing and rounded zero values and keeps signed two-place perce
 
 test('Scan global search reuses add into Discover; explicit Focus section targets remain unchanged', async () => {
     const list = Object.create(Watchlist.prototype);
+    list.editable = true;
     list.input = { value: '', focus() {} };
     list.endDrag = () => {};
     let destination;
@@ -93,9 +94,10 @@ test('setup sections preserve Tag order; renamed negative and helper labels rema
     ];
     assert.deepEqual(listSections(true, 'focus', tags).map(section => section.id), ['first','second','unclassified']);
     const excluded = listSections(true, 'excluded', tags);
-    assert.deepEqual(excluded.map(section => section.id), ['earnings','broken','extended','under50','hidden']);
+    assert.deepEqual(excluded.map(section => section.id), ['earnings','hidden']);
     assert.equal(excluded[0].name, 'In 14 Days');
-    assert.equal(excluded[3].name, 'Under-50');
+    assert.deepEqual(listSections(true, 'discover', tags).map(s => s.id),
+        ['setups','momentum','stocks','etf','other-trends','waiting','unknown','no-setup','unclassified']);
     assert.deepEqual(listSections(false, 'discover', tags).map(section => section.list), ['focus','focus','focus']);
     assert.equal(sectionKey({ status: 'focus', section: 'second', tags: ['first','second'] }), 'focus:second');
 });
@@ -105,7 +107,7 @@ test('the Tag track is shared by both modes and MDV20 uses rounded compact amoun
     const monitor = tagColumn(listColumns(false, false));
     assert.equal(monitor.label, '');
     assert.deepEqual(tagColumn(listColumns(false, true, true)), monitor);
-    assert.deepEqual(tagColumn(listColumns(true, true, true)), monitor);
+    assert.equal(tagColumn(listColumns(true, true, true)).label, 'Setup');
     assert.equal(mdvText(15_600_000), '16M');
     assert.equal(mdvText(999_950), '1M');
     assert.equal(mdvText(null), '—');
@@ -121,15 +123,25 @@ test('Scan and Monitor fold independently; selection retains Holdings identity',
     assert.equal(selection.request_id, 2);
 });
 
-test('Growth formats the raw return percentage without changing its meaning at the multiple threshold', () => {
+test('Scan uses net returns, showing the ranking denominator and separate RFL in details', () => {
     assert.equal(growthValue(0), '0%');
-    assert.equal(growthValue(12), '12%');
-    assert.equal(growthValue(12.34), '12.3%');
-    assert.equal(growthValue(99.9), '99.9%');
-    assert.equal(growthValue(100), '2.0x');
-    assert.equal(growthValue(130), '2.3x');
-    assert.equal(growthValue(234), '3.3x');
-    for (const value of [null, undefined, NaN, Infinity, -Infinity, '130']) assert.equal(growthValue(value), '—');
+    assert.equal(growthValue(-12.34), '-12.3%');
+    assert.equal(growthValue(130), '130%');
+    for (const value of [null, undefined, NaN, Infinity, -Infinity, '130']) assert.equal(growthValue(value), '');
+    assert.equal(growthTitle({ returns: { 21: -12 }, rfl1m: 37, triage: { base: 10, periods: 2, ranks: {21:[7,500]}, peers: {21:[3,80]} } }),
+        'Base 10% · Mean of 2/3 periods\n1M · Return -12% · Market 7 / 500 · Peer 3 / 80 · RFL 37%');
+});
+
+test('Discover counts available active members once and keeps the backend order after pins', () => {
+    const scan = Object.create(ScanControls.prototype);
+    Object.assign(scan, { enabled: true, holdingSymbols: new Set(['HELD']), preferences: { activeList: 'discover' } });
+    const rows = ['B','A','ETF','LATE','HELD','PIN'].map((symbol, i) =>
+        ({ symbol, status:'discover', order_index:i, rfl1m_rank:10-i, candidate: !['LATE','PIN'].includes(symbol),
+            pinned:symbol==='PIN', pin_index:0 }));
+    const visible = scan.visible(rows.reverse());
+    assert.deepEqual(visible.map(x => x.symbol), ['PIN','B','A','ETF','LATE']);
+    assert.equal(listCount(visible, 'discover'), 3);
+    assert.equal(listCount([{status:'focus',candidate:false}], 'focus'), 1);
 });
 
 test('Research keeps per-source rows on one chart and respects the original Scan preference', () => {
@@ -137,7 +149,7 @@ test('Research keeps per-source rows on one chart and respects the original Scan
     const rows = ['GPT', 'Gemini'].map(source => ({ symbol: 'A.US', ticker: 'A', source, status: 'research', section: source }));
     rows.push({ ...rows[0], symbol: 'B.US', ticker: 'B', reason: 'extended', section: 'GPT-excluded' });
     Object.assign(scan, { enabled: true, researchOpen: true, research: { rows }, holdingSymbols: new Set(),
-        preferences: { activeList: 'discover', sort: 'rfl1m', tags: [] } });
+        preferences: { activeList: 'discover', tags: [] } });
     const board = [{ symbol: 'X.US', status: 'discover', close: 100 }];
     assert.equal(scan.activeList, 'research');
     assert.deepEqual(scan.visible(board), rows);
@@ -158,4 +170,72 @@ test('Research distinguishes absent, partial, masked, empty and retrospective pu
     Object.assign(report, { hidden: 1, holdings: 2, historical_only: true, complete: true });
     assert.match(researchStatus(data), /Historical only · 1 hidden · 2 held/);
     assert.doesNotMatch(researchStatus(data), /No recommendations/);
+});
+
+test('Scan shows a shared setup, exposes rank and range, and prioritizes low warnings', () => {
+    const triage = { name: 'Breakout + Pullback', tier: 'setups', run: 35, depth: 28, periods: 3, contraction:false,
+        high_context: { day:'2026-12-03', price:102, drawdown:4.5, sessions:252 },
+        reasons: [], paths: {
+            B:{ name:'Breakout',matched:true,reasons:[],levels:{High:102} },
+            P:{ name:'Pullback',matched:true,reasons:[],levels:{EMA10:99} },
+        }, nearby:[{source:'Peak AVWAP',side:'above',price:100,distance:0.25}] };
+    const setup = scanSetup({ triage });
+    assert.equal(setup.name, 'Breakout + Pullback');
+    assert.equal(setup.hint, '4.5% off');
+    const hl = scanSetup({triage:{...triage,hl:true, recent:true, periods:2,
+        pivots:[{day:'2026-12-05', price:99, confirmed:'2026-12-07'}]}});
+    assert.equal(hl.hint, '2/3 · HL · 52W High · 4.5% off');
+    assert.match(hl.title,/Low 2026-12-05 .*Confirmed 2026-12-07/);
+    const watch = scanSetup({triage:{...triage, review:'momentum', momentum_windows:['63'], paths:{},
+        name:'Waiting', cleared:'2026-12-21', reasons:['High cleared']}});
+    assert.equal(watch.name, 'Momentum');
+    assert.match(watch.title, /Positive peer top 10% · 3M/);
+    assert.equal(watch.hint, 'High cleared');
+    assert.equal(scanSetup({etf:true,triage:{...triage,underlying:'ABC',multiple:2}}).name, '2× ABC');
+    assert.match(setup.title, /High 102.00.*\nPullback.*EMA10 99.00/);
+    assert.match(setup.title, /Peak AVWAP.*above/);
+    assert.match(setup.title, /5d median TR not contracting/);
+    assert.equal(scanSetup({triage:{...triage,ll:true,undercut:'2026-12-28'}}).hint,'LL · Undercut · 4.5% off');
+    assert.equal(scanSetup({}), undefined);
+});
+
+test('Discover projections share one Base order, with separate pins, manual order and temporary filters', () => {
+    const scan = Object.assign(Object.create(ScanControls.prototype), { enabled:true, preferences:{ activeList:'discover' },
+        holdingSymbols:new Set(['HELD']), view:'setups', sort:'base' });
+    const list = Object.assign(Object.create(Watchlist.prototype), {scan});
+    const row = (symbol, review, order, r, mdv=50e6) => ({symbol, status:'discover', pinned:false, adr20:5, mdv20:mdv,
+        returns:{21:r}, candidate:review==='setups'||review==='etf', order_index:order,
+        section:review==='momentum'||!review?'waiting':review, triage:{review, trend:true, order}});
+    const rows = [row('A','setups',3,80), row('B','setups',2,10,49e6), row('C','momentum',1,20),
+        row('ETF','etf',0,100), row('OTHER',null,4,35), row('HELD','momentum',5,90), row('PIN','momentum',6,0,15e6)];
+    rows[0].order_index=1;
+    rows[0].adr20=4.99;
+    rows[6].pinned=true;
+    rows[2].returns={63:20};
+    const show = () => list.sections(scan.visible(rows),'discover',false).map(({group,items}) =>
+        [group.id, ...items.map(r=>r.symbol)]);
+    assert.deepEqual(show(),[['pinned','PIN'],['setups','A','B'],['etf','ETF'],['other-trends','OTHER']]);
+    assert.equal(listCount(scan.available(rows),'discover'),5);
+    assert.ok(scan.canMove(rows[0]));
+    scan.view='momentum';
+    assert.deepEqual(show()[1],['momentum','C']);
+    assert.ok(!scan.canMove(rows[2]));
+    scan.view='all';
+    assert.deepEqual(show()[1],['stocks','C','B','A']);
+    assert.ok(!scan.canMove(rows[0]));
+    scan.sort='21';
+    assert.deepEqual(show()[1],['stocks','A','B','C']);
+    scan.mdv=true;
+    assert.deepEqual(show()[1],['stocks','A','C']);
+    scan.adr=true;
+    assert.deepEqual(show(),[['pinned','PIN'],['stocks','C'],['etf','ETF'],['other-trends','OTHER']]);
+    scan.view='momentum';
+    assert.ok(scan.visible(rows, 'discover', true).includes(rows[1]));
+    scan.render=()=>{};
+    scan.reveal(rows[1]);
+    assert.equal(scan.viewKey,'setups/21/false/true');
+    scan.adr=false;
+    scan.sort='base';
+    assert.deepEqual(show()[1],['setups','A','B']);
+    assert.deepEqual(scan.preferences,{activeList:'discover'});
 });

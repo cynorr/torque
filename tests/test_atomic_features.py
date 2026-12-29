@@ -1,179 +1,109 @@
-import unittest
+"""Manual scan fact contracts, independent of membership and action policy."""
+from types import SimpleNamespace
 
-import numpy as np
-import pandas as pd
+import pytest
 
-from data_service.features.atomic import (
-    atomic_features,
-    geometry,
-    interaction,
-    invalidation,
-    ma_arrangement,
-    ma_relationship,
-    support,
-    theil_sen_slope,
-    tightness,
-)
+from data_service.features.facts import (interaction, levels, lows, pivots, recent_high, segment, tightness)
 
 
-def history(close, low=None, atr=None):
-    close = np.array(close, dtype=float)
-    return pd.DataFrame(
-        {
-            "open": close,
-            "high": close + 1,
-            "low": close - 1 if low is None else low,
-            "close": close,
-            "ema10": 10.0,
-            "ema20": 12.0,
-            "sma50": 8.0,
-            "atr20": 2.0 if atr is None else atr,
-            "tr": 2.0,
-        }
-    )
+def test_two_right_bars_strict_pivots_recovery_and_undercut():
+    prices = [12, 11, 8, 11, 12, 7, 11, 12, 9, 13, 12]
+    dates = list(range(1, 15))
+    assert pivots(prices[:-1]) == [2, 5]
+    assert lows(prices[:-1], dates, 0)['pair'] == 'LL'
+    current = lows(prices, dates, 0)
+    assert current['valid'] and current['points'][-1] == dict(day=9, confirmed=11, price=9)
+    pierced = lows(prices+[8.9], dates, 0)
+    assert not pierced['valid'] and pierced['undercut'] == 12
+    assert not lows(prices, dates, 5)['valid']
+    assert pivots([2, 2, 1, 1, 2]) == []
+    assert lows([3, 2, 1, 2, 3, 1, 2, 3], dates, 0)['pair'] == 'Equal'
 
 
-class AtomicFeatureTest(unittest.TestCase):
-    def test_invalidation_thresholds_and_signed_values(self):
-        result = invalidation(history([11, 7, 7, 7]))
-        self.assertEqual(result["broken_k"], 1.5)
-        self.assertEqual(result["extended_k"], -2.5)
-        self.assertEqual(result["below_days"], 3)
-        self.assertLess(invalidation(history([15]))["broken_k"], 0)
+def test_recent_high_excludes_event_day_and_preserves_ten_day_old_high():
+    dates = list(range(267))
+    high = [10.]*267
+    assert recent_high(high, dates, 10, 1, 266)['hit'] is None
+    assert recent_high(high, dates, 10, 1, 267)['hit'] is False
+    high[-11] = 12
+    event = recent_high(high, dates, 9, 2, 267)
+    assert event == dict(hit=True, day=256, price=12, age=10, distance=1.5)
+    assert recent_high(high, dates, 9, 2, 263)['hit']
+    assert recent_high(high, dates, 9, 2, 252)['visible']['day'] == 256
+    high[-16], high[-11] = 12, 10
+    assert recent_high(high, dates, 10, 1, 267)['hit'] is False
 
-    def test_below_streak_uses_daily_ma_and_full_history(self):
-        bars = history([9] * 9)
-        self.assertEqual(invalidation(bars)["below_days"], 9)
-        bars.loc[8, "close"] = 10  # Equality ends the streak.
-        self.assertEqual(invalidation(bars)["below_days"], 0)
-        bars = history([9] * 9)
-        bars.loc[5, "ema10"] = 8  # Historical MA, not today's MA.
-        self.assertEqual(invalidation(bars)["below_days"], 3)
 
-    def test_theil_sen_is_robust_to_one_outlier(self):
-        self.assertEqual(theil_sen_slope(np.array([1, 2, 100, 4, 5])), 1)
+def test_prior_high_does_not_move_to_observation_and_uses_strictly_earlier_low():
+    dates = list(range(90))
+    high, low, close = [12.]*90, [10.]*90, [11.]*90
+    high[85], high[-1], low[85] = 14, 18, 5
+    close[-1] = 14
+    s = segment(high, low, close, dates, 90)
+    assert (s['start'], s['peak'], s['age'], s['high']) == (84, 85, 4, 14)
+    assert s['depth'] == 100 and s['state'] == 'active'
+    close[-2] = 14.01
+    assert segment(high, low, close, dates, 90)['cleared'] == 88
+    assert segment(high, low, close, dates, 85)['state'] == 'unknown'
+    high[85], high[20] = 12, 13
+    assert segment(high, low, close, dates, 90)['state'] == 'absent'
+    high[25] = 14
+    assert segment(high, low, close, dates, 90)['state'] == 'unknown'
 
-    def test_all_slopes_use_current_close_and_trading_indices(self):
-        bars = history([100, 102, 104, 106, 108])
-        bars.index = pd.to_datetime(
-            ["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-08", "2026-01-09"]
-        )
-        names = [
-            "low",
-            "high",
-            "body_low",
-            "body_high",
-            "close",
-            "ema10",
-            "ema20",
-            "sma50",
-        ]
-        expected = {}
-        for index, name in enumerate(names):
-            slope = index - 3
-            bars[name] = 100 + slope * np.arange(5)
-            expected[name] = slope
-        result = geometry(bars)
-        for name, slope in expected.items():
-            self.assertAlmostEqual(
-                result[f"{name}_slope_5d"], slope / bars["close"].iloc[-1] * 100
-            )
 
-    def test_body_geometry_and_tightness_ignore_wicks(self):
-        bars = history([10, 11, 12, 13, 14])
-        bars["open"] = [11, 10, 13, 12, 15]
-        expected_low = np.array([10, 10, 12, 12, 14])
-        expected_high = np.array([11, 11, 13, 13, 15])
-        bars.loc[2, "high"] = 1000
-        result = atomic_features(bars)
-        self.assertAlmostEqual(
-            result["body_low_slope_5d"], theil_sen_slope(expected_low) / 14 * 100
-        )
-        self.assertAlmostEqual(
-            result["body_high_slope_5d"], theil_sen_slope(expected_high) / 14 * 100
-        )
-        self.assertEqual(result["body_range_k_5d"], 2.5)
-        self.assertEqual(result["close_range_k_5d"], 2)
+def test_tightness_never_mixes_pre_peak_bars():
+    h, l, tr = [40]*6+[11]*4, [1]*6+[10]*4, [10]*5+[2]*5
+    assert tightness(h, l, tr, 4, 2) == dict(width3=.5, width5=None, last_tr=None, prev_tr=None)
+    assert tightness(h, l, tr, 10, 2)['prev_tr'] == 10
+    assert lows(l, list(range(10)), 0)['block'] is None
 
-    def test_true_range_median_uses_each_days_atr(self):
-        bars = history([10] * 5, atr=[1, 2, 4, 8, 16])
-        bars["body_low"] = 10
-        bars["body_high"] = 10
-        bars["tr"] = [1, 4, 12, 32, 1600]
-        self.assertEqual(tightness(bars)["median_true_range_k_5d"], 3)
 
-    def test_support_uses_signed_distances_daily_atr_and_inclusive_band(self):
-        bars = history([11, 9, 10, 8, 12], low=[9, 8, 10, 7, 11], atr=[2, 4, 2, 2, 2])
-        result = support(ma_relationship(bars, "ema10"))
-        self.assertEqual(result["close_distance_k"], 1)
-        self.assertEqual(result["low_distance_k"], 0.5)
-        self.assertEqual(result["low_abs_distance_median_k_5d"], 0.5)
-        self.assertEqual(result["touch_days_5d"], 4)
-        self.assertEqual(result["close_below_days_5d"], 2)
+@pytest.mark.parametrize('prices, expected, lost, reclaimed', [
+    ([98, 99, 101], False, None, 3),
+    ([99, 101, 99], False, 3, None),
+    ([101, 100, 99], False, 3, None),
+    ([102, 101, 100.1], True, None, None),
+    ([99, 101, 102], True, None, 2),
+])
+def test_ordered_events(prices, expected, lost, reclaimed):
+    result = interaction(prices, [98, 99, 99], [100]*3, [1, 2, 3], 0)
+    assert (result['approaching'], result['lost'], result['reclaimed']) == (expected, lost, reclaimed)
 
-    def test_touch_band_can_have_zero_width(self):
-        bars = history([10] * 5, low=[10] * 5, atr=[0] * 5)
-        self.assertEqual(support(ma_relationship(bars, "ema10"))["touch_days_5d"], 5)
 
-    def test_interaction_boundary_equality_and_reclaim(self):
-        bars = history([9, 10, 10, 9, 10, 9], low=[8, 9, 10, 8, 9, 8])
-        result = interaction(ma_relationship(bars, "ema10"))
-        self.assertEqual(
-            result["close_cross_count_5d"], 3
-        )  # Excludes 9 -> 10 entering window.
-        self.assertEqual(result["days_since_close_downcross"], 0)
-        self.assertEqual(result["reclaim_count_5d"], 2)
-        self.assertEqual(result["days_since_reclaim"], 1)
-        self.assertEqual(result["max_penetration_k_5d"], 1)
+def test_level_polarity_avwap_missing_gap_fill_and_pivot_breakout():
+    high, low, close = [99.]*70, [95.]*70, [97.]*70
+    high[52] = 99.7
+    high[60:], low[60:], close[60:] = [101.]*10, [99.6]*10, [100.]*10
+    dates = [str(i) for i in range(70)]
+    bars = [SimpleNamespace(turnover=1002, volume=10) for _ in dates]
+    def calculate():
+        return levels(bars, high, low, close, dates, {'start':'12','peak':'36'}, {}, 1)
+    result = calculate()
+    below = {p['source'] for p in result['points'] if p['side'] == 'below'}
+    assert below == {'Gap', 'Prior High'}
+    assert all(p['side'] == 'above' and p['price'] == pytest.approx(100.2)
+               for p in result['points'] if p['family'] == 'avwap')
+    bars[12].turnover = None
+    low[-1] = 99
+    close[-1] = 99.5
+    result = calculate()
+    assert result['missing'] == ['Run AVWAP']
+    assert [p['source'] for p in result['points']] == ['Peak AVWAP']
+    close[-1] = 100.2
+    assert calculate()['points'][0]['side'] == 'contact'
 
-    def test_recent_event_can_precede_window_and_first_bar_is_not_cross(self):
-        bars = history([11] + [9] * 10, low=[9] + [8] * 10)
-        result = interaction(ma_relationship(bars, "ema10"))
-        self.assertEqual(result["days_since_close_downcross"], 9)
-        self.assertEqual(result["days_since_reclaim"], 10)
-        self.assertEqual(result["reclaim_count_5d"], 0)
-        self.assertEqual(result["close_cross_count_5d"], 0)
-        never = interaction(ma_relationship(history([9] * 5), "ema10"))
-        self.assertIsNone(never["days_since_close_downcross"])
-        self.assertIsNone(never["days_since_reclaim"])
 
-    def test_penetration_clamps_at_zero_and_reclaim_can_be_today(self):
-        bars = history([11] * 5, low=[10.5] * 5)
-        self.assertEqual(
-            interaction(ma_relationship(bars, "ema10"))["max_penetration_k_5d"], 0
-        )
-        bars.loc[4, ["low", "close"]] = [9, 10]
-        self.assertEqual(
-            interaction(ma_relationship(bars, "ema10"))["days_since_reclaim"], 0
-        )
+def test_year_high_truncation_visible_history_and_interior_gaps():
+    from data_service.features.facts import high_context
+    highs = [200, 100] + [90]*251
+    dates = list(range(len(highs)))
+    assert high_context(highs, dates, 75, 252) == dict(day=1, price=100, drawdown=25, sessions=252)
+    assert high_context(highs, dates, 75, 251) is None
+    assert high_context(highs[:60], dates[:60], 75, 60)['sessions'] == 60
 
-    def test_both_ma_groups_and_configurable_window(self):
-        bars = history([9, 10, 11, 12, 13])
-        result = atomic_features(bars, window=3)
-        self.assertEqual(
-            len(result), 35
-        )  # 34 numeric outputs plus one arrangement field.
-        self.assertIn("low_slope_3d", result)
-        self.assertNotIn("low_slope_5d", result)
-        self.assertEqual(result["ema10_close_distance_k"], 1.5)
-        self.assertEqual(result["ema20_close_distance_k"], 0.5)
-        self.assertEqual(result["ema10_close_below_days_3d"], 0)
-        self.assertEqual(result["ema20_close_below_days_3d"], 1)
 
-    def test_ma_arrangements_are_mutually_exclusive(self):
-        cases = [
-            ((12, 11, 10), "ema10_lead"),
-            ((11, 12, 10), "ema20_lead"),
-            ((9, 8, 10), "under50"),
-            ((8, 9, 10), "under50"),
-            ((11, 9, 10), "straddle"),
-            ((9, 11, 10), "straddle"),
-            ((11, 11, 10), "others"),
-            ((9, 9, 10), "others"),
-            ((11, 10, 10), "others"),
-            ((10, 10, 10), "others"),
-            ((12, 11, np.nan), "missing"),
-        ]
-        for values, expected in cases:
-            with self.subTest(values=values):
-                self.assertEqual(ma_arrangement(*values), expected)
+def test_gap_window_on_short_history_has_no_duplicate_or_wrapped_events():
+    high, low, close = [11.]*45+[21.]*5, [9.]*45+[19.]*5, [10.]*45+[20.]*5
+    bars = [SimpleNamespace(turnover=1002, volume=10) for _ in high]
+    result = levels(bars, high, low, close, list(range(50)), {'start': 12, 'peak': 36}, {}, 1)
+    assert [p['day'] for p in result['points'] if p['source']=='Gap'] == [45]

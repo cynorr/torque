@@ -39,7 +39,7 @@ export class DailyChartView implements ISeriesPrimitive {
         window.addEventListener('pointercancel', () => { this.pointerHeld = false; }, true);
         document.addEventListener('keydown', event => {
             if (event.isComposing || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
-            if (this.previewing && ['Backspace', 'Delete'].includes(event.key)) {
+            if (this.isPreviewing && ['Backspace', 'Delete'].includes(event.key)) {
                 event.preventDefault(); event.stopImmediatePropagation(); return;
             }
             if (event.code !== 'KeyF' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || this.pointerHeld) return;
@@ -50,7 +50,7 @@ export class DailyChartView implements ISeriesPrimitive {
         window.addEventListener('blur', () => { this.pointerHeld = false; this.restore(); });
         document.addEventListener('visibilitychange', () => { if (document.hidden) this.restore(); });
     }
-    get isPreviewing() { return this.previewing; }
+    get isPreviewing() { return this.previewing || this.panel.comparing; }
     attached(parameter: SeriesAttachedParameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => {}; }
     update(closed: Row[]) {

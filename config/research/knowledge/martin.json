@@ -1,0 +1,74 @@
+{
+  "mentor": "Martin Luk",
+  "source": "videos/martin-luk-2025/+969% Return in 1 Year The Winning Pullback Strategy of a Trading Champion.srt",
+  "source_sha256": "d5aecb516b51ba7b9fb8a783f26997bc505b152d1666eda27eccaa2b76f5c6e5",
+  "basis": "原片英文自动字幕，参照 martin-2025/zh.txt 与 lessons.js 的分段和标的。回忆可能有误，具体成交未经核实。",
+  "principles": [
+    {
+      "id": "martin.regime",
+      "seconds": [3760, 3856],
+      "teaching": "市场常在支撑区迅速反转时更偏好回调。若价格开始在区间来回震荡，他也会重新考虑突破。",
+      "apply": "决定如何比较回调与突破两种观察假设。",
+      "check": "查看截至 T 的市场背景、同类样本对支撑的反应和近期突破跟进，说明观察区间与样本量。",
+      "exception": "缺少同类样本时将环境留作未知。不能把某一年偏好固定成永远优先回调。"
+    },
+    {
+      "id": "martin.levels",
+      "seconds": [4054, 4230],
+      "teaching": "常从日线整理前后的波段高低点锚定 VWAP，再结合均线和小时前高观察支撑。",
+      "apply": "盘前标记可能出现反应的区域。",
+      "check": "写明锚点日期、选择依据和确认日期，分别列出 AVWAP、9/21 EMA、前高的周期和价格，再量化各自距离。",
+      "exception": "缺锚点或小时历史时只保留已知证据。重合的线可能来自同一段价格，不能当作独立胜率相乘。"
+    },
+    {
+      "id": "martin.location",
+      "seconds": [7317, 7492],
+      "teaching": "倾向整理中的首次回调和上移的低点。下行趋势中的均线触及也可能只是一次弱反弹。",
+      "apply": "判断靠近支撑是否足以形成次日观察假设。",
+      "check": "先确定前一段推动、整理起点和支撑定义，再查历次触及、离开和重新进入。检查较慢均线方向、反弹高点与上方空间。",
+      "exception": "仅凭近几天的触线次数不能认定首次回调。关键根缺失或起点不清时保留未知。"
+    },
+    {
+      "id": "martin.trigger",
+      "seconds": [7001, 7082],
+      "teaching": "盘中快速下探支撑后，观察指定周期首次越过前一根高点。讲解中使用多个周期。",
+      "apply": "区分盘前支撑假设和盘中反转触发。",
+      "check": "锁定时段、周期和比较符，区分触及、越过与收盘维持。查看是否先抵达支撑。",
+      "exception": "课件与口述的切换时点有差异。不能从五分钟线还原一分钟动作，也不能以同根高低推断先后。"
+    }
+  ],
+  "cases": [
+    {
+      "id": "martin.ionq", "symbol": "IONQ", "seconds": [4110, 4230], "ref": "zh.txt@4110",
+      "principle": "martin.levels", "role": "example",
+      "scenario": "一次较深回撤后又有新的观察位置，附近有日线锚定均价、九周期指数均线和小时前高。",
+      "question": "怎样判断第二处位置是否比第一处更有依据？",
+      "teaching": "讲者认为先前回撤过深，更偏好几个支撑接近的位置。",
+      "review": "提前确定锚点与失效边界，按各自周期核对距离。只有价格真正反应后才能讨论是否守住。"
+    },
+    {
+      "id": "martin.crcl", "symbol": "CRCL", "seconds": [7275, 7492], "ref": "zh.txt@7275",
+      "principle": "martin.location", "role": "counterexample",
+      "scenario": "价格接近日线九周期指数均线和旧高点，较慢均线下行，反弹高点降低，整理未形成清楚的抬高低点。",
+      "question": "短线触及能否消除更大周期的反证？",
+      "teaching": "讲者回顾失败的反弹，指出趋势仍弱，位置和时机都有问题。",
+      "review": "检查下行阻力和可能的反弹空间。盘中判断不能使用当日最终阴线。"
+    },
+    {
+      "id": "martin.qs", "symbol": "QS", "seconds": [6940, 7082], "ref": "zh.txt@6940",
+      "principle": "martin.trigger", "role": "exception",
+      "scenario": "开盘下探小时均线区，原观察条件是首次越过前一根一分钟高点，当前只有五分钟 OHLC。",
+      "question": "能否判定原动作的首次触发时刻？",
+      "teaching": "讲者回忆时先提及五分钟，随后改为一分钟，并区分实际入场与触发。",
+      "review": "原动作无法核实。若另定义五分钟条件，应作为独立协议，保留一分钟结论未知。"
+    },
+    {
+      "id": "martin.rgti", "symbol": "RGTI", "seconds": [11509, 11584], "ref": "zh.txt@11509",
+      "principle": "martin.regime", "role": "exception",
+      "scenario": "上方影线尚未完全越过，短旗形靠近九周期指数均线，出现跳空和开盘区间机会。",
+      "question": "开盘区间突破与日线影线突破可以共用确认条件吗？",
+      "teaching": "讲者仍会观察开盘区间突破，认为这种做法偏激进，并提到回调或多等一天的备选。",
+      "review": "分别记录两个参照。不能因开盘区间越过就记作日线阻力已清除。"
+    }
+  ]
+}

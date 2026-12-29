@@ -55,7 +55,7 @@ Holdings 位于 Monitor 上卡的共用顶栏下方，Focus 位于下卡。Holdi
 
 认证或账户及订单快照刷新失败的原因胶囊位于 Holdings 计数右侧，留 20px 间距，同一行显示，折叠时仍可见。重新授权的表单和反馈位于共用分界线下。沿用最近成功快照与更新时间，恢复后移除胶囊。单股 Longbridge 报价错误使用 Symbol 旁的局部图标。具体样式见 [Warning](../shared/ui-primitives.md#warning)。
 
-一个 symbol 一行，WS 用 `source=holdings` 或 `source=watchlist` 区分选择。名单刷新、折叠、Filter或从Focus删除同ticker不抢走持仓选择；选中账户行消失时先选首条持仓，再回名单。主行及明细随报价复用节点，排序不修改后端数据或workspace。
+一个 symbol 一行，WS 用 `source=holdings` 或 `source=watchlist` 区分选择。名单刷新、折叠或从Focus删除同ticker不抢走持仓选择；选中账户行消失时先选首条持仓，再回名单。主行及明细随报价复用节点，排序不修改后端数据或workspace。
 
 表头、主行、展开明细和 Total 共享 Grid 轨道，数据列按可见内容定宽，数值右对齐。Total 使用常规字重，上沿用 0.5 px 实线，颜色复用 Chart pane 的分隔线灰。余量由末位操作列吸收，铃铛和 Focus 对齐。Ext 与盘中状态列沿用 Focus 的字段最小宽度，长数值或展开明细可提高 List 的最小宽度。开收盘宽度预留、行间隙和默认 List 宽度见 [UI 总规范](../shared/ui-primitives.md#宽度与视觉)。
 

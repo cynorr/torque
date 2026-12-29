@@ -54,6 +54,7 @@ export class Panel {
     tradePrices = [];
     tradeDragging = false;
     onTradeCandle;
+    comparing = false;
     dailyView;
     priceDayMarkersVisible = false;
     redrawDayMarkers;
@@ -61,6 +62,7 @@ export class Panel {
     quotePrice;
     indices = new Map();
     snapshotRevision;
+    volumeMode = 'turnover';
     markers;
     onHover = () => { };
     onSelect = () => { };
@@ -235,6 +237,7 @@ export class Panel {
         this.days.clear();
         this.indices.clear();
         this.snapshotRevision = undefined;
+        this.volumeMode = 'turnover';
         this.indicators = {};
         this.active = null;
         this.setQuotePrice();
@@ -298,13 +301,18 @@ export class Panel {
         else
             this.quotePrice = { line: this.candles.createPriceLine(options), price };
     }
-    histogram(row) { return row.turnover == null ? { time: row.time } : { time: row.time, value: row.turnover, color: candleColor(row) + '99' }; }
+    histogram(row) {
+        const value = this.volumeMode === 'shares' ? row.volume : row.turnover;
+        return value == null ? { time: row.time } : { time: row.time, value, color: candleColor(row) + '99' };
+    }
     render(data, snapshot = false, rightOffset) {
         if (snapshot) {
             if (rightOffset === undefined && this.snapshotRevision === data.revision)
                 return;
             this.snapshotRevision = data.revision;
         }
+        if (snapshot || data.bars !== undefined || data.volume_mode !== undefined)
+            this.volumeMode = data.volume_mode === 'shares' ? 'shares' : 'turnover';
         const next = data.active;
         const rebuild = data.bars !== undefined || this.active?.time !== next?.time;
         const scale = this.chart.timeScale();
@@ -386,17 +394,29 @@ export class Panel {
     }
     showCandleInfo(row) {
         const volume = $(this.id + '-volume');
+        const shares = this.volumeMode === 'shares';
         const comparison = row?.turnover_comparison;
         const percent = comparison?.percent == null ? null : Math.trunc(comparison.percent);
         const comparisonValue = $(this.id + '-volume-comparison');
-        $(this.id + '-turnover').textContent = dollarVolText(row?.turnover);
+        $(this.id + '-volume-title').textContent = shares ? 'Volume' : 'Dollar Vol';
+        $(this.id + '-turnover').textContent = dollarVolText(shares ? row?.volume : row?.turnover);
         comparisonValue.textContent = percent == null ? '—' : `${percent}%`;
         comparisonValue.dataset.aboveAverage = String(percent != null && percent > 100);
-        volume.title = row?.time === this.active?.time && row ? (row.turnover == null ? 'Current candle turnover unavailable'
-            : this.daily ? 'Current daily cumulative turnover' : 'Turnover for the current intraday candle') : 'Turnover for this candle';
-        volume.title += `\nShares ${compact(row?.volume)}`;
-        volume.title += comparison ? `\nPrevious 5 trading days${this.daily ? '' : ', same regular-session time slot'}: average ${dollarVolText(comparison.average)}, ${comparison.samples} available sample${comparison.samples === 1 ? '' : 's'}. 100% = average turnover.`
-            : '\nPrevious 5 trading days: comparison unavailable.';
+        if (shares) {
+            volume.title = row?.time === this.active?.time && row ? (row.volume == null ? 'Current candle volume unavailable'
+                : this.daily ? 'Current daily cumulative volume' : 'Volume for the current intraday candle') : 'Volume for this candle';
+            if (row?.turnover != null && row.turnover > 0)
+                volume.title += `\nTurnover ${dollarVolText(row.turnover)}`;
+            volume.title += comparison ? `\nPrevious 5 trading days${this.daily ? '' : ', same regular-session time slot'}: average ${dollarVolText(comparison.average)}, ${comparison.samples} available sample${comparison.samples === 1 ? '' : 's'}. 100% = average volume.`
+                : '\nPrevious 5 trading days: comparison unavailable.';
+        }
+        else {
+            volume.title = row?.time === this.active?.time && row ? (row.turnover == null ? 'Current candle turnover unavailable'
+                : this.daily ? 'Current daily cumulative turnover' : 'Turnover for the current intraday candle') : 'Turnover for this candle';
+            volume.title += `\nShares ${compact(row?.volume)}`;
+            volume.title += comparison ? `\nPrevious 5 trading days${this.daily ? '' : ', same regular-session time slot'}: average ${dollarVolText(comparison.average)}, ${comparison.samples} available sample${comparison.samples === 1 ? '' : 's'}. 100% = average turnover.`
+                : '\nPrevious 5 trading days: comparison unavailable.';
+        }
         const node = $(this.id + '-ohlc');
         if (!row) {
             node.textContent = '—';

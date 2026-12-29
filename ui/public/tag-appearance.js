@@ -1,8 +1,4 @@
 import { palette } from './palette.js';
-export const TAG_ICONS = [
-    ['surf', 'Surf'], ['bounce', 'Bounce'], ['prior-run', 'Prior-run'],
-    ['orderly-pullback', 'Orderly-pullback'], ['extended', 'Extended'], ['broken', 'Broken'], ['under50', 'Under-50'], ['label', 'Label'],
-];
 const paths = {
     surf: '<path d="M3 8L10 5L16 7L24 3L33 4"/><path class="tag-ma" d="M3 16C15 16 21 11 33 10"/>',
     bounce: '<path d="M3 2L15 16L31 2M24 2H31V9"/><path class="tag-ma" d="M3 16Q18 16 33 13"/>',
@@ -32,7 +28,6 @@ export function tagLogo(tag) {
     logo.dataset.icon = appearance.icon;
     logo.dataset.background = appearance.background;
     logo.style.color = appearance.color;
-    // The user chooses a hue; opacity stays subtle so tags remain secondary.
     logo.style.backgroundColor = appearance.background === 'transparent' ? 'transparent' : appearance.backgroundColor + '33';
     logo.setAttribute('role', 'img');
     logo.setAttribute('aria-label', tag.name);

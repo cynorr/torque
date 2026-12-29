@@ -67,6 +67,19 @@ def _workspace_orders(workspace: dict) -> dict[str, list[str]]:
     return result
 
 
+def prune_focus_sections(data):
+    """Manual review groups only project existing Focus members."""
+    groups = []
+    for group in data.get('focus_sections', []):
+        members = [t for t in group['tickers'] if data['statuses'].get(t, {}).get('status') == 'focus']
+        if members:
+            groups.append(dict(name=group['name'], tickers=members))
+    if groups:
+        data['focus_sections'] = groups
+    else:
+        data.pop('focus_sections', None)
+
+
 def persistent_workspace(data: dict) -> dict:
     """Machine exclusions are a daily projection, not saved member identities."""
     result = deepcopy(data)
@@ -118,6 +131,7 @@ def reset_daily_workspace(previous: dict | None, selected_date: str) -> dict:
         return empty_workspace()
     result = migrate_workspace(previous, selected_date)
     result['pinned'] = []
+    result.pop('focus_sections', None)
     states = result['statuses']
     for ticker, state in list(states.items()):
         if state.get('status') != 'focus' and not is_hidden(state, selected_date):
@@ -182,6 +196,15 @@ class Workspace:
     def date(self):
         return self.path.parent.name if re.fullmatch(r'\d{4}-\d{2}-\d{2}', self.path.parent.name) else date.today().isoformat()
 
+    def focus_sections(self):
+        data = self.data
+        groups = []
+        for source in ('GPT', 'Gemini'):
+            members = [t for t in data['orders']['focus'] if data['statuses'][t].get('research_source') == source]
+            if members:
+                groups.append(dict(name='From ' + source, tickers=members, source=source))
+        return groups + data.get('focus_sections', [])
+
     def tickers(self):
         return workspace_tickers(self.data)
 
@@ -189,6 +212,7 @@ class Workspace:
         return self.data.get('statuses', {}).get(ticker, {}).get('status')
 
     def save(self, previous):
+        prune_focus_sections(self.data)
         # Existing direct synchronous persistence and rollback; no new queue or watcher.
         try:
             self.path.write_text(json.dumps(persistent_workspace(self.data), ensure_ascii=False, indent=2) + '\n')
@@ -216,7 +240,7 @@ class Workspace:
     def _focus(self, ticker, classification=None):
         self._unpin(ticker)
         state = self.data['statuses'].setdefault(ticker, {})
-        for key in ('tags', 'manual_section_date', 'manual_discover_date', 'excluded_at'):
+        for key in ('tags', 'manual_section_date', 'manual_discover_date', 'excluded_at', 'research_source'):
             state.pop(key, None)
         state.update(status='focus', section='unclassified', tags=[], status_at=self.date, manual_focus_date=self.date)
         state.update(classification or {})
@@ -243,9 +267,7 @@ class Workspace:
         if self.section(ticker) == 'focus':
             return self.keep_ticker(ticker)
         previous = deepcopy(self.data)
-        self._remove_order(ticker)
-        self.data['orders']['focus'].insert(0, ticker)
-        self._focus(ticker, classification)
+        self._transfer(ticker, 'focus', set(), classification)
         self.save(previous)
         return True
 
@@ -282,6 +304,7 @@ class Workspace:
         self._unpin(ticker)
         self._remove_order(ticker)
         state = self.data['statuses'][ticker]
+        state.pop('research_source', None)
         state.update(status='excluded', section='hidden', tags=[], status_at=self.date, excluded_at=self.date)
         for key in ('manual_focus_date', 'manual_discover_date', 'manual_section_date'):
             state.pop(key, None)
@@ -289,6 +312,11 @@ class Workspace:
         self.save(previous)
 
     def move_ticker(self, ticker, section, index, list_name='focus'):
+        previous = deepcopy(self.data)
+        self._place(ticker, section, index, list_name)
+        self.save(previous)
+
+    def _place(self, ticker, section, index, list_name):
         if section in ('focus', 'wait'):
             list_name, section = 'focus', self.data['statuses'].get(ticker, {}).get('section', 'unclassified')
         if list_name not in ORDERED_STATUSES or not isinstance(index, int) or isinstance(index, bool) or index < 0:
@@ -297,7 +325,6 @@ class Workspace:
             raise ValueError('Ticker is not in this list')
         if list_name == 'excluded':
             raise ValueError('Excluded sections are assigned by rules')
-        previous = deepcopy(self.data)
         self._remove_order(ticker)
         state = self.data['statuses'][ticker]
         state.update(section=section, manual_section_date=self.date)
@@ -305,7 +332,6 @@ class Workspace:
         positions = [i for i, item in enumerate(order) if self.data['statuses'][item].get('section') == section]
         at = positions[index] if index < len(positions) else (positions[-1] + 1 if positions else 0)
         order.insert(at, ticker)
-        self.save(previous)
 
     def move_member(self, ticker, target, candidates, *, classification=None):
         source = self.section(ticker)
@@ -314,6 +340,10 @@ class Workspace:
         if source == 'excluded' and target == 'discover' and self.data['statuses'][ticker].get('section') != 'hidden':
             raise ValueError('Machine exclusions are released by scan rules')
         previous = deepcopy(self.data)
+        self._transfer(ticker, target, candidates, classification)
+        self.save(previous)
+
+    def _transfer(self, ticker, target, candidates, classification=None):
         self._unpin(ticker)
         self._remove_order(ticker)
         if target == 'focus':
@@ -324,7 +354,6 @@ class Workspace:
                 self.data['statuses'][ticker] = {'status': 'discover', 'section': 'unclassified', 'tags': []}
         if ticker in self.data['statuses']:
             self.data['orders'][target].insert(0, ticker)
-        self.save(previous)
 
     def _unpin(self, ticker):
         self.data['pinned'] = [item for item in self.data['pinned'] if item != ticker]

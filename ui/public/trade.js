@@ -85,6 +85,7 @@ function highlight(button, active) {
     button.setAttribute('aria-pressed', String(active));
 }
 export class TradeController {
+    panels;
     appMode;
     notify;
     state = null;
@@ -120,6 +121,7 @@ export class TradeController {
     onLineSelect;
     rulerScale = quantityScale(0, 1);
     constructor(panels, appMode, notify) {
+        this.panels = panels;
         this.appMode = appMode;
         this.notify = notify;
         const intraday = panels.find(panel => !panel.daily);
@@ -615,8 +617,9 @@ export class TradeController {
     render() {
         const snapshot = this.state;
         const visible = this.appMode() === 'monitor' && snapshot !== null;
+        const comparing = this.panels.some(panel => panel.comparing);
         const ask = numeric(this.quote.ask), bid = numeric(this.quote.bid);
-        const showQuotes = visible && ask != null && ask > 0 && bid != null && bid > 0;
+        const showQuotes = visible && !comparing && ask != null && ask > 0 && bid != null && bid > 0;
         $('trade-quotes').hidden = !showQuotes;
         $('intraday-last-price').hidden = showQuotes;
         const ticket = $('trade-ticket');

@@ -1,16 +1,30 @@
 # Massive 日线、复权与筛选
 
-- **Backend** `data_service/massive/pipeline.py` · `data_service/massive/build.py` · `data_service/massive/splits.py` · `data_service/scan.py` · `data_service/features/screening.py` · `data_service/features/snapshot.py`
+- **Backend** `data_service/massive/pipeline.py` · `data_service/massive/build.py` · `data_service/massive/splits.py` · `data_service/scan.py` · `data_service/additional_info/etfs.py` · `data_service/features/screening.py` · `data_service/features/snapshot.py`
 - **Verify** `tests/test_massive_pipeline.py` · `tests/test_massive_incremental_build.py` · `tests/test_massive_screening.py` · `tests/test_symbol_directory.py`
 - **Shared** [data-contracts](../shared/data-contracts.md)
+
+[离线研究](research.md) 读取已发布的日线，日内图使用 Alpaca SIP。复用基础门槛和排名算子，独立榜单不参与 Scan 分类、特征范围或下载调度。
 
 ## 独立配置与处理顺序
 
 [ADR、MDV 和 RFL 口径](../shared/data-contracts.md#唯一指标口径)共用。候选条件集中在 [config/scan.json](../../config/scan.json)，每次生成直接重读。修改配置/目录后通过命令行主动重算，操作见 [Massive 操作](../shared/runtime.md#massive-操作)；不跟踪配置/目录版本，不自动重算。配置错误直接报错。
 
-先要求截至目标日有记录，依次应用 ETF 目录、实际有效日 K 根数、MDV20、ADR20 和收盘价条件。仅合格全集按三个 RFL 周期分别取配置指定的前 N 名，再取并集。过滤、淘汰和人工名单不重新排名或补位。目录不另加权证、优先股或 Test Issue 分类。
+要求目标日有记录，历史根数和收盘价门槛共用。历史资格按实际已完成日 K 计数，停牌、缺数或未来记录不增加样本。校验见[共用 Bar](../shared/data-contracts.md)。ADR20 与 MDV20 均按证券自身计算，等于门槛即通过。
 
-历史资格按实际已完成日 K 计数，不按自然日或 IPO 日期。停牌、缺数或未来记录不增加样本。校验见[共用 Bar](../shared/data-contracts.md)。门槛只决定自动候选，不改变持仓和实时订阅范围。
+| 人工 Scan 范围 | scan.json 门槛 | candidate |
+| --- | --- | --- |
+| 目录确认的非 ETF | 顶层 | 仅在合格股票内取三个 RFL 周期各前 N 名的并集 |
+| 普通行业及主题 ETF | `etf` | 通过基础资格即入选 |
+| 正向每日杠杆行业及单股 ETF | `leveraged_etf` | 通过基础资格即入选 |
+
+ETF 计算 RFL 数值，股票榜名次留空。两路合并后共用完整特征、Tag 和[名单去重](watchlist.md#每日规则)。淘汰或去重均不重新排名、补位。[Research](research.md) 的基础池和推荐权限独立。
+
+### 人工 Scan ETF 白名单
+
+[config/etfs.json](../../config/etfs.json) 是静态身份和[展示资料](additional-info.md#定位)的唯一来源，进程启动时加载。核对发行方的产品、基准、每日目标和美股常规时段可交易性，保留来源及核验日期。普通产品按行业或主题覆盖，同赛道可保留基准和敞口有实质差异的产品。成交暂低交给每日门槛。排除反向、ETN、直接商品或期货、加密资产、复杂收益结构、主要市场时段严重错位和身份不明的产品。
+
+杠杆产品每个底层只留一个正向包装。`underlying` 指正股或跟踪同一基准的普通 ETF。行业相近不能代替同基准，例如 SOXL 对应 SOXX，SMH 单独判断。每日还须由下方证券目录确认产品及底层类型，缺失或冲突不自动准入。
 
 ## Nasdaq Trader ETF 筛查目录
 
@@ -26,7 +40,7 @@ Grouped Daily 仍是一份全市场响应，ETF 筛选节省本地扫描计算�
 
 ## 排名与特征
 
-- 只对通过全部资格、价格与ADR/MDV条件的证券排名。并列按 symbol 稳定顺序 `rank(method=first)`；三个周期入选任一即成为候选。
+股票榜并列时按 symbol 稳定顺序 `rank(method=first)`。非 ETF 沿用原目录范围，不另加权证、优先股或 Test Issue 分类。门槛只决定自动候选，不改变持仓和实时订阅规则。
 
 ### 名单完整特征范围
 
@@ -60,11 +74,9 @@ metadata最终写completed_date、input_revision、split_adjusted、half_up、so
 
 Scan 和 Review 共用 `config/scan.json` 的 `massive.ready_at_et`。到达门槛后按 XNYS 交易日历采用最新完成日。周末和休市日沿用上个交易日。
 
-正式服务启动、成熟交易日变化和手动 Refresh 共用 `Workbench.start_massive`，目标日由 `daily.target_date` 决定，依次准备 Daily → split → bars → features。已完成的阶段跳过。日线发布后即可读取，证券目录与筛选配置在特征阶段检查。Scan 本轮结束且拆股就绪后，Review 继续补缺口。新成熟日和手动 Scan Refresh 优先于下一页 Review 请求。Review 优先级见 [Review](review.md)。普通 CLI 使用相同流程，`massive --force` 重新下载拆股并计算特征，保留原始 Daily。
+正式服务启动、成熟交易日变化和手动 Refresh 共用 `Workbench.start_massive`，目标日由 `daily.target_date` 决定，依次准备 Daily → split → bars → features。已完成的阶段跳过。日线发布后即可读取，证券目录与筛选配置在特征阶段检查。拆股就绪后，[Review](review.md) 独立准备 Alpaca 分时。普通 CLI 使用相同流程，`massive --force` 重新下载拆股并计算特征，保留原始 Daily。
 
-Scan 和 Review 共用 `MassivePipeline._fetch_json`，请求开始至少间隔 15 秒。网络错误、429 和 5xx 按 2/5/10 秒退避，至多四次，同时遵守请求间隔。其他请求或本地错误直接报告。Review 游标失效的恢复规则见 [Review](review.md#准备与存储)。
-
-Review 用 5m Custom Bars 查询完整待补区间，`limit=50000` 取 API 允许的最大底层 1m 聚合数量。连续日期查询中的盘前、盘后和供应商提供的夜盘也占用额度。`next_url` 决定是否继续，恰好满额的末页正常完成。续页共用同一请求间隔。见 [Massive Custom Bars](https://massive.com/docs/rest/stocks/aggregates/custom-bars) 与 [聚合计数说明](https://massive.com/blog/aggs-api-updates)。
+Massive 请求开始至少间隔 15 秒。网络错误、429 和 5xx 按 2/5/10 秒退避，至多四次，同时遵守请求间隔。其他请求或本地错误直接报告。Alpaca 限速独立。
 
 [进度文件](data-access.md#其他本地资料)按 daily、splits、bars、features 记录状态。失败显示错误；同日保留人工状态，新日只继承Focus和有效Hidden，机器Excluded不作为持久成员保存。切页、选图及GET均不下载。
 
@@ -74,6 +86,6 @@ Review 用 5m Custom Bars 查询完整待补区间，`limit=50000` 取 API 允�
 
 latest_completed_date只读取上游metadata.completed_date，禁止用MAX(ts)回退推断；缺少完成日则失败并保留原状态。CLI scan未传--date、页面Refresh未传date时用该完成日，build_day继续拒绝未收盘日或无当日bar。成功后同步publish_day、reload workspace并明确选中新生成日期，首次才创建workspace。相同日期重算不重新继承；生成失败释放busy并保留原日期/名单。离线scan和serve共用runtime单实例锁，运行中的生成通过POST /v1/scan。
 
-只保存days/D/scan.json一份截面，不保存逐根指标序列或Parquet。Scan板只传三列表实际成员，snapshot按mtime缓存，前一候选与图表按日期缓存；重算/修订清缓存。run_id在模式/日期/生成变化时更新，WS据此重发完整历史；UI保留mode/request_id/socket身份检查。Scan没有实时active、Intraday或Ready实时状态；Daily复用同一个Panel。Workbench.scan_quote只读同一RealtimeFeed.output，最新Scan日与Monitor共用quote.latest；历史日期返回latest=null，行情K线revision不变也随WS更新报价。Panel复用一个价格轴标签，有最新报价时隐藏原closed价标签；报价选择与外观分别见Longbridge数据要求和Chart UI。
+只保存days/D/scan.json一份截面，不保存逐根指标序列或Parquet。Scan板只传三列表实际成员，snapshot按mtime缓存，前一候选与图表按日期缓存；重算/修订清缓存。run_id在模式/日期/生成变化时更新，WS据此重发完整历史；UI保留mode/request_id/socket身份检查。Scan 没有实时 active 或 Ready 实时状态。日内图独立读取 [Alpaca](alpaca.md)。Workbench.scan_quote只读同一RealtimeFeed.output，最新Scan日与Monitor共用quote.latest；历史日期返回latest=null，行情K线revision不变也随WS更新报价。Panel复用一个价格轴标签，有最新报价时隐藏原closed价标签；报价选择与外观分别见Longbridge数据要求和Chart UI。
 
 build.py保留input_revision/metadata/build入口。metadata.raw_files保存已消费文件大小/mtime，split_revision保存实际split结果摘要。旧文件清单匹配且只有较新日期、split结果未变时直接追加；已有raw修订/移除、补入较早日或split结果变化时，删除SQLite后merge全部raw。旧库没有清单也直接重建。使用普通批量写入和commit，不增加事务协调、读快照、逐ticker修复、版本迁移或输入竞态校验。写入失败删除派生库并报错，下次运行重建；原始JSON始终保留。普通日志只记录模式、处理文件数、证券数和耗时。

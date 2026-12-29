@@ -83,6 +83,12 @@ test('nullable fields hide safely and names render as text', () => {
     assert.equal(nodes.get('daily-earnings')['data-tone'], 'reported');
     display.update({ ...info, companies_stale: true });
     assert.equal(nodes.get('company-name-warning').child.dataset.reason, 'Company data may be stale');
+    display.update({ ...info, company_name: 'Fund', sector: '2x Daily Single-stock ETF', industry: 'TSLA',
+        etf: { verified_on: '2026-12-28', source: 'https://example.org/fund' },
+        market_cap: null, earnings: { last: null, next: null } });
+    assert.equal(nodes.get('daily-company-name').title, 'Fund · Verified 2026-12-28 · https://example.org/fund');
+    assert.equal(nodes.get('daily-classification').textContent, '2x Daily Single-stock ETF · TSLA');
+    assert.ok(nodes.get('intraday-market-cap').hidden && nodes.get('daily-earnings').hidden);
     display.update(null);
     assert.ok(['daily-company-name', 'daily-classification', 'intraday-market-cap', 'daily-earnings'].every(id => nodes.get(id).hidden));
     assert.equal(nodes.get('daily-earnings-label').textContent, '');

@@ -8,6 +8,13 @@ from pathlib import Path
 DEFAULT_CREDENTIALS = Path(__file__).resolve().parents[1] / 'config' / 'credentials.json'
 
 
+def normalize_symbol(value):
+    ticker = value.removesuffix('.US').removesuffix('.us')
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', ticker):
+        raise ValueError('Invalid US ticker')
+    return (ticker.upper() if ticker.islower() else ticker) + '.US'
+
+
 def credential_section(path: Path, provider: str) -> dict:
     return json.loads(path.read_text()).get(provider, {})
 

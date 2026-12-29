@@ -2,84 +2,31 @@
 from __future__ import annotations
 
 import asyncio
-from bisect import bisect_left
 from collections import defaultdict
-from contextlib import closing
-from dataclasses import astuple
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from hashlib import sha256
-from itertools import groupby
 import json
 import logging
 import sqlite3
 import time
+from threading import Event
 from uuid import uuid4
 
+from . import alpaca
 from .calendar import ET, INTRADAY
 from .config import workspace_tickers
-from .indicators import closed_series
-from .massive.build import round_volume
+from .intraday_history import read_intraday, session_day
 from .massive.daily import shift_year
-from .massive.intraday import fetch_regular_5m_page
-from .massive.pipeline import RequestFailure, updated_at
+from .massive.pipeline import updated_at
 from .massive.settings import post_event_days
-from .massive.splits import read_existing, split_factor, split_factors
+from .massive.splits import read_existing, split_factors
 from .schwab_history import review_trades
-from .storage import BAR_SCHEMA, Bar, aggregate_bar, append_ohlc_log, bar_row, connect_readonly, ohlc_comparison, read_bars
 from .workspace import normalize_ticker
 
 TRADE_START = date(2026, 9, 1)
 DAY = timedelta(days=1)
 log = logging.getLogger(__name__)
-
-
-def session_day(ts):
-    return datetime.fromtimestamp(ts, ET).date()
-
-
-def interval_timestamps(start, end):
-    return tuple(int(datetime.fromisoformat(value.isoformat()).replace(tzinfo=ET).timestamp())
-                 for value in (start, end + DAY))
-
-
-def missing_ranges(start, end, covered):
-    for left, right in covered:
-        if left > end:
-            break
-        if right < start:
-            continue
-        if start < left:
-            yield start, left - DAY
-        start = max(start, right + DAY)
-    if start <= end:
-        yield start, end
-
-
-def derive_bars(rows, calendar, factors, now):
-    bars, anomalies = [], []
-    for day, daily_rows in groupby(rows, key=lambda row: session_day(row[1])):
-        parts = []
-        for symbol, ts, opened, high, low, closed, volume, vwap in daily_rows:
-            bar = Bar(symbol, '5m', ts, opened, high, low, closed, 0)
-            if bar.invalid_range:
-                anomalies.append(ohlc_comparison(bar, calendar, now, 'Regular',
-                    {'open': opened, 'high': high, 'low': low, 'close': closed, 'volume': volume}))
-            parts.append({'time': ts, 'open': opened, 'high': high, 'low': low, 'close': closed,
-                          'volume': volume, 'turnover': vwap * volume if vwap and vwap > 0 else None})
-        times = [part['time'] for part in parts]
-        factor = split_factor(factors, day.isoformat())
-        for period in INTRADAY:
-            for start, end in calendar.grid(day, period):
-                left, right = bisect_left(times, start), bisect_left(times, end)
-                if left == right:
-                    continue
-                row = aggregate_bar(start, parts[left:right])
-                bar = Bar(symbol, period, start, *(row[key] * factor for key in ('open', 'high', 'low', 'close')),
-                          round_volume(row['volume'] / factor), row['turnover'])
-                bar.validate(calendar, now)
-                bars.append(astuple(bar))
-    return bars, anomalies
 
 
 class Review:
@@ -88,6 +35,8 @@ class Review:
         self.calendar = daily.calendar
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.splits_path = paths.splits_file
+        self.bars_path = paths.alpaca_db
+        self.stop = Event()
         self.db = sqlite3.connect(self.path)
         self.session = uuid4().hex
         self.revision = self.events_revision = 0
@@ -99,7 +48,7 @@ class Review:
         self.snapshots = {}
         self.focus, self.trades, self.searches = {}, {}, {}
         self.target = self.floor = None
-        self.factors = {}
+        self.factors = None
         self.job = None
         self.more = False
         self.errors = {}
@@ -108,6 +57,14 @@ class Review:
         try:
             self.post_event_days = post_event_days()
             self.setup_storage()
+            self.windows = {s: (date.fromisoformat(start), date.fromisoformat(end))
+                            for s, start, end in self.db.execute('SELECT symbol,start,end FROM windows')}
+            if self.windows:
+                # Offline readers can open published windows before Daily preparation finishes.
+                try:
+                    self.load_splits(read_existing(self.splits_path))
+                except (OSError, ValueError):
+                    self.error = 'Review split coverage unavailable'
             self.read_trades()
             self.read_searches()
             self.read_focus()
@@ -118,27 +75,15 @@ class Review:
     def setup_storage(self):
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA journal_mode=WAL')
-        self.db.executescript(BAR_SCHEMA + '''
-            CREATE TABLE IF NOT EXISTS raw_5m (
-                symbol TEXT NOT NULL, ts INTEGER NOT NULL, open REAL NOT NULL, high REAL NOT NULL,
-                low REAL NOT NULL, close REAL NOT NULL, volume REAL NOT NULL, vwap REAL,
-                PRIMARY KEY(symbol,ts)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS coverage (
-                symbol TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
-                PRIMARY KEY(symbol,start));
-            CREATE TABLE IF NOT EXISTS downloads (
-                symbol TEXT PRIMARY KEY, start TEXT NOT NULL, end TEXT NOT NULL,
-                next_url TEXT, last_ts INTEGER);
+        self.db.executescript('''
+            CREATE TABLE IF NOT EXISTS windows (
+                symbol TEXT PRIMARY KEY, start TEXT NOT NULL, end TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS trade_markers (
                 account TEXT NOT NULL, order_id TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
                 ts INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(account,order_id,symbol,side));
             CREATE TABLE IF NOT EXISTS searches (symbol TEXT PRIMARY KEY, through TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS adjustments (symbol TEXT PRIMARY KEY, factors TEXT NOT NULL);
         ''')
-        # Keep only the Intraday derivatives in Review; Daily is shared with Scan.
-        with self.db:
-            self.db.execute("DELETE FROM bars WHERE symbol IN (SELECT symbol FROM coverage) AND timeframe='1d'")
 
     def changed(self, *, events=False):
         self.revision += 1
@@ -238,126 +183,76 @@ class Review:
         self.more = True
         self.changed()
 
-    def stock_range(self, symbol):
-        return [(date.fromisoformat(row[0]), date.fromisoformat(row[1])) for row in self.db.execute(
-            'SELECT start,end FROM coverage WHERE symbol=? ORDER BY start', (symbol,))]
+    def load_splits(self, snapshot):
+        if not snapshot or any(start < snapshot['start_date'] or end > snapshot['end_date']
+                               for start, end in self.windows.values()):
+            raise ValueError('Review is waiting for Massive split coverage')
+        factors = split_factors(snapshot)
+        for symbol in self.windows:
+            ticker = symbol.removesuffix('.US')
+            if self.factors is None or self.factors.get(ticker) != factors.get(ticker):
+                self.intraday_versions[symbol] += 1
+        self.factors = factors
 
     async def prepare(self, target):
-        snapshot = read_existing(self.splits_path)
-        if snapshot is None or snapshot['end_date'] < target:
+        snapshot = await asyncio.to_thread(read_existing, self.splits_path)
+        if not snapshot or snapshot['end_date'] < target:
             raise ValueError('Review is waiting for Massive split coverage')
-        self.factors = split_factors(snapshot)
-        today = datetime.now(ET)
-        floor = shift_year(today.date(), -2)
-        earliest = self.calendar.session(floor)
-        if earliest and earliest[0] < today.replace(year=floor.year, month=floor.month, day=floor.day).timestamp():
-            floor += DAY
-        self.floor = max(floor, snapshot['start_date'])
-        for symbol, saved in self.db.execute('SELECT * FROM adjustments').fetchall():
-            factors = self.factors.get(symbol.removesuffix('.US'), ())
-            if json.dumps(factors) == saved:
-                continue
-            rows = self.db.execute('SELECT * FROM raw_5m WHERE symbol=? ORDER BY ts', (symbol,)).fetchall()
-            pending = self.db.execute('SELECT start,end FROM downloads WHERE symbol=?', (symbol,)).fetchone()
-            if pending:
-                opened, closed = interval_timestamps(*(date.fromisoformat(day) for day in pending))
-                rows = [row for row in rows if not opened <= row['ts'] < closed]
-            bars, _ = await asyncio.to_thread(derive_bars, rows, self.calendar, factors, int(time.time()))
-            with self.db:
-                self.db.execute('DELETE FROM bars WHERE symbol=?', (symbol,))
-                self.db.executemany('INSERT INTO bars VALUES (?,?,?,?,?,?,?,?,?)', bars)
-                self.db.execute('UPDATE adjustments SET factors=? WHERE symbol=?', (json.dumps(factors), symbol))
-            self.intraday_versions[symbol] += 1
+        self.load_splits(snapshot)
+        self.floor = max(shift_year(target, -2), snapshot['start_date'])
         self.target, self.error = target, None
         self.errors.clear()
         self.more = True
         self.changed()
 
-    def next_interval(self):
-        candidates = []
-        downloads = {row['symbol']: (date.fromisoformat(row['start']), date.fromisoformat(row['end']))
-                     for row in self.db.execute('SELECT symbol,start,end FROM downloads')}
-        for symbol in self.symbols - self.errors.keys():
+    def next_batch(self):
+        # Windows bound what Review shows, including older history kept across restarts.
+        # Only the shared Alpaca store decides which stock-days need a request.
+        batches = defaultdict(list)
+        for symbol in sorted(self.symbols - self.errors.keys()):
             events = self.trades.get(symbol, [])[:1] + self.focus.get(symbol, [])[:1]
             if events:
                 latest = max(date.fromisoformat(event['day']) for event in events)
                 end = min(self.target, latest + timedelta(days=self.post_event_days))
             else:
-                latest = self.searches[symbol]
-                end = min(self.target, latest)
-            if end < self.floor:
-                continue
-            gap = downloads.get(symbol)
-            if gap is None:
-                gap = next(reversed(list(missing_ranges(self.floor, end, self.stock_range(symbol)))), None)
-            if gap:
-                left, right = gap
-                priority = (symbol not in self.urgent, right != end, symbol not in self.trades, -latest.toordinal(), symbol)
-                candidates.append((priority, symbol, left, right))
-        if candidates:
-            return min(candidates)[1:]
+                end = min(self.target, self.searches[symbol])
+            saved = self.windows.get(symbol)
+            start = saved[1] + DAY if saved else self.floor
+            if start <= end:
+                batches[symbol not in self.urgent, saved is None, start, end].append(symbol)
+        if batches:
+            key = min(batches)
+            return batches[key], *key[2:]
         self.more = False
-        return None
 
-    async def fill_page(self, interval, fetch_json):
-        symbol, start, end = interval
-        self.job = symbol
+    async def fill_next(self):
+        batch = self.next_batch()
+        if not batch:
+            return
+        symbols, start, end = batch
+        self.job = symbols[0] if len(symbols) == 1 else f'{len(symbols)} symbols'
         self.changed()
         try:
-            pending = self.db.execute('SELECT next_url,last_ts FROM downloads WHERE symbol=?', (symbol,)).fetchone()
-            cursor, last = pending if pending is not None else (None, None)
-            first = max(start, self.floor)
-            if first <= end and (pending is None or cursor is not None):
-                if first > start and (last is None or session_day(last) < first):
-                    cursor = None
-                try:
-                    rows, cursor, last = await fetch_regular_5m_page(
-                        symbol, first, end, self.calendar, fetch_json, cursor=cursor, since=last)
-                except RequestFailure as error:
-                    if cursor is None or error.status not in (400, 404, 410):
-                        raise
-                    rows, cursor, last = await fetch_regular_5m_page(
-                        symbol, first, end, self.calendar, fetch_json, since=last)
-                with self.db:
-                    self.db.executemany('INSERT OR REPLACE INTO raw_5m VALUES (?,?,?,?,?,?,?,?)', rows)
-                    self.db.execute('INSERT OR REPLACE INTO downloads VALUES (?,?,?,?,?)',
-                                    (symbol, str(start), str(end), cursor, last))
-                if cursor is not None:
-                    return
-            await self.finish_interval(symbol, start, end)
-        except (RequestFailure, ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
-            self.errors[symbol] = str(error) if isinstance(error, (RequestFailure, ValueError)) else 'Review history could not be saved'
-            log.warning('Review history failed for %s: %s', symbol, self.errors[symbol])
+            if self.bars_path.resolve().parent != alpaca.ROOT or not alpaca.main_checkout():
+                raise ValueError('Use the main Torque checkout to prepare Alpaca history')
+            report = await asyncio.to_thread(alpaca.ensure, symbols, start, end, '5m', stop=self.stop)
+            if report['remaining']:
+                return
+            with self.db:
+                self.db.executemany("""INSERT INTO windows VALUES (?,?,?)
+                    ON CONFLICT(symbol) DO UPDATE SET end=excluded.end""",
+                    ((s, str(start), str(end)) for s in symbols))
+            for s in symbols:
+                self.windows[s] = (self.windows[s][0] if s in self.windows else start, end)
+                self.intraday_versions[s] += 1
+                self.urgent.discard(s)
+        except (ValueError, OSError, sqlite3.Error) as error:
+            log.warning('Review Alpaca history failed: %s', error)
+            for s in symbols:
+                self.errors[s] = 'Alpaca history unavailable'
         finally:
             self.job = None
             self.changed()
-
-    async def finish_interval(self, symbol, start, end):
-        opened, closed = interval_timestamps(start, end)
-        rows = self.db.execute('SELECT * FROM raw_5m WHERE symbol=? AND ts>=? AND ts<? ORDER BY ts',
-                               (symbol, opened, closed)).fetchall()
-        factors = self.factors.get(symbol.removesuffix('.US'), ())
-        bars, anomalies = await asyncio.to_thread(derive_bars, rows, self.calendar, factors, int(time.time()))
-        combined = self.stock_range(symbol)
-        first = max(start, self.floor)
-        if first <= end:
-            combined = sorted(combined + [(first, end)])
-        merged = []
-        for left, right in combined:
-            if merged and left <= merged[-1][1] + DAY:
-                merged[-1] = merged[-1][0], max(merged[-1][1], right)
-            else:
-                merged.append((left, right))
-        with self.db:
-            self.db.executemany('INSERT OR REPLACE INTO bars VALUES (?,?,?,?,?,?,?,?,?)', bars)
-            self.db.execute('DELETE FROM coverage WHERE symbol=?', (symbol,))
-            self.db.executemany('INSERT INTO coverage VALUES (?,?,?)', ((symbol, str(a), str(b)) for a, b in merged))
-            self.db.execute('INSERT OR REPLACE INTO adjustments VALUES (?,?)', (symbol, json.dumps(factors)))
-            self.db.execute('DELETE FROM downloads WHERE symbol=?', (symbol,))
-        append_ohlc_log(self.path.parent / 'invalid_ohlc.jsonl', anomalies)
-        if bars:
-            self.intraday_versions[symbol] += 1
-        self.urgent.discard(symbol)
 
     def list_state(self):
         def board(events):
@@ -373,12 +268,19 @@ class Review:
                 'trade_sync': self.metadata('trade_sync')}
 
     def _read_chart(self, symbol, period, revision):
-        chart = {'revision': revision, 'active': None, 'indicator_preview': {}}
-        with closing(connect_readonly(self.path, timeout=0)) as db:
-            bars = read_bars(db, symbol, period, limit=None)
-        rows = [bar_row(bar) for bar in bars]
-        base = closed_series(rows, period, self.calendar)
-        return {**chart, 'bars': rows, 'indicators': base['series']}, None, None
+        if period not in INTRADAY:
+            raise ValueError('Invalid Review period')
+        if symbol not in self.windows or self.factors is None:
+            return dict(revision=revision, active=None, indicator_preview={}, bars=[], indicators={}), None, None
+        days = self.calendar.days(*self.windows[symbol])
+        factors = self.factors.get(symbol.removesuffix('.US'), ())
+        chart, covered, count = read_intraday(self.bars_path, symbol, period, self.calendar, days, factors, revision)
+        warning = None
+        if covered < len(days):
+            warning = f'Alpaca: {covered}/{len(days)} sessions queried'
+        elif not count:
+            warning = 'No Alpaca history'
+        return chart, None, warning
 
     def keep_active(self, symbol, period=None):
         if symbol != self.active_symbol:
@@ -435,4 +337,5 @@ class Review:
         return self.view_payload(symbol, period, dict(zip(versions, charts)))
 
     def close(self):
+        self.stop.set()
         self.db.close()

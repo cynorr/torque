@@ -12,6 +12,10 @@ class RuntimePaths:
         return self.root / 'snapshots'
 
     @property
+    def research_dir(self) -> Path:
+        return self.root / 'scan-v2'
+
+    @property
     def daily_dir(self) -> Path:
         return self.root / 'massive' / 'daily'
 
@@ -26,6 +30,10 @@ class RuntimePaths:
     @property
     def bars_db(self) -> Path:
         return self.root / 'longbridge' / 'bars.sqlite3'
+
+    @property
+    def alpaca_db(self) -> Path:
+        return self.root / 'alpaca' / 'bars.sqlite3'
 
     @property
     def review_db(self) -> Path:

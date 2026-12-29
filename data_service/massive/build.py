@@ -57,17 +57,21 @@ def metadata(path):
         return dict(db.execute('SELECT key,value FROM metadata'))
 
 
-def adjusted_bar(row, day, stamp, factors, calendar, now):
-    factor = split_factor(factors.get(row['T'], ()), day.isoformat())
-    volume = row['v'] / factor
+def split_adjusted_bar(symbol, timeframe, stamp, ohlc, volume, vwap, factor):
+    volume = volume / factor
     turnover = None
-    if row.get('vw') is not None and row['vw'] > 0:
-        amount = row['vw'] * factor * volume
+    if vwap is not None and vwap > 0:
+        amount = vwap * factor * volume
         if math.isfinite(amount):
             turnover = amount
-    bar = Bar(f"{row['T']}.US", '1d', stamp,
-              *(float(row[key]) * factor for key in ('o', 'h', 'l', 'c')),
-              round_volume(volume), turnover)
+    return Bar(symbol, timeframe, stamp, *(float(price) * factor for price in ohlc),
+               round_volume(volume), turnover)
+
+
+def adjusted_bar(row, day, stamp, factors, calendar, now):
+    factor = split_factor(factors.get(row['T'], ()), day.isoformat())
+    bar = split_adjusted_bar(f"{row['T']}.US", '1d', stamp, (row['o'], row['h'], row['l'], row['c']),
+                             row['v'], row.get('vw'), factor)
     bar.validate(calendar, now)
     return bar
 

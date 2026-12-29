@@ -136,7 +136,7 @@ def test_quote_scope_keeps_all_lists_in_both_modes_and_keeps_monitor_windows(app
     async def scenario():
         app, brokers = make_app(app_data, mock=False)
         focus = {t.symbol for t in app.workspace.tickers()}
-        core = focus
+        core = focus | {'.IXIC.US', 'QQQ.US'}
         broker = app.broker_factory(core)
         app.market = MarketService(app.workspace.tickers(), app_data, broker, app.calendar)
         app.workspace_changed()
@@ -325,10 +325,10 @@ def test_missing_first_scan_is_a_readonly_view_and_failed_preferences_keep_state
         assert data['app_mode'] == 'scan' and data['board'] == [] and not data['editable']
         assert app.market_task is task and not task.done() and not broker.closed
         before = json.loads(json.dumps(app.preferences))
-        updated = json.loads(json.dumps(before))
+        updated = {'activeList': before['activeList']}
         updated['sort'] = 'rfl3m'
-        app.preferences_path = app_data / 'missing' / 'preferences.json'
-        with pytest.raises(FileNotFoundError):
+        app.preferences_path = app.workspace.path / 'preferences.json'
+        with pytest.raises(FileExistsError):
             await app.action('preferences', updated)
         assert app.preferences == before
         await app.close()
@@ -469,6 +469,7 @@ def test_mock_and_bounded_background_never_run_massive(app_data):
                             pipeline=ForbiddenPipeline(), schwab_factory=forbidden_account, **options)
             await app.start_background()
             assert app.pipeline is None and app.list_state()['massive'] is None
+            assert 'research' not in app.list_state()
             assert app.schwab is None and not app.list_state()['trading_enabled']
             if options['mock']:
                 assert not brokers
@@ -479,8 +480,7 @@ def test_mock_and_bounded_background_never_run_massive(app_data):
 
 
 @pytest.mark.parametrize('role,name', [('extended', 'Extended'), ('under50', 'Under-50')])
-@pytest.mark.parametrize('trigger', ['startup', 'preferences'])
-def test_local_lists_classify_on_startup_or_tag_save_and_keep_hidden_out_of_matching(app_data, role, name, trigger):
+def test_local_lists_classify_on_startup_and_keep_hidden_out_of_matching(app_data, role, name):
     async def scenario():
         app, brokers = make_app(app_data, mock=False)
         app.workspace.data['statuses']['AAPL'] = {'status': 'excluded', 'section': 'hidden',
@@ -488,22 +488,20 @@ def test_local_lists_classify_on_startup_or_tag_save_and_keep_hidden_out_of_matc
         app.workspace.data['orders']['excluded'] = ['AAPL']
         negative = {'id': 'negative', 'name': name, 'role': role, 'filters': {'adr20': {'min': 0}}}
         try:
-            if trigger == 'startup':
-                app.preferences['tags'].append(negative)
-                await app.start_background()
-            else:
-                await app.start_background()
-                preferences = json.loads(json.dumps(app.preferences))
-                preferences['tags'].append(negative)
-                await app.action('preferences', preferences)
-                saved = json.loads(app.preferences_path.read_text())['tags'][-1]
-                assert saved == negative
+            app.preferences['tags'].append(negative)
+            await app.start_background()
+            with pytest.raises(ValueError, match='Only list'):
+                await app.action('preferences', {**app.preferences, 'tags': []})
+            state = await app.action('preferences', {'activeList': 'focus', 'sort': 'rfl3m'})
+            assert 'filters' not in state['preferences']['tags'][-1]
+            assert json.loads(app.preferences_path.read_text())['tags'][-1] == negative
             assert app.market is not None and brokers
             assert app.workspace.data['statuses']['NVDA']['section'] == role
             assert app.workspace.data['statuses']['NVDA']['status'] == 'excluded'
             assert app.workspace.data['statuses']['AAPL']['section'] == 'hidden'
             assert app.workspace.data['statuses']['AAPL']['tags'] == []
-            assert not app.market.symbols
+            assert set(app.market.symbols) == {'.IXIC.US', 'QQQ.US'}
+            assert not app.alerts.allowed
             assert all(row['status'] == 'excluded' for row in app.scan_board())
         finally:
             await app.close()
@@ -604,3 +602,299 @@ def test_failed_refresh_keeps_manual_list_state(app_data, monkeypatch):
         assert not brokers
         await app.close()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('batch', [False, True])
+@pytest.mark.parametrize('source', ['GPT', 'Gemini'])
+def test_research_outside_board_to_focus_and_monitor(app_data, batch, source):
+    async def scenario():
+        # Reuse isolated Daily bars and the fake broker, never production credentials or lists.
+        path = app_data / 'days/2026-09-30/scan.json'
+        path.write_text(json.dumps({**json.loads(path.read_text()), 'mock': False}))
+        app, brokers = make_app(app_data, mock=False)
+        symbol = next(row['symbol'] for row in app.snapshot()['rows'] if not row['candidate']
+                      and app.workspace.section(row['symbol'].removesuffix('.US')) is None)
+        ticker = symbol.removesuffix('.US')
+        broker = app.broker_factory({t.symbol for t in app.workspace.tickers()})
+        app.market = MarketService(app.workspace.tickers(), app_data, broker, app.calendar)
+        app.workspace_changed()
+        original = app.list_state()['board']
+        before = app.workspace.path.read_bytes()
+        allowed = set(broker.allowed)
+        assert symbol not in allowed
+        from data_service.research_list import target_session
+        target = target_session(app.calendar, app.workspace.date)
+        run = target + '-0123456789ab'
+        folder = app_data / 'scan-v2' / target / run
+        folder.mkdir(parents=True)
+        (folder / 'daily.md').write_text('unfinished')
+        assert app.list_state()['research']['reports'] == []
+        rule = dict(field='close', op='>', level='pivot', bars=2)
+        plan = dict(symbol=symbol, setup='breakout', thesis='thesis', counterargument='risk', why_now='tight',
+                    expires_at=target+'T16:00:00-04:00', key_levels={'pivot': {'price': 10}},
+                    confirm_in_order=[rule], cancel_at_open=dict(rule, field='open', bars=1),
+                    invalidation=dict(rule, op='<', bars=1))
+        report = dict(schema='research/0.5', run_id=run, source=source, snapshot_id='2026-09-30-test',
+                      as_of='2026-09-30T16:00:00-04:00', published_at=target+'T08:31:00-04:00',
+                      target_session=target, historical_only=False, coverage=dict(complete=True, assessed=1, selected=1),
+                      recommendations=[plan])
+        (folder / 'research.json').write_text(json.dumps(report))
+        state = app.list_state()
+        res = state['research']
+        assert res['rows'][0]['can_add'] and res['rows'][0]['membership'] is None
+        assert state['board'] == original and symbol in app.symbols
+        assert 'research' not in app.list_state('monitor')
+        chart = await app.api('/v1/chart', {'symbol': [symbol], 'timeframe': ['1d']})
+        assert chart['charts']['1d']['bars'] and chart['quote']['latest'] is None
+        with pytest.raises(ValueError, match='Scan chart'):
+            await app.action('alerts', dict(action='create', mode='scan', symbol=symbol, price=10))
+        assert before == app.workspace.path.read_bytes() and broker.allowed == allowed and not broker.calls
+        token = dict(source=source, run_id=run, version=res['version'])
+        payload = dict(action='add', list_name='focus', ticker=ticker, research=token)
+        for bad in [dict(token, version='stale'), dict(token, source='Other'), dict(token, run_id='old')]:
+            with pytest.raises(ValueError, match='Research'):
+                await app.list_action(dict(payload, research=bad))
+        assert before == app.workspace.path.read_bytes()
+        saves = []
+        def changed():
+            saves.append(app.workspace.section(ticker))
+            app.workspace_changed()
+        app.workspace.on_change = changed
+        if batch:
+            from data_service.bot_data import workspace_hash
+            result = await app.list_action(dict(action='batch', mode='scan', date=app.workspace.date,
+                                                expected_hash=workspace_hash(app.workspace), add=[ticker],
+                                                research_by_ticker={ticker: token}))
+            assert result['added'] == [ticker]
+            updated = app.list_state()
+        else:
+            updated = await app.list_action(payload)
+        assert saves == ['focus']
+        row = next(r for r in updated['board'] if r['symbol'] == symbol)
+        assert row['status'] == 'focus' and 'ema10' in row and not row['pinned']
+        assert not updated['research']['rows'][0]['can_add']
+        assert updated['focus_sections'] == [dict(name='From ' + source, source=source, tickers=[ticker])]
+        assert app.list_state('monitor')['focus_sections'] == updated['focus_sections']
+        from data_service.bot_data import focus_list
+        assert focus_list(app.workspace)['focus_sections'] == updated['focus_sections']
+        if batch:
+            assert result['focus_sections'] == updated['focus_sections']
+        with pytest.raises(ValueError, match='Research'):
+            await app.list_action(dict(payload, research=dict(token, version=updated['research']['version'])))
+        assert app.workspace.data['orders']['focus'].count(ticker) == 1
+        await app.switch_mode('monitor')
+        assert symbol in app.symbols and symbol in broker.candle_allowed
+        with pytest.raises(ValueError, match='Research'):
+            await app.list_action(payload)
+        await app.close()
+    asyncio.run(scenario())
+
+
+def scan_with_intraday(root):
+    from data_service import alpaca
+
+    for path in (root / 'days').glob('*/scan.json'):
+        snapshot = json.loads(path.read_text())
+        path.write_text(json.dumps({**snapshot, 'mock': False}))
+    app, _ = make_app(root, mock=False)
+    ticker = app.scan_board()[0]['ticker']
+    (root / 'massive').mkdir()
+    event = dict(id='split', ticker=ticker, adjustment_type='reverse_split',
+                 execution_date='2026-09-30', split_from=2, split_to=1)
+    (root / 'massive/splits.json').write_text(json.dumps(dict(
+        status='OK', start_date='2026-01-01', end_date='2026-10-01', resultsCount=1, results=[event])))
+    path = app.scan_history.path
+    path.parent.mkdir()
+    db = sqlite3.connect(path)
+    alpaca.setup(db)
+    with db:
+        for day in (date(2026, 9, 29), date(2026, 9, 30), date(2026, 10, 1)):
+            db.execute('INSERT INTO coverage VALUES (?,?,?,?)', (ticker+'.US', '5m', str(day), 'test'))
+            for ts, _ in app.calendar.grid(day, '5m'):
+                db.execute('INSERT INTO raw_5m VALUES (?,?,?,?,?,?,?,?,?)',
+                           (ticker+'.US', ts, 10, 12, 9, 11, 3, 10, 1))
+    db.close()
+    return app, ticker+'.US'
+
+
+async def test_scan_alpaca_history_and_cutoff(app_data):
+    app, symbol = scan_with_intraday(app_data)
+    try:
+        for period, count in [('5m', 156), ('15m', 52), ('30m', 26), ('1h', 14)]:
+            view = await app.read_chart({'symbol': [symbol], 'timeframe': [period]})
+            assert set(view['charts']) == {'1d', period}
+            chart = view['charts'][period]
+            assert chart['active'] is None and len(chart['bars']) == count
+            assert chart['as_of'] == app.calendar.session(date(2026, 9, 30))[1]
+            assert '2/50' in view['status']['warnings'][period]
+            assert chart['bars'][0]['open'] == 20 and chart['bars'][-1]['open'] == 10
+            assert len(chart['indicators']['sma65']) == max(0, count - 64)
+        first, second = chart['bars'][:2]
+        assert second['time'] - first['time'] == 1800
+        assert first['volume'] == 9 and first['turnover'] == 180  # Round once after aggregating.
+        await app.action('scan', {'date': '2026-09-29'})
+        view = await app.read_chart({'symbol': [symbol], 'timeframe': ['1h'], 'only': ['1']})
+        assert set(view['charts']) == {'1h'}
+        assert len(view['charts']['1h']['bars']) == 7
+        assert view['charts']['1h']['bars'][0]['open'] == 10
+        with pytest.raises(ValueError, match='Invalid Scan'):
+            await app.read_chart({'symbol': [symbol], 'timeframe': ['1m']})
+    finally:
+        await app.close()
+
+
+async def test_scan_alpaca_stream_and_local_refresh(app_data):
+    app, symbol = scan_with_intraday(app_data)
+    runner = web.AppRunner(create_app(app))
+    await runner.setup()
+    site = web.TCPSite(runner, '127.0.0.1', 0)
+    await site.start()
+    base = f'http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}'
+    try:
+        async with ClientSession() as client, client.ws_connect(base + '/v1/stream') as stream:
+            await stream.send_json(dict(type='select', mode='scan', symbol=symbol,
+                                        timeframe='15m', request_id=12, limit=8))
+            daily = False
+            async with asyncio.timeout(5):
+                while True:
+                    view = await stream.receive_json()
+                    if view.get('request_id') != 12 or view['type'] != 'view':
+                        continue
+                    daily |= bool(view['charts']['1d'].get('bars'))
+                    if '15m' in view['charts']:
+                        break
+            chart = view['charts']['15m']
+            assert daily and len(chart['bars']) == 8 and chart['window']['total'] == 52
+            async with client.get(base + '/v1/chart', params=dict(symbol=symbol, timeframe='15m',
+                                                                  only=1, limit=8, page=1)) as response:
+                previous = (await response.json())['charts']['15m']
+                assert previous['revision'] == chart['revision']
+                assert previous['bars'][-1]['time'] < chart['bars'][0]['time']
+            app.scan_history.splits.unlink()
+            view = await app.read_chart({'symbol': [symbol], 'timeframe': ['15m']})
+            assert view['charts']['1d']['bars'] and not view['charts']['15m']['bars']
+            assert view['charts']['15m']['revision'] > chart['revision']
+            assert '15m' in view['status']['warnings']
+    finally:
+        await runner.cleanup()
+        await app.close()
+
+
+async def test_scan_alpaca_background_only_after_ready(app_data, monkeypatch):
+    from data_service import alpaca
+
+    app, symbol = scan_with_intraday(app_data)
+    pipeline = app.pipeline = FakePipeline(app_data)
+    pipeline.value.update(target_date='2026-09-30', ready=True)
+    async def ready(**kwargs):
+        return None
+    pipeline.run = ready
+    calls = []
+    def ensure(symbols, start, end, tf, **kwargs):
+        calls.append((symbols, start, end, tf))
+        raise ValueError('test failure')
+    monkeypatch.setattr(alpaca, 'ROOT', app_data / 'alpaca')
+    monkeypatch.setattr(alpaca, 'ensure', ensure)
+    try:
+        await app.read_chart({'symbol': [symbol], 'timeframe': ['1h']})
+        assert not calls
+        await app.prepare_massive()
+        await app.scan_history.task
+        orders = app.workspace.data['orders']
+        assert calls == [(set(orders['discover'] + orders['focus']),
+                          app.calendar.previous_days(date(2026,9,30), 49)[0], date(2026,9,30), '5m')]
+        assert app.list_state()['intraday_error']
+        assert app.view(symbol, '1h')['charts']['1d']['bars']
+    finally:
+        await app.close()
+
+
+def test_index_is_independent_persistent_and_scan_has_no_future_bars(app_data, monkeypatch):
+    from data_service.storage import Bar
+
+    async def scenario():
+        path = app_data / 'days/2026-09-30/scan.json'
+        path.write_text(json.dumps({**json.loads(path.read_text()), 'mock': False}))
+        app, _ = make_app(app_data, mock=False)
+        app.start_market()
+        try:
+            before = app.workspace.path.read_bytes()
+            scope = set(app.alerts.allowed)
+            ts = [app.calendar.grid(date(2026, 9, d), '1d')[0][0] for d in (29, 30)]
+            app.market.store.upsert([Bar('.IXIC.US', '1d', t, 10, 12, 9, 11 + i, 100)
+                                     for i, t in enumerate(ts)], app.calendar.bar_end(ts[-1], '1d'))
+            app.selected_date = '2026-09-29'
+            state = app.list_state()
+            assert [r['ticker'] for r in state['index_rows']] == ['IXIC', 'QQQ']
+            assert state['index_rows'][0]['close'] == 11
+            key = 'index:IXIC'
+            ends = [app.calendar.grid(date(2026, 9, d), '5m')[-1][0] for d in (29, 30)]
+            app.market.store.upsert([Bar('.IXIC.US', '5m', t, 10, 12, 9, 11, 100) for t in ends],
+                                    app.calendar.bar_end(ends[-1], '5m'))
+            preview = await app.read_chart({'symbol': [key], 'timeframe': ['5m']})
+            assert [b['time'] for b in preview['charts']['5m']['bars']] == ends[:1]
+            assert preview['charts']['5m']['active'] is None
+            chart = preview['charts']['1d']
+            assert [b['time'] for b in chart['bars']] == ts[:1]
+            assert all(p['time'] <= ts[0] for series in chart['indicators'].values() for p in series)
+            assert chart['active'] is None
+            with pytest.raises(ValueError):
+                await app.list_action(dict(action='remove', list_name='index', ticker='QQQ'))
+            app.selected_date = app.workspace.date
+            await app.switch_mode('monitor')
+            monkeypatch.setattr(app.market, 'quote_status', lambda: {'quote_warnings': {'.IXIC.US': 'Unavailable'}})
+            assert app.list_state()['quote_warnings'] == {'.IXIC.US': 'Unavailable', key: 'Unavailable'}
+            app.select(key, '5m')
+            view = app.view(key, '5m')
+            assert view['symbol'] == key and 'trade_reference' not in view
+            assert set(view['charts']) == {'1d', '5m'}
+            assert '.IXIC.US' not in app.symbols and '.IXIC.US' in app.market.symbols
+            async def change(action, ticker, **extra):
+                return await app.list_action(dict(action=action, ticker=ticker, list_name='index', **extra))
+            await change('move', 'QQQ', index=0)
+            assert app.indices == ['QQQ', 'IXIC']
+            await change('remove', 'IXIC')
+            with pytest.raises(ValueError, match='outside Index'):
+                app.view(key, '5m')
+            with pytest.raises(ValueError, match='outside Index'):
+                app.select(key, '5m')
+            assert key not in app.symbols and '.IXIC.US' not in app.market.symbols
+            await change('remove', 'QQQ')
+            assert app.list_state()['index_rows'] == []
+            assert (await change('lookup', 'IXIC'))['ticker'] == 'IXIC'
+            await change('add', 'IXIC')
+            await change('add', 'NVDA')
+            assert app.market.symbols.count('NVDA.US') == 1
+            assert app.workspace.path.read_bytes() == before and app.alerts.allowed == scope
+            assert json.loads(app.index_path.read_text()) == ['NVDA', 'IXIC']
+        finally:
+            await app.close()
+        reopened, _ = make_app(app_data, mock=False)
+        assert reopened.indices == ['NVDA', 'IXIC']
+        await reopened.close()
+    asyncio.run(scenario())
+
+
+def test_leveraged_scan_rows_follow_parent_account_scope_without_mutating_focus(app_data, monkeypatch):
+    path = app_data / 'days/2026-09-30/scan.json'
+    snapshot = json.loads(path.read_text())
+    snapshot['rows'].extend([dict(candidate=True, symbol='TSLL.US', etf=True),
+                             dict(candidate=True, symbol='RKLX.US', etf=True),
+                             dict(candidate=True, symbol='SOXL.US', etf=True),
+                             dict(candidate=True, symbol='SMH.US', etf=True)])
+    path.write_text(json.dumps(snapshot))
+    app, _ = make_app(app_data)
+    try:
+        def visible():
+            return {r['ticker'] for r in app.list_state()['board']}
+        assert {'RKLX', 'SOXL', 'SMH'} <= visible()
+        assert 'TSLA' in visible() and 'TSLL' not in visible()
+        held = ['RKLB.US', 'SOXX.US']
+        monkeypatch.setattr(app, 'holding_symbols', lambda: held)
+        assert visible().isdisjoint({'RKLX', 'SOXL'}) and 'SMH' in visible()
+        app.workspace.move_member('RKLX', 'focus', candidates(snapshot))
+        assert 'RKLX' in visible()
+        held.clear()
+        assert {'RKLX', 'SOXL'} <= visible()
+    finally:
+        asyncio.run(app.close())

@@ -15,13 +15,15 @@
 - 工作区变更见[名单](../domains/watchlist.md#持久化与重读)，外部分析读取[本地快照](../domains/data-access.md#运行快照)。模式、来源和历史窗口的版本检查见[传输](transport.md)。
 - 运行依赖由根目录 requirements.txt 管理，pyproject.toml 只放 pytest 设置。正式服务和模拟器从源码使用同一 .venv。UI 随库提供，无需 CDN。
 
+- [盘后研究](../domains/research.md) 由本机会话主动执行，独立写入 RuntimePaths.research_dir。启动、切模式、选图和 Refresh 不发起研究。已发布结果随 Scan 名单刷新可见。
+
 ## 隔离运行
 
 | 启动方式 | 命令 | 数据 |
 | --- | --- | --- |
 | Monitor（默认） | `.venv/bin/python -m data_service serve` | Longbridge 双图、Schwab 持仓与交易 |
 | Scan | `.venv/bin/python -m data_service serve --mode scan` | 后台准备全市场日线和最新完成日特征 |
-| Review | `.venv/bin/python -m data_service serve --mode review` | 历史成交、Focus、与 Scan 共用的日线及独立盘中历史。见 [Review](../domains/review.md) |
+| Review | `.venv/bin/python -m data_service serve --mode review` | 历史成交、Focus、与 Scan 共用的 Massive 日线及 Alpaca 日内历史。见 [Review](../domains/review.md) |
 | Scan Mock | `.venv/bin/python -m data_service serve --mode scan --runtime runtime/scan-mock --mock-scan` | 独立合成日 K 和测试名单，MOCK 标记 |
 | Monitor 模拟器 | `./simulator/start.command --speed 30` | 临时库/名单，SIM 标记 |
 
@@ -134,7 +136,7 @@ Massive 和 Additional Info 共用 `MARKET_PROXY`，默认 `http://127.0.0.1:789
 
 Scan 和 Review 共用成熟时间。日期下拉列出已生成的 Scan 截面，准备失败时在日期与 Refresh 附近显示原因。见 [Massive 调度](../domains/massive.md#成熟日与调度)。
 
-修改候选配置或证券目录后，需要主动重算。先停止 Python 后台服务（Ctrl+C），再用已有本地 SQLite 重算最新完成日：
+修改候选配置、[ETF 白名单](../domains/massive.md#人工-scan-etf-白名单)或证券目录后，需要主动重算。先停止 Python 后台服务（Ctrl+C），再用已有本地 SQLite 重算最新完成日：
 
 ```bash
 .venv/bin/python -m data_service scan
@@ -152,4 +154,4 @@ Scan 和 Review 共用成熟时间。日期下拉列出已生成的 Scan 截面�
 .venv/bin/python -m data_service massive --force
 ```
 
-它重新获取目标交易日的两年 split 窗口、核对并按需构建 SQLite、重新生成最新日候选与特征。有效 raw Daily 保留；同日重算以人工状态为分类基础，不清空名单。完成后按原启动命令启动服务。普通 Refresh 会清理当日人工调整并重新分类，数据准备继续跳过 Ready 步骤；Tag 在页面保存时已经本地重新分类，无需上述命令。
+它重新获取目标交易日的两年 split 窗口、核对并按需构建 SQLite、重新生成最新日候选与特征。有效 raw Daily 保留；同日重算以人工状态为分类基础，不清空名单。完成后按原启动命令启动服务。普通 Refresh 会清理当日人工调整并重新分类，数据准备继续跳过 Ready 步骤。[Tag 定义](../domains/filters.md#维护规则)由后端启动加载。

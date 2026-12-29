@@ -104,12 +104,25 @@ def create_app(service, cors_origin=None):
         if schwab:
             schwab.trade_watchers.add(trade_notice)
 
-        review_loads = {}
+        chart_loads = {}
 
-        def cancel_review_loads():
-            for _, task in review_loads.values():
+        def cancel_chart_loads():
+            for _, task in chart_loads.values():
                 task.cancel()
-            review_loads.clear()
+            chart_loads.clear()
+
+        def poll_chart(period, key, load, *args):
+            pending = chart_loads.get(period)
+            if pending is None or pending[0] != key:
+                if pending:
+                    pending[1].cancel()
+                task = asyncio.create_task(load(*args))
+                task.add_done_callback(lambda _: updated.set())
+                chart_loads[period] = key, task
+            elif pending[1].done():
+                chart_loads.pop(period)
+                return pending[1].result()
+            return None
 
         async def review_message(review, selection, period, revision):
             selected, timeframe, selected_id, size = selection
@@ -142,7 +155,7 @@ def create_app(service, cors_origin=None):
                             revisions = {}
                             revision_context = context
                         last_review_board = last_review_selection = None
-                        cancel_review_loads()
+                        cancel_chart_loads()
                     if service.mode == 'review':
                         review = service.review
                         now = asyncio.get_running_loop().time()
@@ -155,7 +168,7 @@ def create_app(service, cors_origin=None):
                             last_board = now
                         selection = symbol, tf, request_id, window_size
                         if selection != last_review_selection:
-                            cancel_review_loads()
+                            cancel_chart_loads()
                             last_review_selection = selection
                         if service.mode == 'review' and source == 'review' and symbol in review.symbols:
                             for period, revision in review.chart_versions(symbol, tf).items():
@@ -163,17 +176,10 @@ def create_app(service, cors_origin=None):
                                     break
                                 if revisions.get(period) == revision:
                                     continue
-                                pending = review_loads.get(period)
-                                if pending is None or pending[0] != revision:
-                                    if pending is not None:
-                                        pending[1].cancel()
-                                    task = asyncio.create_task(review_message(review, selection, period, revision))
-                                    task.add_done_callback(lambda _: updated.set())
-                                    review_loads[period] = revision, task
-                                elif pending[1].done():
-                                    review_loads.pop(period)
+                                message = poll_chart(period, revision, review_message, review, selection, period, revision)
+                                if message is not None:
                                     revisions[period] = revision
-                                    await ws.send_str(pending[1].result())
+                                    await ws.send_str(message)
                         await wait_for_update()
                         continue
                     if asyncio.get_running_loop().time() - last_board >= 1:
@@ -186,10 +192,10 @@ def create_app(service, cors_origin=None):
                             await ws.send_json({'type': 'alerts', **alerts})
                             last_alerts = signature
                     if source != 'review' and symbol in service.symbols:
-                        if service.mode == 'monitor' and getattr(service, 'schwab', None):
+                        if not symbol.startswith('index:') and service.mode == 'monitor' and getattr(service, 'schwab', None):
                             await ws.send_json({'type': 'schwab_quote', 'symbol': symbol, 'request_id': request_id,
                                                 'mode': service.mode, 'source': source, 'quote': service.schwab.quote(symbol)})
-                        if hasattr(service, 'additional_info'):
+                        if not symbol.startswith('index:') and hasattr(service, 'additional_info'):
                             info = service.additional_info(symbol)
                             signature = (symbol, request_id, source, context, service.additional.revision, info['companies_stale'],
                                          info['earnings']['last'], info['earnings']['next'])
@@ -198,7 +204,19 @@ def create_app(service, cors_origin=None):
                                                     'mode': service.mode, 'source': source, **info})
                                 last_additional = signature
                         view = service.view(symbol, tf, revisions, source=source)
-                        revisions = {period: chart['revision'] for period, chart in view['charts'].items()}
+                        if service.mode == 'scan' and service.scan_history and not view['mock'] and tf != '1d':
+                            # Send Daily immediately; attach the independent intraday window once ready.
+                            history = service.scan_history
+                            key = symbol, tf, request_id, history.revision
+                            if revisions.get(tf) != history.revision:
+                                part = poll_chart('scan', key, asyncio.to_thread, history.chart,
+                                                  symbol, view['date'], tf, history.revision)
+                                if part is not None:
+                                    chart, _, warning = part
+                                    view['charts'][tf] = chart
+                                    if warning:
+                                        view['status']['warnings'][tf] = warning
+                        revisions.update({period: chart['revision'] for period, chart in view['charts'].items()})
                         message = {'type': 'view', 'request_id': request_id, **view}
                         await ws.send_json(window_view(message, window_size), dumps=lambda v: json.dumps(v, allow_nan=False))
                     else:
@@ -210,7 +228,7 @@ def create_app(service, cors_origin=None):
                 log.exception('Chart stream failed')
                 await ws.close(code=1011)
             finally:
-                cancel_review_loads()
+                cancel_chart_loads()
 
         sender = asyncio.create_task(publish())
         try:
@@ -303,7 +321,7 @@ def create_app(service, cors_origin=None):
                     await schwab.runtime.refresh('orders')
                     return web.json_response({'orders': schwab.runtime.state.orders, 'updated_at': schwab.runtime.state.orders_updated_at})
                 symbol = request.query.get('symbol', '')
-                if symbol not in service.symbols:
+                if symbol.startswith('index:') or symbol not in service.symbols:
                     raise ValueError('Choose a current Focus or account symbol')
                 value = await schwab.runtime.get_quote(symbol_value(symbol.removesuffix('.US')), refresh=True,
                                                        reset_stream_quote=request.query.get('refresh') == '1')

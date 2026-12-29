@@ -74,13 +74,13 @@ ADR20 复用系统最近最多20根完成日 `(H-L)/L×100` 均值，样本截�
 图表柱形、5D Avg和MDV20使用turnover不改变本模块：CumVol/LocalVol、量能等级、排序及现有报警仍按股数volume计算。金额量比与股数量比的语义不同，本轮不做自动替代或缺失时跨口径回退。
 
 - 只有一套默认名单展示。删除Grouped/Dynamic按钮、模式状态和浏览器偏好；当前Focus在Scan/Monitor共用In Play自动聚集，Regular外或历史Scan不聚集。
-- 顺序为Pinned → In Play → 原有Surf/Bounce/Unclassified。In Play中为亮蓝 → 浅蓝 → 其他高于open；Pinned始终按人工Pin顺序，成员只出现一次。真实section、Tags、人工顺序不改写，降级后归位；Tags继续表达原分类。
+- 除 [Focus 临时复核](watchlist.md#focus-临时复核) 成员外，顺序为 Pinned → In Play → 原有 Surf/Bounce/Unclassified。In Play中为亮蓝 → 浅蓝 → 其他高于open；Pinned始终按人工Pin顺序，成员只出现一次。真实section、Tags、人工顺序不改写，降级后归位；Tags继续表达原分类。
 - In Play复用现有section的标题、计数、折叠与空组隐藏。空section整个隐藏，无标题或No symbols；全表空时保留一份全局空状态。
 - 排序键为价格离散等级 → CumVol离散等级 → LocalVol离散等级 → 原相对顺序，不按连续小数排序。价格升级立即前移；普通强弱、降级和量能重排在5m边界调整。
 - 量能数值和Badge在行情或官方历史变化时立即重算，另由秒级tick推进历史插值；5m只约束位置更新，不延迟监控、数值或颜色，也不额外订阅1m周期。
 - Focus、Entry 和真实余仓使用相同的 ADR/量比格式与低倍数显示规则。显示见 [Intraday State UI](#intraday-state-ui)，价格区域与未读波浪见 [Symbol 模板](../shared/ui-primitives.md#symbol-row-template)。
 - 自动提取的In Play成员不参与人工拖动/Shift改序，不能拖入In Play修改真实section；其他原section保留原有编辑规则，Pin顺序仍可人工调整。重排复用节点，保持选中symbol、图表、焦点和滚动位置。
-- Tag/Filter与搜索仍只影响可见结果，不停止后台监控。搜索沿用原名单查找，不建立另一种可选展示模式。
+- 搜索只影响可见结果，不停止后台监控。搜索沿用原名单查找，不建立另一种可选展示模式。
 - Holdings独立显示，按既定风险等级优先排序，再按量能离散等级和已选列；明细/清仓尾部保持原语义。价格／财务胶囊边界见Schwab 持仓 UI，未读与声音按symbol共享。
 
 ## 运行边界

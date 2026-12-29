@@ -597,6 +597,7 @@ class SchwabStream:
         self.socket = socket
         self.runtime.set_stream_status("connecting")
         self.connected_at = time.time()
+        self.last_message_at = None
         self.active_symbols.clear()
         self.runtime.state.stream_quotes.clear()
         receiver = asyncio.create_task(self.receive())
@@ -965,13 +966,15 @@ class Runtime:
                 if symbol not in self.state.subscribed_symbols:
                     continue
                 quote = self.state.stream_quotes.setdefault(symbol, {})
+                received = utc_now()
                 changed = False
                 for key, name in (("1", "bid"), ("2", "ask")):
                     if key in content:
                         quote[name] = decimal_text(content[key])
+                        quote[name + "_received_at"] = received
                         changed = True
                 if changed:
-                    quote["updated_at"] = utc_now()
+                    quote["updated_at"] = received
                     fallback = self.state.quotes.get(symbol, {})
                     self.events.publish(
                         "quote_updated",

@@ -114,7 +114,7 @@ def test_enrich_does_not_use_previous_day_as_current_feature(tmp_path):
     assert 'GONE.US' not in enriched['feature_scope']
 
 
-def test_workspace_scope_includes_all_inherited_focus_and_excluded_members(tmp_path):
+def test_workspace_scope_inherits_only_focus_and_active_hidden(tmp_path):
     path = tmp_path / 'days' / '2026-09-30' / 'workspace.json'
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({'version': 3, 'statuses': {
@@ -126,12 +126,12 @@ def test_workspace_scope_includes_all_inherited_focus_and_excluded_members(tmp_p
         'DISCOVER': {'status': 'discover', 'section': 'unclassified', 'status_at': '2026-09-30'},
     }, 'orders': {'discover': [], 'focus': ['FOCUS'], 'excluded': ['EXTENDED', 'BROKEN', 'UNDER', 'HIDDEN']}}))
     tracked = scan.workspace_scope(tmp_path / 'days', '2026-10-01')
-    assert tracked == {'FOCUS', 'EXTENDED', 'BROKEN', 'UNDER', 'HIDDEN'}
+    assert tracked == {'FOCUS', 'HIDDEN'}
     source, calendar, now = small_source(tmp_path, [
         (ticker + '.US', 10., 11., 9., 1)
         for ticker in ('FOCUS', 'EXTENDED', 'BROKEN', 'UNDER', 'HIDDEN', 'DISCOVER')])
     snapshot = scan.build_day(source, '2026-10-01', calendar, now, tracked_tickers=tracked)
-    assert snapshot['feature_scope'] == ['BROKEN.US', 'EXTENDED.US', 'FOCUS.US', 'HIDDEN.US', 'UNDER.US']
+    assert snapshot['feature_scope'] == ['FOCUS.US', 'HIDDEN.US']
     for row in snapshot['rows']:
         assert not row['candidate'] and row['rfl1m_rank'] is None
         if row['symbol'].removesuffix('.US') in tracked:
@@ -163,6 +163,10 @@ def test_publish_classifies_candidates_and_preserves_same_day_manual_focus(tmp_p
     scan.publish_day(days, snapshot)
     current = days / snapshot['date'] / 'workspace.json'
     data = json.loads(current.read_text())
+    # Rebuild today's machine exclusions from the saved rules, never from persisted membership.
+    assert 'LOW' not in data['statuses']
+    prefs = validate_preferences(json.loads((tmp_path / 'preferences.json').read_text()))
+    data = scan.apply_rules(data, snapshot, prefs)
     assert data['statuses']['LOW']['status'] == 'excluded'
     assert data['statuses']['LOW']['section'] == section
     assert data['orders']['focus'] == ['ALSO']
@@ -179,6 +183,11 @@ def test_publish_classifies_candidates_and_preserves_same_day_manual_focus(tmp_p
     assert regenerated['orders']['focus'] == ['LOW', 'ALSO']
 
 
+def test_setup_sections_have_no_fixed_count_limit():
+    tags = [dict(id=str(i), name=f'Setup {i}', role='setup', filters={}) for i in range(25)]
+    assert validate_preferences(dict(activeList='focus', sort='default', tags=tags))['tags'] == tags
+
+
 def test_publish_invalid_preferences_keeps_existing_day(tmp_path):
     days = tmp_path / 'days'
     snapshot = {'date': '2026-10-01', 'rows': [{'symbol': 'TEST.US', 'candidate': True}]}
@@ -186,9 +195,9 @@ def test_publish_invalid_preferences_keeps_existing_day(tmp_path):
     folder = days / snapshot['date']
     before = {name: (folder / name).read_bytes() for name in ('workspace.json', 'scan.json')}
     (tmp_path / 'preferences.json').write_text(json.dumps({
-        'activeList': 'discover', 'sort': 'default', 'tags': [{'id': str(i), 'name': str(i), 'filters': {}} for i in range(11)],
+        'activeList': 'discover', 'sort': 'default', 'tags': [{'id': str(i), 'name': 'Repeated', 'filters': {}} for i in range(2)],
     }))
-    with pytest.raises(ValueError, match='tags'):
+    with pytest.raises(ValueError, match='unique Tag'):
         scan.publish_day(days, snapshot)
     assert before == {name: (folder / name).read_bytes() for name in before}
 

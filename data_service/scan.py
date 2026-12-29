@@ -14,13 +14,14 @@ from .calendar import ET
 from .features.screening import apply_filter, add_rank, mark_candidate
 from .features.snapshot import feature_row, feature_frame
 from .indicators import adr_mdv, return_from_low
-from .storage import atomic_json, connect_readonly, read_bars, ohlc_comparison, append_ohlc_log
+from .storage import atomic_json, connect_readonly
 from .workspace import inherit_workspace, migrate_workspace, is_hidden, persistent_workspace
 from .preferences import INITIAL_PREFERENCES, validate_preferences
 from .list_rules import apply_rules
 from .massive.settings import load_config, directory_for_database
-from .massive.history import day_start
+from .massive.history import checked_history, day_start
 from .additional_info.symbol_directory import read_directory
+from .additional_info.etfs import FUNDS, scan_funds
 
 log = logging.getLogger(__name__)
 
@@ -71,21 +72,6 @@ def _feature_updates(rows):
     return {row['symbol']: row for row in json.loads(features.to_json(orient='records', double_precision=15))}
 
 
-def checked_history(db, symbol, cutoff, calendar, now, limit, log_path, log_before=None):
-    history = read_bars(db, symbol, '1d', end=cutoff, limit=limit)
-    if not symbol.endswith('.US'):
-        raise ValueError('Daily symbols must include .US')
-    anomalies = []
-    for bar in history:
-        bar.validate(calendar, now)
-        if bar.invalid_range and log_path and (log_before is None or bar.ts < log_before):
-            anomalies.append(ohlc_comparison(bar, calendar, now, 'Intraday',
-                {key: getattr(bar, key) for key in ('open', 'high', 'low', 'close', 'volume')}))
-    if log_path:
-        append_ohlc_log(log_path, anomalies)
-    return history
-
-
 def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tracked_tickers=(),
               directory_path=None, screening_config=None):
     started = time.perf_counter()
@@ -95,6 +81,7 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
         raise ValueError('Choose a completed trading date')
     config = screening_config or load_config()
     directory = read_directory(directory_path or directory_for_database(path))['symbols']
+    funds = scan_funds(directory)
     rows = []
     window_starts = {}
     with closing(connect_readonly(path)) as db:
@@ -103,17 +90,17 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
             raise ValueError('No daily bars on the requested date')
         # Classify first, then require enough actual records for SMA50 before RFL.
         for symbol in symbols:
-            info = directory.get(symbol)
-            etf_pass = not config.exclude_etfs or (info is not None and not info['etf'])
+            etf = directory.get(symbol, {}).get('etf')
+            etf_pass = symbol in funds if symbol.removesuffix('.US') in FUNDS else etf is False
             limit = max(20, config.minimum_daily_bars) if etf_pass else 20
             history = checked_history(db, symbol, cutoff, calendar, now, limit, log_path)
             window_starts[symbol] = history[0].ts
             metrics = adr_mdv({key: [getattr(bar, key) for bar in history[-20:]]
                                for key in ('high', 'low', 'turnover')})
             rows.append({'symbol': symbol, 'close': history[-1].close, **metrics,
-                         'etf': info['etf'] if info else None,
+                         'etf': etf,
                          'etf_pass': etf_pass, 'history_pass': len(history) >= config.minimum_daily_bars})
-        screen = apply_filter(pd.DataFrame(rows), config)
+        screen = apply_filter(pd.DataFrame(rows), config, funds=funds)
         for name in ('rfl1m', 'rfl3m', 'rfl6m'):
             screen[name] = float('nan')
         # Only eligible symbols need 21/63/126-record lows and cross-sectional ranks.
@@ -126,7 +113,10 @@ def build_day(path, value, calendar, now=None, log_path=None, mock=False, *, tra
                                        for key in ('low', 'close')})
             for name, value_ in metrics.items():
                 screen.at[index, name] = value_
-        screen = mark_candidate(add_rank(screen), config)
+        # Funds get RFL values for display, never a place in the stock ranking.
+        is_fund = screen.symbol.isin(funds)
+        screen = mark_candidate(add_rank(screen, pool=screen.eligible & ~is_fund), config)
+        screen.loc[is_fund, 'candidate'] = screen.loc[is_fund, 'eligible']
         selected = screen.loc[screen['candidate'], 'symbol'].tolist()
         feature_symbols = sorted((set(selected) | _symbols(tracked_tickers)) & set(symbols))
         screened = time.perf_counter()

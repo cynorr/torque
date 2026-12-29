@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import time
 import json
+import math
 import os
 from pathlib import Path
 
@@ -11,17 +12,29 @@ CONFIG_PATH = Path(__file__).resolve().parents[2] / 'config' / 'scan.json'
 
 
 @dataclass(frozen=True)
-class ScanConfig:
-    exclude_etfs: bool
-    minimum_daily_bars: int
+class Thresholds:
     minimum_mdv20_usd: float
     minimum_adr20_percent: float
+
+    def __post_init__(self):
+        for value in (self.minimum_mdv20_usd, self.minimum_adr20_percent):
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ValueError('Scan thresholds must be finite and nonnegative')
+
+
+@dataclass(frozen=True)
+class ScanConfig(Thresholds):
+    etf: Thresholds
+    leveraged_etf: Thresholds
+    minimum_daily_bars: int
     close_price_above_usd: float
     momentum_top_n: int
 
 
 def load_config(path=None):
     settings = json.loads(Path(path or CONFIG_PATH).read_text())
+    for key in ('etf', 'leveraged_etf'):
+        settings[key] = Thresholds(**settings[key])
     return ScanConfig(**{key: value for key, value in settings.items() if key not in ('massive', 'review')})
 
 

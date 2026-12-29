@@ -243,3 +243,33 @@ def test_broker_request_budget_shared_by_all_callers():
         assert maximum == 5
         assert all(started[i + 10] - started[i] >= 0.039 for i in range(15))
     asyncio.run(scenario())
+
+
+def test_market_index_uses_explicit_shares_volume_mode_without_affecting_equities(tmp_path, cal):
+    store = BarStore(tmp_path / 'bars.sqlite3', cal, {'.IXIC.US', 'QQQ.US'})
+    try:
+        now = at('2026-09-18T12:00')
+        days = cal.completed_days(now, 6)
+        ixic_daily = [Bar('.IXIC.US', '1d', cal.grid(d, '1d')[0][0], 20000, 20100, 19900, 20050, 1000 * (i + 1), 999999.0)
+                      for i, d in enumerate(days)]
+        ixic_5m = [Bar('.IXIC.US', '5m', cal.grid(d, '5m')[0][0], 20000, 20020, 19990, 20010, 100 * (i + 1), 0.0)
+                   for i, d in enumerate(days)]
+        qqq_5m = [Bar('QQQ.US', '5m', cal.grid(d, '5m')[0][0], 500, 501, 499, 500.5, 500, None)
+                  for d in days]
+        store.upsert(ixic_daily + ixic_5m + qqq_5m, now)
+        cache = ChartCache(store, cal, clock=lambda: now)
+
+        daily_chart = cache.chart('.IXIC.US', '1d', now)
+        assert daily_chart['volume_mode'] == 'shares'
+        assert daily_chart['bars'][-1]['turnover_comparison'] == {'average': 3000.0, 'samples': 5, 'percent': 200.0}
+
+        intra_chart = cache.chart('.IXIC.US', '5m', now)
+        assert intra_chart['volume_mode'] == 'shares'
+        assert intra_chart['bars'][-1]['turnover_comparison'] == {'average': 300.0, 'samples': 5, 'percent': 200.0}
+
+        # Equities/ETFs never fall back to share volume when turnover is missing.
+        qqq_chart = cache.chart('QQQ.US', '5m', now)
+        assert 'volume_mode' not in qqq_chart
+        assert qqq_chart['bars'][-1]['turnover_comparison'] == {'average': None, 'samples': 0, 'percent': None}
+    finally:
+        store.close()

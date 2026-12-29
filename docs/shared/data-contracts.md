@@ -5,9 +5,9 @@
 
 ## 路径与所有权
 
-数据库路径、可用周期和开放根的 JSON 入口统一见 [本地数据索引](../domains/data-access.md#按任务查文件)。Longbridge、Massive 和 Review 分别写入自己的行情库。Scan 和 Review 共用 Massive Daily。显式 `--daily-db` 只读消费外部 SQLite 并禁用内置 Massive 获取。
+数据库路径、可用周期和开放根的 JSON 入口统一见 [本地数据索引](../domains/data-access.md#按任务查文件)。Longbridge、Massive 和 Alpaca 各有独立行情库。Scan 和 Review 共用 Massive Daily 和 Alpaca SIP 分时。显式 `--daily-db` 只读消费外部 SQLite 并禁用内置 Massive 获取。
 
-行情库共用格式、读取、指标和图表。复权由各自写端完成。
+Longbridge 与 Massive Daily 使用下方 `bars` 表。Alpaca 按原始周期分表，读取时复权，输出相同的 Bar 格式。
 
 ## 唯一共用表结构
 
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS bars (
 
 全市场完成日必须由 Massive 写端明确提交 `metadata.completed_date`，不得从 MAX(ts) 推断全市场 Ready。构建成功后写完成元数据。只用普通SQLite提交，不增加并发读快照或跨构建回滚；本地写入失败直接报错、删除派生库，下次从原始JSON重建。下游特征核对行情版本，候选配置在手动生成时读取。
 
-Scan、Monitor 和 Review 复用 indicators.py 与图表。Scan 和 Review 通过同一个 Massive 日线入口读取完成日。Review 按页保存盘中原始记录，完整区间发布后更新覆盖。见 [Review](../domains/review.md)。
+Scan、Monitor 和 Review 复用 indicators.py 与图表。Scan 和 Review 通过同一个 Massive 日线入口读取完成日。Review 只记录图表范围，分时覆盖由 Alpaca 库维护。见 [Review](../domains/review.md)。
 
 ## 指标所有权
 

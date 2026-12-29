@@ -14,13 +14,13 @@ def volume_key(row, timeframe):
     return local.date(), 0 if timeframe == '1d' else local.hour * 60 + local.minute
 
 
-def turnover_context(rows, timeframe):
-    return {'history': {volume_key(row, timeframe): row['turnover'] for row in rows
-                        if row.get('turnover') is not None}, 'baselines': {}}
+def turnover_context(rows, timeframe, field='turnover'):
+    return {'field': field, 'history': {volume_key(row, timeframe): row[field] for row in rows
+                        if row.get(field) is not None}, 'baselines': {}}
 
 
 def turnover_comparison(row, timeframe, calendar, context):
-    """Compare candle turnover with matching slots in the prior five sessions."""
+    """Compare candle turnover or index share volume with matching slots in the prior five sessions."""
     day, slot = key = volume_key(row, timeframe)
     if key not in context['baselines']:
         history = context['history']
@@ -29,7 +29,7 @@ def turnover_comparison(row, timeframe, calendar, context):
                                      'samples': len(samples)}
     baseline = context['baselines'][key]
     average = baseline['average']
-    amount = row.get('turnover')
+    amount = row.get(context.get('field', 'turnover'))
     percent = amount / average * 100 if amount is not None and average else None
     return {**baseline, 'percent': percent}
 
@@ -97,8 +97,8 @@ def series(rows: list[dict], sma_period: int = 50) -> dict:
     return {'series': result, 'ema': previous, 'tail': closes[-(sma_period - 1):], 'count': len(closes), 'sma_period': sma_period}
 
 
-def closed_series(rows, timeframe, calendar, previous_rows=None):
-    amounts = turnover_context(rows, timeframe)
+def closed_series(rows, timeframe, calendar, previous_rows=None, *, volume_field='turnover'):
+    amounts = turnover_context(rows, timeframe, volume_field)
     for row in rows:
         row['turnover_comparison'] = turnover_comparison(row, timeframe, calendar, amounts)
     if previous_rows == rows:

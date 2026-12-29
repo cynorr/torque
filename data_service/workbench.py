@@ -9,13 +9,18 @@ import time
 import uuid
 from datetime import date, datetime
 from copy import deepcopy
+from functools import partial
 
+from . import alpaca
+from .scan_intraday import ScanIntraday
 from .calendar import TradingCalendar, ET, INTRADAY
 from .massive.daily import target_date
 from .massive.history import MassiveDaily, latest_completed_date
 from .paths import RuntimePaths
-from .preferences import INITIAL_PREFERENCES, tag_role, validate_preferences
+from .research_list import published_research, project_research
+from .preferences import INITIAL_PREFERENCES, tag_role, validate_display, validate_preferences
 from .scan import candidates, previous_candidates, read_snapshot, build_day, publish_day, workspace_scope, enrich_snapshot
+from .chart_cache import volume_mode
 from .market import MarketService
 from .workspace import derive_day_view, normalize_ticker
 from .snapshots import holdings_snapshot, market_snapshot, publish_snapshot
@@ -24,10 +29,15 @@ from .additional_info import AdditionalInfo
 from .alerts import AlertEngine
 from .alerts.engine import symbol_key
 from .alerts.sound import AlertSound
-from .list_rules import NEGATIVE_ROLES, apply_rules, focus_classification, matches_filters
+from .list_batch import apply_batch
+from .list_rules import NEGATIVE_ROLES, apply_rules, automatic_underlying, focus_classification, matches_filters
 from .features.events import days_to_earnings
 
 log = logging.getLogger(__name__)
+
+
+def index_symbol(ticker):
+    return '.IXIC.US' if ticker == 'IXIC' else normalize_ticker(ticker) + '.US'
 
 
 class Workbench:
@@ -40,6 +50,7 @@ class Workbench:
         self.bars_path = bars_path or RuntimePaths(runtime).bars_db
         self.pipeline = pipeline if not mock and only is None else None
         self.pipeline_task = None
+        self.scan_history = ScanIntraday(RuntimePaths(runtime), self.calendar) if not mock and only is None else None
         self.review, self.review_task = review, None
         self.review_error = review_error
         self.daily = review.daily if review else MassiveDaily(daily_path, self.calendar)
@@ -65,6 +76,11 @@ class Workbench:
         self.earnings_day = datetime.fromtimestamp(self.additional.now(), ET).date()
         self.additional.on_earnings_change = self.earnings_changed
         self.preferences = validate_preferences(json.loads(self.preferences_path.read_text()) if self.preferences_path.exists() else deepcopy(INITIAL_PREFERENCES))
+        self.index_path = runtime / 'index.json'
+        self.indices = json.loads(self.index_path.read_text()) if self.index_path.exists() else ['IXIC', 'QQQ']
+        if (not isinstance(self.indices, list) or any(normalize_ticker(t) != t for t in self.indices)
+                or len(set(self.indices)) != len(self.indices)):
+            raise ValueError('Invalid Index list')
         self.list_context = self._list_context()
         self.sound = sound if sound is not None else AlertSound() if not mock and only is None else None
         self.alerts = AlertEngine(RuntimePaths(runtime).alerts_db, self.calendar, sound=self.sound) if only is None else None
@@ -110,7 +126,9 @@ class Workbench:
                 'scope_known': True, 'sound': {'enabled': False, 'error': None, 'playing': []}, 'error': None}
 
     def focus_classifications(self, tickers):
-        rows = {row['symbol'].removesuffix('.US'): row for row in self.list_snapshot(self.workspace.date)['rows']} if self.has_snapshot(self.workspace.date) else {}
+        value = self.workspace.date
+        snapshot = self.list_snapshot(value, extra=tickers) if self.has_snapshot(value) else {'rows': []}
+        rows = {row['symbol'].removesuffix('.US'): row for row in snapshot['rows']}
         return {ticker: focus_classification(rows.get(ticker, {}), self.preferences) for ticker in tickers}
 
     def _list_context(self):
@@ -122,17 +140,23 @@ class Workbench:
         value = self.workspace.date
         if not self.has_snapshot(value):
             return
-        tracked = workspace_scope(self.workspace.root, value)
-        snapshot = self.snapshot(value)
         if self.daily_path.is_file():
-            updated = await asyncio.to_thread(enrich_snapshot, self.daily_path, snapshot, self.calendar,
-                                             tracked_tickers=tracked,
-                                             log_path=self.runtime / 'invalid_ohlc.jsonl')
-            if updated != snapshot:
-                atomic_json(self.workspace.root / value / 'scan.json', updated)
-                self.snapshot_cache.pop(value, None)
+            await self.enrich_lists(value, workspace_scope(self.workspace.root, value))
         if self.workspace.date == value:
             self.workspace.reclassify(self.list_snapshot(value), self.preferences)
+
+    async def enrich_lists(self, value, tracked, *, research_add=None):
+        snapshot = self.snapshot(value)
+        updated = await asyncio.to_thread(enrich_snapshot, self.daily_path, snapshot, self.calendar,
+                                          tracked_tickers=tracked, log_path=self.runtime / 'invalid_ohlc.jsonl')
+        if research_add:
+            ticker = normalize_ticker(research_add['ticker'])
+            self.check_research_add(research_add, ticker, self.list_state())
+            if ticker + '.US' not in updated['feature_scope']:
+                raise ValueError('Daily features unavailable for this recommendation')
+        if updated != snapshot:
+            atomic_json(self.workspace.root / value / 'scan.json', updated)
+            self.snapshot_cache.pop(value, None)
 
     def earnings_changed(self):
         self.earnings_day = datetime.fromtimestamp(self.additional.now(), ET).date()
@@ -163,6 +187,8 @@ class Workbench:
             if self.only:
                 wanted = {symbol if symbol.endswith('.US') else symbol + '.US' for symbol in self.only}
                 tickers = [ticker for ticker in tickers if ticker.symbol in wanted]
+            if self.only is None and not self.mock:
+                self.market.update_indices([index_symbol(t) for t in self.indices])
             self.market.update_tickers(tickers)
         self.refresh_alert_scope()
         self.refresh_list_quotes()
@@ -192,7 +218,9 @@ class Workbench:
             self.refresh_alert_scope()
             self.refresh_list_quotes()
             self.run_id = uuid.uuid4().hex
-            self.focus = (self.symbols[0] if self.symbols else '', self.focus[1])
+            first = next(iter(self.symbols), '')
+            self.focus = first, ('1d' if mode == 'scan' and first.startswith('index:') else
+                                 '5m' if mode == 'monitor' and self.focus[1] == '1d' else self.focus[1])
             return self.list_state()
         finally:
             self.switching = False
@@ -229,8 +257,9 @@ class Workbench:
 
         if not self.mock and self.only is None and not self.snapshot_tasks:
             directory = RuntimePaths(self.runtime).snapshots_dir
+            collect = partial(market_snapshot, schwab=self.schwab, instance_id=self.instance_id)
             self.snapshot_tasks.append(asyncio.create_task(
-                publish_snapshot(directory / 'market.json', market_snapshot, self.market)))
+                publish_snapshot(directory / 'market.json', collect, self.market)))
             if self.schwab:
                 self.snapshot_tasks.append(asyncio.create_task(
                     publish_snapshot(directory / 'holdings.json', holdings_snapshot, self.schwab)))
@@ -241,10 +270,16 @@ class Workbench:
         return self.pipeline_task
 
     async def prepare_massive(self):
-        if self.review_task:
-            await asyncio.shield(self.review_task)
         await self.pipeline.run(on_publish=self.scan_published, on_daily=self.daily.refresh)
-        self.massive_target = date.fromisoformat(self.pipeline.state()['target_date'])
+        state = self.pipeline.state()
+        self.massive_target = date.fromisoformat(state['target_date'])
+        if (state['ready'] and self.scan_history and self.runtime.resolve() == alpaca.ROOT.parent
+                and alpaca.main_checkout()
+                and self.workspace.date == state['features']['date'] and self.has_snapshot(self.workspace.date)
+                and not self.snapshot(self.workspace.date)['mock']):
+            orders = self.workspace.data['orders']
+            symbols = set(orders['discover']) | set(orders['focus'])
+            self.scan_history.prepare(symbols, self.massive_target)
         if self.review:
             await self.run_review(self.review.prepare, self.massive_target)
 
@@ -257,11 +292,6 @@ class Workbench:
             self.review.more = False
             self.review.changed()
 
-    async def review_page(self):
-        interval = self.review.next_interval()
-        if interval:
-            await self.review.fill_page(interval, self.pipeline._fetch_json)
-
     def schedule_massive(self):
         minute = int(time.time()) // 60
         if minute != self.massive_minute:
@@ -272,8 +302,9 @@ class Workbench:
             self.review_task.result()
             self.review_task = None
         if (self.review and self.review_task is None and self.pipeline_task.done() and not self.review.error
-                and self.review.target and self.review.more and not self.pipeline.request_delay()):
-            self.review_task = asyncio.create_task(self.run_review(self.review_page))
+                and self.review.target and self.review.more
+                and not (self.scan_history and self.scan_history.task and not self.scan_history.task.done())):
+            self.review_task = asyncio.create_task(self.run_review(self.review.fill_next))
 
     def scan_published(self, *_):
         # reload follows a new day only when the user was already following latest.
@@ -332,6 +363,10 @@ class Workbench:
             self.pipeline_task.cancel()
             await asyncio.gather(self.pipeline_task, return_exceptions=True)
             self.pipeline_task = None
+        if self.scan_history and self.scan_history.task:
+            self.scan_history.stop.set()
+            self.scan_history.task.cancel()
+            await asyncio.gather(self.scan_history.task, return_exceptions=True)
         if self.review_task:
             self.review_task.cancel()
             await asyncio.gather(self.review_task, return_exceptions=True)
@@ -375,7 +410,7 @@ class Workbench:
                 self.run_id = uuid.uuid4().hex
         return self.snapshot_cache[value][1]
 
-    def list_snapshot(self, value):
+    def list_snapshot(self, value, *, extra=()):
         snapshot = self.snapshot(value)
         if value != self.workspace.date:
             return snapshot
@@ -383,13 +418,14 @@ class Workbench:
         rows = {row['symbol']: row for row in snapshot['rows']}
         symbols = {symbol for symbol, row in rows.items() if row.get('candidate')}
         symbols.update(ticker + '.US' for ticker in self.workspace.data['statuses'])
+        symbols.update(ticker + '.US' for ticker in extra)
         for symbol in sorted(symbols):
             event = self.additional.next_earnings(symbol, today.isoformat())
             rows[symbol] = {**rows.get(symbol, {'symbol': symbol, 'candidate': False}),
                             'days_to_earnings': days_to_earnings(event['date'] if event else None, today)}
         return {**snapshot, 'rows': list(rows.values())}
 
-    def scan_board(self, value=None):
+    def scan_board(self, value=None, *, holdings=()):
         value = value or self.selected_date
         if not self.has_snapshot(value):
             return []
@@ -401,11 +437,14 @@ class Workbench:
         rows = {row['symbol']: row for row in snapshot['rows']}
         priority = {ticker: index for index,ticker in enumerate(data.get('discover_order', []))}
         pins = {ticker: index for index, ticker in enumerate(data.get('pinned', []))}
+        blocked = {symbol.removesuffix('.US') for symbol in holdings}
         result = []
         for group, members in view.as_dict()['lists'].items():
             for index, ticker in enumerate(members):
                 symbol = ticker + '.US'
-                state = view.statuses.get(ticker, {})
+                state = view.statuses[ticker]
+                if blocked and automatic_underlying(ticker, state, value) in blocked:
+                    continue
                 result.append({**rows.get(symbol, {}), **state, 'symbol': symbol, 'ticker': ticker,
                                'status': group, 'order_index': index, 'discover_priority': priority.get(ticker),
                                'pinned': ticker in pins, 'pin_index': pins.get(ticker),
@@ -434,8 +473,99 @@ class Workbench:
         if mode == 'review':
             return sorted(self.review.symbols)
         if mode == 'monitor':
-            return self.market.symbols if self.market else []
-        return [row['symbol'] for row in self.scan_board()]
+            if not self.market:
+                return []
+            return list(dict.fromkeys([t.symbol for t in self.market.tickers] + self.market.holdings_symbols + list(self.index_targets())))
+        holdings = self.holding_symbols()
+        board = self.scan_board(holdings=holdings)
+        research = self.scan_research(board, holdings, charts_only=True)
+        return list(dict.fromkeys(row['symbol'] for row in board + (research['rows'] if research else []))) + list(self.index_targets())
+
+    def index_targets(self):
+        if not self.market or self.only is not None or self.mock:
+            return {}
+        # Keep reference charts distinct even when the same ETF is also held or in Focus.
+        return {'index:' + t: index_symbol(t) for t in self.indices}
+
+    def index_board(self, mode, now):
+        rows = []
+        for i, (key, symbol) in enumerate(self.index_targets().items()):
+            row = dict(symbol=key, ticker=key[6:], status='index', section='index', order_index=i)
+            if mode == 'monitor':
+                row['quote'] = self.market.quote(symbol, now)
+            else:
+                bars = self.market.charts.closed(symbol, '1d')[1]
+                cutoff = self.index_cutoff()
+                if bars and bars[-1]['time'] >= cutoff:
+                    row['close'] = next((b['close'] for b in reversed(bars) if b['time'] == cutoff), None)
+            rows.append(row)
+        return rows
+
+    def index_cutoff(self):
+        return int(datetime.fromisoformat(self.selected_date).replace(tzinfo=ET).timestamp())
+
+    def index_target(self, key):
+        symbol = self.index_targets().get(key)
+        if not symbol:
+            raise ValueError('Ticker is outside Index list')
+        return symbol
+
+    def index_view(self, key, tf, mode, revisions=None, *, only=False):
+        symbol = self.index_target(key)
+        if mode == 'monitor':
+            return {**self.market.view(symbol, tf, revisions, only=only), 'symbol': key,
+                    'run_id': self.run_id, 'history_id': self.history_id(mode)}
+        if tf not in ('1d', *INTRADAY):
+            raise ValueError('Invalid Index period')
+        periods = (tf,) if only or tf == '1d' else ('1d', tf)
+        parts = {period: self.index_part(symbol, period, (revisions or {}).get(period)) for period in periods}
+        return self.scan_view(key, tf, self.selected_date, parts)
+
+    def index_part(self, symbol, tf, known_revision):
+        revision, bars, base, _ = self.market.charts.closed(symbol, tf)
+        grid = self.calendar.grid(date.fromisoformat(self.selected_date), tf)
+        if not grid:
+            raise ValueError('Invalid Index session')
+        cutoff = grid[-1][0]
+        chart = dict(revision=revision, active=None, indicator_preview={},
+                     **({'volume_mode': 'shares'} if volume_mode(symbol) == 'shares' else {}))
+        if known_revision != revision:
+            chart['bars'] = [b for b in bars if b['time'] <= cutoff]
+            chart['indicators'] = {name: [p for p in series if p['time'] <= cutoff]
+                                   for name, series in base['series'].items()}
+        warning = None if any(b['time'] == cutoff for b in reversed(bars)) else 'Index history unavailable for this date'
+        return chart, None, warning
+
+    def holding_symbols(self):
+        now = int(self.market.now()) if self.market else int(time.time())
+        return [row['symbol'] for row in self.schwab.portfolio_rows(now)
+                if not self.sold_candidate(row)] if self.schwab else []
+
+    def scan_research(self, board, holdings, *, charts_only=False):
+        if self.only is not None or self.scan_mock:
+            return None
+        value = self.selected_date
+        current = value == self.workspace.date
+        publication = published_research(RuntimePaths(self.runtime).research_dir, self.calendar, value, current)
+        ready = self.has_snapshot()
+        if current and not ready:
+            board = [dict(state, symbol=ticker + '.US') for ticker, state in self.workspace.data['statuses'].items()]
+        rows = self.snapshot()['rows'] if ready and not charts_only else []
+        version = f'{value}/{self.run_id}/{self.workspace.path.stat().st_mtime_ns}' if current and ready else ''
+        return project_research(publication, board, rows, holdings, version, current and ready)
+
+    @staticmethod
+    def check_research_add(payload, ticker, state):
+        research = state.get('research')
+        token = payload['research']
+        eligible = {row['source'] for row in research['rows'] if row['ticker'] == ticker and row['can_add']} if research else set()
+        if (not research or not state['editable'] or not isinstance(token, dict)
+                or token.get('version') != research['version']
+                or not any(r['run_id'] == token.get('run_id') and r['source'] == token.get('source')
+                           for r in research['reports'])
+                or token.get('source') not in eligible):
+            raise ValueError('Research or list changed. Check the current recommendation.')
+        return 'GPT' if 'GPT' in eligible else token['source']
 
     @property
     def scan_mock(self):
@@ -457,18 +587,31 @@ class Workbench:
                     'review': self.review.list_state()}
         massive = self.pipeline.state() if self.pipeline else None
         now = int(self.market.now()) if self.market else int(time.time())
-        holding_symbols = [row['symbol'] for row in self.schwab.portfolio_rows(now)
-                           if not self.sold_candidate(row)] if self.schwab else []
+        holding_symbols = self.holding_symbols()
+        board = self.focus_board() if mode == 'monitor' else self.scan_board(holdings=holding_symbols)
+        research = self.scan_research(board, holding_symbols) if mode == 'scan' else None
+        history = self.scan_history if mode == 'scan' and not self.scan_mock else None
+        if history:
+            history.refresh()
         current_scan = mode == 'scan' and self.selected_date == self.workspace.date and not self.scan_mock
         quote_status = self.market.quote_status() if self.market and (mode == 'monitor' or current_scan) else {}
-        return {'board': self.focus_board() if mode == 'monitor' else self.scan_board(),
+        if mode == 'monitor' and (warnings := quote_status.get('quote_warnings')):
+            warnings.update({key: warnings[symbol] for key, symbol in self.index_targets().items() if symbol in warnings})
+        return {'board': board, **({'research': research} if research else {}),
+                'index_rows': self.index_board(mode, now) if self.market and self.only is None and not self.mock else None,
                 'mode': self.market.mode if mode == 'monitor' and self.market else mode, 'app_mode': mode,
                 'run_id': self.run_id, 'history_id': history_id,
                 **({'daily_revision': self.daily.revision} if mode == 'scan' else {}),
+                **({'intraday_revision': history.revision,
+                    'intraday_loading': bool(history.task and not history.task.done()),
+                    'intraday_error': history.error} if history else {}),
                 'editable': self.only is None and (mode == 'monitor' or (self.has_snapshot() and self.selected_date == self.workspace.date)),
                 'workspace_error': self.workspace.error, 'date': self.workspace.date if mode == 'monitor' else self.selected_date,
+                'focus_sections': self.workspace.focus_sections() if mode == 'monitor' or self.selected_date == self.workspace.date else [],
                 'dates': sorted((p.parent.name for p in self.workspace.root.glob('*/scan.json')), reverse=True),
-                'preferences': self.preferences, 'mock': self.scan_mock if mode == 'scan' else False,
+                'preferences': {**self.preferences, 'tags': [
+                    {k: v for k, v in tag.items() if k != 'filters'} for tag in self.preferences['tags']]},
+                'mock': self.scan_mock if mode == 'scan' else False,
                 'massive': massive,
                 **quote_status,
                 'earnings_warning': current_scan and self.has_snapshot() and self.earnings_warning(),
@@ -497,12 +640,18 @@ class Workbench:
             if source != 'review' or symbol not in self.review.symbols or timeframe not in INTRADAY:
                 raise ValueError('Invalid Review selection')
             self.review.keep_active(symbol, timeframe)
+        elif symbol.startswith('index:'):
+            target = self.index_target(symbol)
+            if self.mode == 'monitor':
+                self.market.select(target, timeframe)
+            elif timeframe != '1d':
+                raise ValueError('Index in Scan supports Daily only')
         elif self.mode == 'monitor':
             if symbol not in self.symbols:
                 raise ValueError('Ticker is outside this Monitor workspace')
             self.market.select(symbol, timeframe)
-        elif symbol not in self.symbols:
-            raise ValueError('Ticker is outside this Scan workspace')
+        elif symbol not in self.symbols or timeframe not in ('1d', *INTRADAY):
+            raise ValueError('Invalid Scan selection')
         self.focus = symbol, timeframe
 
     def trade_reference(self, symbol):
@@ -518,24 +667,28 @@ class Workbench:
                 'release_at': session[1] - 1800 if session else None}
 
     def view(self, symbol, tf, revisions=None, source='watchlist'):
+        if symbol.startswith('index:'):
+            return self.index_view(symbol, tf, self.mode, revisions)
         if self.mode == 'monitor':
             return {**self.market.view(symbol, tf, revisions), 'app_mode': self.mode, 'run_id': self.run_id,
                     'history_id': self.history_id('monitor'),
                     **({'trade_reference': self.trade_reference(symbol)} if tf != '1d' else {})}
         value = self.selected_date
-        return self.scan_view(symbol, tf, value, self.daily.chart(symbol, value, self.daily.revision, (revisions or {}).get('1d')))
+        part = self.daily.chart(symbol, value, self.daily.revision, (revisions or {}).get('1d'))
+        return self.scan_view(symbol, tf, value, {'1d': part})
 
-    def scan_view(self, symbol, tf, value, part):
-        chart, summary, warning = part
+    def scan_view(self, symbol, tf, value, parts):
+        summary = parts['1d'][1] if '1d' in parts else None
+        warnings = {period: part[2] for period, part in parts.items() if part[2]}
         return {'symbol': symbol, 'timeframe': tf, 'app_mode': 'scan', 'mode': 'scan', 'mock': self.scan_mock,
                 'date': value, 'run_id': self.run_id, 'history_id': f'{self.instance_id}/scan/{value}', 'server_time': int(time.time()),
-                'charts': {'1d': chart}, **({'summary': summary} if summary is not None else {}),
-                'status': {'stage': 'loading' if warning else 'full', 'errors': [],
-                           'warnings': {'1d': warning} if warning else {}},
+                'charts': {period: part[0] for period, part in parts.items()},
+                **({'summary': summary} if summary is not None else {}),
+                'status': {'stage': 'loading' if '1d' in warnings else 'full', 'errors': [], 'warnings': warnings},
                 'quote': self.scan_quote(symbol)}
 
     def scan_quote(self, symbol):
-        if (self.selected_date != self.workspace.date or self.mock or not self.market or
+        if (symbol.startswith('index:') or self.selected_date != self.workspace.date or self.mock or not self.market or
                 symbol not in self.market.quotes.all_symbols):
             return {'regular': None, 'extended': {}, 'latest': None,
                     'connection_health': 'OFFLINE', 'error': None}
@@ -545,15 +698,47 @@ class Workbench:
         return self.additional.info(symbol)
 
     async def list_action(self, payload):
+        if payload.get('action') == 'batch':
+            return await apply_batch(self, payload)
+        research = 'research' in payload
+        if research and (self.mode != 'scan' or payload['action'] != 'add' or payload.get('list_name') != 'focus'
+                         or 'section' in payload):
+            raise ValueError('Research only supports adding to Focus from Scan')
         if self.mode == 'review':
             action = payload['action']
-            if action not in ('lookup', 'add'):
+            if payload.get('list_name') == 'index' or action not in ('lookup', 'add'):
                 raise ValueError('Review lists only accept search additions')
             candidate = self.review.search(payload['ticker'], target_date(self.calendar), add=action == 'add')
             return candidate if action == 'lookup' else self.list_state()
-        if not self.list_state()['editable']:
+        state = self.list_state()
+        if not state['editable']:
             raise ValueError('List editing unavailable for this session')
         action = payload['action']
+        if payload.get('list_name') == 'index':
+            if self.only is not None or self.mock or self.scan_mock or not self.market:
+                raise ValueError('Index editing unavailable')
+            ticker = normalize_ticker(payload['ticker'])
+            if action in ('lookup', 'add'):
+                context = self.mode, self.run_id, self.selected_date
+                info = ({'name': 'Nasdaq Composite'} if ticker == 'IXIC'
+                        else await self.market.broker.validate_ticker(ticker))
+                if context != (self.mode, self.run_id, self.selected_date):
+                    raise ValueError('Index session changed')
+                if action == 'lookup':
+                    return {'ticker': ticker, 'name': info['name']}
+            elif action not in ('remove', 'move') or ticker not in self.indices:
+                raise ValueError('Invalid Index action')
+            updated = [t for t in self.indices if t != ticker]
+            if action != 'remove':
+                index = payload['index'] if action == 'move' else 0
+                if type(index) is not int or not 0 <= index <= len(updated):
+                    raise ValueError('Invalid Index position')
+                updated.insert(index, ticker)
+            atomic_json(self.index_path, updated)
+            self.indices = updated
+            self.market.update_indices([index_symbol(t) for t in updated])
+            self.run_id = uuid.uuid4().hex
+            return self.list_state()
         if action in ('pin', 'pin_move'):
             ticker = normalize_ticker(payload['ticker'])
             if action == 'pin':
@@ -580,7 +765,15 @@ class Workbench:
             if section not in sections:
                 raise ValueError('Unknown setup section')
             existing = self.workspace.section(ticker)
-            self.workspace.add_ticker(ticker, target, classification=self.focus_classifications([ticker])[ticker])
+            if research:
+                source = self.check_research_add(payload, ticker, state)
+                if existing is None:
+                    # The first save and its synchronous reclassification must see the same features.
+                    await self.enrich_lists(self.selected_date, [ticker], research_add=payload)
+            classification = self.focus_classifications([ticker])[ticker]
+            if research:
+                classification['research_source'] = source
+            self.workspace.add_ticker(ticker, target, classification=classification)
             if target == 'focus' and section != 'unclassified' and existing not in ('discover', 'excluded'):
                 self.workspace.move_ticker(ticker, section, 0)
         elif action == 'hide':
@@ -622,12 +815,25 @@ class Workbench:
                 raise ValueError('Alerts are disabled for symbol-subset sessions')
             action = payload.get('action')
             self.refresh_alert_scope()
+            if action == 'merge' or 'expected' in payload:
+                if (payload.get('mode') != self.mode or self.switching or self.mock or
+                        self.mode == 'scan' and (self.selected_date != self.workspace.date or self.scan_mock)):
+                    raise ValueError('Alert mode changed or unavailable')
+                symbol = symbol_key(payload['symbol'])
+                if action == 'merge':
+                    return self.alerts.merge(symbol, payload['price'], payload['expected'],
+                                             focus_only=payload.get('focus_only'),
+                                             reactivate=payload.get('reactivate', False))
+                rows = self.alerts.by_symbol.get(symbol, [])
+                if (action not in ('create', 'rearm') or rows != payload['expected'] or action == 'create' and rows or
+                        action == 'rearm' and (len(rows) != 1 or rows[0]['id'] != payload['id'])):
+                    raise ValueError('Alert set changed')
             if action == 'create':
                 if payload.get('mode') != self.mode:
                     raise ValueError('Alert creation belongs to a previous mode')
                 symbol = symbol_key(payload['symbol'])
                 scan = self.mode == 'scan'
-                if scan and symbol not in self.symbols:
+                if scan and not any(row['symbol'] == symbol for row in self.scan_board()):
                     raise ValueError('Choose a Scan chart')
                 self.alerts.create(symbol, payload['price'], focus_only=scan)
             elif action == 'rearm':
@@ -682,10 +888,11 @@ class Workbench:
                     self.generating = False
             return self.list_state()
         if resource == 'preferences':
-            updated = validate_preferences(deepcopy(payload))
-            self.preferences_path.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + '\n')
+            if set(payload) != {'activeList', 'sort'}:
+                raise ValueError('Only list and sort can be changed')
+            updated = {**self.preferences, **validate_display(payload)}
+            atomic_json(self.preferences_path, updated)
             self.preferences = updated
-            await self.prepare_lists()
             return self.list_state()
         raise ValueError('Unknown action')
 
@@ -711,9 +918,6 @@ class Workbench:
             mode = query.get('mode', [self.mode])[0]
             self.check_mode(mode)
             return self.list_state(mode)
-        if path == '/v1/filter-catalog':
-            from .preferences import CATALOG
-            return CATALOG
         if path == '/v1/chart':
             return await self.read_chart(query)
         if self.mode == 'monitor':
@@ -732,10 +936,21 @@ class Workbench:
             if tf != '1d' and tf not in INTRADAY:
                 raise ValueError('Invalid Review selection')
             return await self.review.view(symbol, tf, only=only)
+        if symbol.startswith('index:'):
+            return self.index_view(symbol, tf, mode, only=only)
         if mode == 'monitor':
             if 'limit' not in query and mode == self.mode and not only:
                 return self.view(symbol, tf)
             return {**self.market.view(symbol, tf, only=only), 'run_id': self.run_id, 'history_id': self.history_id(mode)}
         value = self.selected_date
-        part = await asyncio.to_thread(self.daily.chart, symbol, value, self.daily.revision)
-        return self.scan_view(symbol, '1d' if tf == '1d' else '5m', value, part)
+        if tf != '1d' and tf not in INTRADAY:
+            raise ValueError('Invalid Scan selection')
+        reads = {}
+        if tf == '1d' or not only:
+            reads['1d'] = asyncio.to_thread(self.daily.chart, symbol, value, self.daily.revision)
+        if tf != '1d' and self.scan_history and not self.scan_mock:
+            history = self.scan_history
+            history.refresh()
+            reads[tf] = asyncio.to_thread(history.chart, symbol, value, tf, history.revision)
+        parts = await asyncio.gather(*reads.values())
+        return self.scan_view(symbol, tf, value, dict(zip(reads, parts)))

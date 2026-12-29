@@ -40,7 +40,7 @@ export class DailyChartView {
         document.addEventListener('keydown', event => {
             if (event.isComposing || event.target.closest('input,textarea,select,[contenteditable]'))
                 return;
-            if (this.previewing && ['Backspace', 'Delete'].includes(event.key)) {
+            if (this.isPreviewing && ['Backspace', 'Delete'].includes(event.key)) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 return;
@@ -56,7 +56,7 @@ export class DailyChartView {
         document.addEventListener('visibilitychange', () => { if (document.hidden)
             this.restore(); });
     }
-    get isPreviewing() { return this.previewing; }
+    get isPreviewing() { return this.previewing || this.panel.comparing; }
     attached(parameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => { }; }
     update(closed) {

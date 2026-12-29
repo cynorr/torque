@@ -62,11 +62,13 @@ export type Point = {
 export type AppMode = 'scan' | 'monitor' | 'review';
 export type SelectionSource = 'watchlist' | 'holdings' | 'review';
 export type ChartData = {
+    as_of?: number;
     revision: number;
     bars?: Row[];
     indicators?: Record<string, Point[]>;
     active: Row | null;
     indicator_preview: Record<string, Point>;
+    volume_mode?: 'turnover' | 'shares';
     window?: { page: number; offset: number; total: number };
 };
 export type QuoteValue = {

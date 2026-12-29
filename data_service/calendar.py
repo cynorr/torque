@@ -8,7 +8,7 @@ import exchange_calendars as xcals
 
 ET = ZoneInfo('America/New_York')
 UTC = timezone.utc
-PERIODS = {'5m': 5, '15m': 15, '30m': 30, '1h': 60, '1d': 0}
+PERIODS = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '1d': 0}
 PHASES = ('1d', '5m', '15m', '30m')
 INTRADAY = (*PHASES[1:], '1h')
 

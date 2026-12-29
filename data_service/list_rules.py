@@ -2,14 +2,15 @@
 from copy import deepcopy
 import math
 
+from .additional_info.etfs import FUNDS
 from .preferences import tag_role
-from .workspace import is_hidden, migrate_workspace
+from .workspace import is_hidden, migrate_workspace, prune_focus_sections
 
 NEGATIVE_ROLES = ('earnings', 'broken', 'extended', 'under50')
 
 
 def matches_filters(row, filters):
-    """Same inclusive bounds / explicit exclusive maximum as UI filters.ts."""
+    """Active bounds are inclusive unless maxExclusive is set."""
     for key, rule in filters.items():
         if not any(bound in rule for bound in ('min', 'max', 'values')):
             continue
@@ -43,6 +44,11 @@ def focus_classification(row, preferences):
     matched = matched_tags(row, preferences['tags'])
     return {'tags': [tag['id'] for tag in matched],
             'section': next((tag['id'] for tag in matched if tag_role(tag) == 'setup'), 'unclassified')}
+
+
+def automatic_underlying(ticker, state, day):
+    if state['status'] == 'discover' and state.get('manual_discover_date') != day:
+        return FUNDS.get(ticker, {}).get('underlying')
 
 
 def apply_rules(workspace, snapshot, preferences, selected_date=None):
@@ -80,6 +86,7 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
         manual_focus = state.get('status') == 'focus' and state.get('manual_focus_date') == selected_date
 
         if negative and not manual_focus and ticker not in manual_discover:
+            state.pop('research_source', None)
             state.update(status='excluded', section=negative)
             state.pop('excluded_at', None)
             state.pop('manual_section_date', None)
@@ -98,6 +105,11 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
         else:
             state.setdefault('status_at', selected_date)
 
+    # Use final membership (including all exclusions), never the parent's ADR or rank.
+    for ticker in candidates & states.keys():
+        if automatic_underlying(ticker, states[ticker], selected_date) in states:
+            del states[ticker]
+
     # Moved/new members lead their section; unchanged members retain manual order.
     orders = {}
     for status in ('discover', 'focus', 'excluded'):
@@ -110,4 +122,5 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
     result['orders'] = orders
     result['pinned'] = [ticker for ticker in result['pinned'] if ticker in states and
                         (previous_states.get(ticker, {}).get('status') in (None, states[ticker].get('status')))]
+    prune_focus_sections(result)
     return result

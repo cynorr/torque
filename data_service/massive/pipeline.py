@@ -1,4 +1,4 @@
-"""Prepare Massive data and share the request cadence with Review."""
+"""Prepare Massive Daily data, splits and Scan features."""
 from __future__ import annotations
 
 import asyncio
@@ -39,9 +39,9 @@ async def complete_thread(function, *args, **kwargs):
 class RequestFailure(Exception):
     """Safe request failure; carries no URL, request headers, or response body."""
 
-    def __init__(self, message, *, retryable=False, status=None):
+    def __init__(self, message, *, retryable=False):
         super().__init__(message)
-        self.retryable, self.status = retryable, status
+        self.retryable = retryable
 
 
 class MassivePipeline:
@@ -145,9 +145,6 @@ class MassivePipeline:
                     raise
                 await asyncio.sleep(delay)
 
-    def request_delay(self):
-        return max(0.0, REQUEST_INTERVAL - (time.monotonic() - self._last_request))
-
     async def _request_json(self, url):
         if self._token is None:
             try:
@@ -156,7 +153,7 @@ class MassivePipeline:
                 raise RequestFailure('Massive credentials unavailable or invalid') from None
         if self.session is None or self.session.closed:
             self.session = create_session(60)
-        delay = self.request_delay()
+        delay = REQUEST_INTERVAL - (time.monotonic() - self._last_request)
         if delay > 0:
             await asyncio.sleep(delay)
         self._last_request = time.monotonic()
@@ -164,7 +161,7 @@ class MassivePipeline:
             async with self.session.get(url, headers={'Authorization': f'Bearer {self._token}', 'Accept': 'application/json'},
                                         proxy=proxy_url(), allow_redirects=False) as response:
                 if response.status != 200:
-                    raise RequestFailure(f'Massive HTTP {response.status}', status=response.status,
+                    raise RequestFailure(f'Massive HTTP {response.status}',
                                          retryable=response.status == 429 or response.status >= 500)
                 body = await response.read()
             return await asyncio.to_thread(json.loads, body)

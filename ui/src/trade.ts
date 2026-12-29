@@ -116,7 +116,7 @@ export class TradeController {
     private activeLine?: TradeLine;
     onLineSelect?: () => void;
     private rulerScale = quantityScale(0, 1);
-    constructor(panels: Panel[], private appMode: () => string, private notify?: (notice: TradeNotice) => void) {
+    constructor(private panels: Panel[], private appMode: () => string, private notify?: (notice: TradeNotice) => void) {
         const intraday = panels.find(panel => !panel.daily)!;
         const scale = intraday.chart.priceScale('right');
         let restoreAuto = false;
@@ -506,8 +506,9 @@ export class TradeController {
     render() {
         const snapshot = this.state;
         const visible = this.appMode() === 'monitor' && snapshot !== null;
+        const comparing = this.panels.some(panel => panel.comparing);
         const ask = numeric(this.quote.ask), bid = numeric(this.quote.bid);
-        const showQuotes = visible && ask != null && ask > 0 && bid != null && bid > 0;
+        const showQuotes = visible && !comparing && ask != null && ask > 0 && bid != null && bid > 0;
         $('trade-quotes').hidden = !showQuotes;
         $('intraday-last-price').hidden = showQuotes;
         const ticket = $('trade-ticket');

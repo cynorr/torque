@@ -1,6 +1,6 @@
 # 公司、行业、市值及财报
 
-- **Backend** `data_service/additional_info/service.py` · `data_service/additional_info/nasdaq.py`
+- **Backend** `data_service/additional_info/service.py` · `data_service/additional_info/nasdaq.py` · `data_service/additional_info/etfs.py`
 - **Frontend** `ui/src/additional-info.ts`
 - **Verify** `tests/test_additional_info.py` · `tests/test_additional_info_integration.py` · `ui/tests/additional-info.test.mjs`
 
@@ -19,7 +19,8 @@ Workbench 安排核心任务后独立调度 `AdditionalInfo.run`，不阻塞启�
 - 公司资料：[Nasdaq Screener 整表](https://api.nasdaq.com/api/screener/stocks?tableonly=true&download=true)。每次一份完整响应，使用 `symbol / name / sector / industry / marketCap`，保留整个原始行；country、ipoyear 等不参与当前功能。
 - 财报：[Nasdaq Earnings Calendar](https://www.nasdaq.com/market-activity/earnings)，接口为 `https://api.nasdaq.com/api/calendar/earnings?date=YYYY-MM-DD`。每次获取某日整个市场，不逐 ticker 查询。保留 EPS、预测 EPS、surprise、财政季度、报告时段等原始字段，本期只显示日期。
 - 两者都是 Nasdaq 网站使用的公开接口，允许 schema 变化或请求失败。全响应校验成功才提交；失败记录在独立状态中。资料缓存及财报覆盖提示按本节显示语义处理。
-- Screener 不覆盖所有证券，尤其 ETF。未覆盖直接留空，不做额外补足。Nasdaq Trader Symbol Directory 仅用于既有 ETF 筛查，不能用 Screener 的出现/缺席推断 ETF。
+- [人工 Scan 白名单](massive.md#人工-scan-etf-白名单)复用名称和分类栏，显示主题，杠杆品种显示每日倍数、类别和底层。名称悬停显示核验日期与发行方来源。只读静态资料，不日更，不显示公司市值或财报，不继承正股财报。
+- 其余证券按 Screener 和财报缓存显示，缺失留空。不能从 Screener 是否覆盖推断 ETF 身份。
 - 财报未来日期可能是预估，并非公司已确认日期；界面提示和 tooltip 保留这一含义。[Nasdaq 说明](https://www.nasdaq.com/market-activity)。查询未来 120 天不保证每家公司已有下一次事件。
 
 ## Python 处理
@@ -59,7 +60,7 @@ Daily 显示可空公司名和精简分类；公司名在 symbol 右侧底部对
 
 长公司名、分类和财报文字单行省略；财报优先省略说明文字，保留天数。tooltip 提供完整文本、实际日期及数据更新时间。字段缺失保持空白，不显示缺失警告，不阻碍现有图表。
 
-刷新失败且超过来源自己的刷新周期时，在仍显示的公司资料、市值或财报日期旁提供局部 [Warning](../shared/ui-primitives.md#warning)。公司资料用整表成功时间，财报用当前显示事件对应日期的成功时间。财报重试期间，已更新日期的提示解除。当天 Scan 的财报筛选范围内若有日期因刷新失败而未确认，Filters 旁显示一处财报覆盖提示；按当前财报 Tag 条件判断，读取原缓存继续分类。诊断接口与后台日志区分在收到响应头之前超时（含连接阶段）和读取响应正文超时。
+刷新失败且超过来源自己的刷新周期时，在仍显示的公司资料、市值或财报日期旁提供局部 [Warning](../shared/ui-primitives.md#warning)。公司资料用整表成功时间，财报用当前显示事件对应日期的成功时间。财报重试期间，已更新日期的提示解除。当天 Scan 的财报筛选范围内若有日期因刷新失败而未确认，Scan 导航区显示一处财报覆盖提示；按当前财报 Tag 条件判断，读取原缓存继续分类。诊断接口与后台日志区分在收到响应头之前超时（含连接阶段）和读取响应正文超时。
 
 ## 接口与独立刷新
 

@@ -78,6 +78,8 @@ def create_app(service, cors_origin=None):
         await ws.prepare(request)
         sockets.add(ws)
         symbol, tf = service.focus
+        if service.mode == 'scan':
+            tf = '1d'
         if service.mode == 'review':
             symbol = ''
         source = 'watchlist'

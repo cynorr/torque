@@ -54,8 +54,10 @@ def fresh(value, now):
 
 
 def spreads(market, symbols, calendar, now):
-    stream = market.get('schwab', {})
-    sample = stamp(market.get('as_of'))
+    return stream_spreads(market.get('schwab', {}), symbols, calendar, now, stamp(market.get('as_of')))
+
+
+def stream_spreads(stream, symbols, calendar, now, sample):
     start = stamp(stream.get('stream_connected_at'))
     last = stamp(stream.get('last_message_at'))
     phase = period(calendar, now)

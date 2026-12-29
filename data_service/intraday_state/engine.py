@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..calendar import ET
-from ..indicators import adr_mdv, preview
+from ..indicators import adr_mdv
 from .volume import VolumeHistory
 
 CONFIG_PATH = Path(__file__).resolve().parents[2] / 'config' / 'intraday-state.json'
@@ -33,10 +33,9 @@ def level(value, low, high):
 
 
 class IntradayState:
-    def __init__(self, charts, *, notify=None, withdraw_focus_adr=None, clock=time.time, config_path=None):
+    def __init__(self, charts, *, notify=None, clock=time.time, config_path=None):
         self.charts, self.calendar, self.now = charts, charts.calendar, clock
         self.config, self.notify = load_config(config_path), notify
-        self.withdraw_focus_adr = withdraw_focus_adr
         self.volume = VolumeHistory(charts)
         self.focus, self.holdings = set(), set()
         self.quotes, self.previous, self.values, self.ranks, self.baselines = {}, {}, {}, {}, {}
@@ -86,7 +85,7 @@ class IntradayState:
         if not quote or not all(quote.get(field) for field in ('open', 'high', 'low')):
             return None
         price = quote['last_price']
-        revision, rows, base, _ = self.charts.closed(symbol, '1d')
+        revision, rows, _, _ = self.charts.closed(symbol, '1d')
         day = datetime.fromtimestamp(now, ET).date()
         cached = self.baselines.get(symbol)
         signature = day, revision
@@ -105,39 +104,20 @@ class IntradayState:
         down_level = level(down, self.config['down_notice'], self.config['down_urgent']) if holding else 0
         state = ('down-urgent' if down_level == 2 else 'down-notice') if down_level else (
                 'up-urgent' if up_level == 2 else 'up-notice' if up_level else 'neutral')
-        indicators = preview(base, self.charts.forming(symbol, '1d', now))
-        distances = {name: price - indicators[name]['value'] for name in ('ema10', 'ema20') if name in indicators}
         return {'role': 'holding' if holding else 'candidate', 'state': state, 'above_open': above,
                 'adr20': adr, 'up_adr': up, 'down_adr': down, 'up_level': up_level, 'down_level': down_level,
-                'price': price, 'timestamp': quote['timestamp'], 'ema_distances': distances}
+                'price': price, 'timestamp': quote['timestamp']}
 
     def update(self, symbol, now):
         if symbol not in self.focus | self.holdings or not self.calendar.is_open(now):
             return
         value = self.price(symbol, now)
         old = self.previous.get(symbol)
-        if value is not None and value['role'] == 'candidate' and self.withdraw_focus_adr and (
-                old is None or value['up_level'] < old['up_level']):
-            self.withdraw_focus_adr(symbol, value['up_level'])
-        if value is not None and old is not None:
-            up = value['up_level'] > old['up_level']
-            down = value['down_level'] > old['down_level']
-            ema = (value['role'] == 'holding' or value['above_open']) and any(
-                old['ema_distances'].get(name, float('inf')) < 0 <= distance
-                for name, distance in value['ema_distances'].items())
-            if down and value['down_level'] == 2:
-                direction, severity = 'down', 2
-            elif up and value['up_level'] == 2:
-                direction, severity = 'up', 2
-            elif down:
-                direction, severity = 'down', 1
-            else:
-                direction, severity = ('up' if up or ema else None), 1
-            if direction:
-                source = ('focus-adr' if value['role'] == 'candidate' else 'adr') if up or down else 'ema'
-                if not self.notify or self.notify(symbol, direction, severity, source=source):
-                    log.info('Intraday State %s %s level=%s price=%.4f up=%.2f down=%.2f', symbol, direction, severity,
-                             value['price'], value['up_adr'], value['down_adr'])
+        if value is not None and old is not None and value['down_level'] > old['down_level']:
+            severity = value['down_level']
+            if not self.notify or self.notify(symbol, 'down', severity, source='adr'):
+                log.info('Intraday State %s down level=%s price=%.4f down=%.2f', symbol, severity,
+                         value['price'], value['down_adr'])
         if value is not None:
             self.previous[symbol] = value
             if self.values.get(symbol, {}).get('state') is None:
@@ -152,7 +132,7 @@ class IntradayState:
                 volumes[key] = self.values[symbol][key]
             else:
                 comparison['level'] = sum(comparison['ratio'] >= threshold for threshold in self.config['volume_levels']) if comparison['ratio'] is not None else 0
-        self.values[symbol] = {key: val for key, val in value.items() if key != 'ema_distances'} | volumes
+        self.values[symbol] = value | volumes
         self.rank(symbol, now)
 
     def rank(self, symbol, now):

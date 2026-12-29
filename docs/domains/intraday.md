@@ -9,8 +9,8 @@
 
 - 这是 symbol 当前状态的监控和描述。颜色持续同步状态，条件变化立即更新；不闪几秒、不锁定当天最高等级，不要求手动关闭或重新设置。
 - 仅使用当前 Regular 行情，后台持续工作，不依赖浏览器或 Scan/Monitor 展示。监控覆盖 Focus、活动 Entry 和当前余仓。具体上游订阅见 [Longbridge 数据要求](longbridge.md)。Discover/Excluded 的 Quote-only 不进入本模块。
-- Focus 与无余仓的活动 Entry 共用 Candidate 状态及 ADR/EMA 自动提醒。Schwab 真实余仓使用 Holding 风险规则。账户行决定该 symbol 的显示位置与行情角色，两种模式共用。
-- 同 symbol 只计算一次，真实余仓优先于 Candidate。当天清仓灰行不发持仓风险声音。按[清仓回归 Focus](watchlist.md#清仓回归-focus)恢复显示的股票重新使用 Candidate、ADR/EMA 和 In Play，角色变化首个有效状态静默，继续沿用当日暂停和按 symbol 去重。
+- Focus 与无余仓的活动 Entry 共用 Candidate 状态。Schwab 真实余仓使用 Holding 风险规则。账户行决定该 symbol 的显示位置与行情角色，两种模式共用。
+- 同 symbol 只计算一次，真实余仓优先于 Candidate。当天清仓灰行不发持仓风险声音。按[清仓回归 Focus](watchlist.md#清仓回归-focus)恢复显示的股票重新使用 Candidate 和 In Play，角色变化首个有效状态静默，继续沿用当日暂停和按 symbol 去重。
 - 当前 Scan Focus 可以显示同一份 Longbridge 状态；Scan 日图仍使用 Massive，不用 Massive 指标或日 K 补充盘中计算。历史 Scan 不展示当前盘中状态。
 - 只描述关注等级，不自动识别 Pivot、确认主升或作清仓指令；不下单、不接 Atomic feature 自动设置，不建设通用策略框架。
 
@@ -20,18 +20,17 @@ ADR20 复用系统最近最多20根完成日 `(H-L)/L×100` 均值，样本截�
 
 - `Up_ADR=((last-low)/low)/a`
 - `Down_ADR=((high-last)/high)/a`
-- open/high/low 与 last 直接取已校验的同源当日 Regular Quote，不等待 SDK Daily 初始化。沿用官方原值，不修正 OHLC 矛盾；EMA preview仍使用SDK Daily。
-- Candidate 的上行状态及 EMA 上穿声音要求 `last>open`；不满足时背景普通，不提升到动态区，继续接收行情以发现恢复。
+- open/high/low 与 last 直接取已校验的同源当日 Regular Quote，不等待 SDK Daily 初始化。沿用官方原值，不修正 OHLC 矛盾。
+- Candidate 的上行状态要求 `last>open`；不满足时背景普通，不提升到动态区，继续接收行情以发现恢复。
 - Holdings 上下行都监控，不使用 open 门槛，回撤状态优先显示。
-- EMA10/20 复用现有日线图表的当前 preview，不冻结成昨日值，不新增另一套公式。
-- 缺当前 Regular Quote开高低/价格或正ADR时，ADR价格状态为空，不当作正常或零；CumVol与LocalVol独立计算、独立显示。首份有效价格状态只建立起点，即使此前已显示量比也不发首次声音；EMA首份preview同样不补报上穿。
+- 缺当前 Regular Quote开高低/价格或正ADR时，ADR价格状态为空，不当作正常或零；CumVol与LocalVol独立计算、独立显示。首份有效价格状态只建立起点，即使此前已显示量比也不发首次声音。
 
 集中参数在 [config/intraday-state.json](../../config/intraday-state.json)，启动读取；修改后重启后台。不新增参数编辑界面。当前默认：
 
 | 参数 | 默认 | 状态 |
 | --- | ---: | --- |
-| up_notice | 0.6 | 浅蓝，上行关注 |
-| up_urgent | 1.0 | 亮蓝白字，上行增强 |
+| up_notice | 0.6 | 上行排序等级 1 |
+| up_urgent | 1.0 | 上行排序等级 2 |
 | down_notice | 0.7 | 浅黄，持仓回撤预警 |
 | down_urgent | 1.0 | 深红白字，持仓回撤紧急 |
 | volume_levels | 1.1 / 2.0 / 3.0 | 三个量能等级 |
@@ -40,13 +39,12 @@ ADR20 复用系统最近最多20根完成日 `(H-L)/L×100` 均值，样本截�
 
 ## 声音与恢复
 
-- 进入关注等级或升级紧急等级时发声；持续停留不重复，退回再进入自动再次发声，不额外加冷却。
-- EMA10/20 每次由下方到达/上穿都提醒，不要求手动重设。一次更新触发多个条件时只播放最紧急的一种，紧急优先，其次回撤，再其次上行。
-- 任何降级都不发声。最新未读来自 Candidate 上行 ADR 时，当前等级降到触发等级以下便撤下波浪及未读跳转项。首次取得有效状态也核对同一 Regular 中恢复的 Candidate ADR 未读。退档直接清除该条记录，较低档位继续显示实时底色。手动、EMA 和持仓报警不套用此规则。
-- 回撤颜色退去后露出原本已满足的上行颜色，根据各项规则自身前后状态判断是否触发。
+- 仅真实余仓回撤进入预警或升级紧急时自动发声、着色并产生未读。持续停留不重复，降级静默，退档后再进入可以再次提醒。
+- Focus、无余仓活动 Entry 及持仓的上行 ADR 只保留数值和排序等级。EMA10/20 上穿暂停。旧的上行自动未读不展示，手动画线与交易回执独立。
+
 - 首次有效状态、新交易日、范围/角色改变及已知重连/休眠恢复后只建立起点，不补报历史穿越。刷新、重连网页只读状态，不发声。
 - 自动与手动共用 [symbol 未读](alerts.md#统一未读提醒)。[暂停自动报警](alerts.md#暂停自动报警) 只关掉该股的自动通知，盘中计算继续运行。
-- 共用[Alert后台声音与节拍](alerts.md#后台声音与运行)，方向与等级分开传递；上行增强仍保留上行身份，不因使用紧急声音变成回撤。各报警独立并行，无优先级、排队或同symbol播放替换。来源及许可见 [声音资源](../../data_service/alerts/sounds/SOURCES.md)。
+- 共用[Alert后台声音与节拍](alerts.md#后台声音与运行)，方向与等级分开传递。各报警独立并行，无优先级、排队或同symbol播放替换。来源及许可见 [声音资源](../../data_service/alerts/sounds/SOURCES.md)。
 - 声音资源与生成方式只在[声音资源](../../data_service/alerts/sounds/SOURCES.md)维护；运行时只调用系统afplay。播放错误沿用Alert现有错误提示/日志，不改变状态或补播历史。
 
 ## CumVol：全天同进度累计量比
@@ -74,7 +72,8 @@ ADR20 复用系统最近最多20根完成日 `(H-L)/L×100` 均值，样本截�
 图表柱形、5D Avg和MDV20使用turnover不改变本模块：CumVol/LocalVol、量能等级、排序及现有报警仍按股数volume计算。金额量比与股数量比的语义不同，本轮不做自动替代或缺失时跨口径回退。
 
 - 只有一套默认名单展示。删除Grouped/Dynamic按钮、模式状态和浏览器偏好；当前Focus在Scan/Monitor共用In Play自动聚集，Regular外或历史Scan不聚集。
-- 除 [Focus 临时复核](watchlist.md#focus-临时复核) 成员外，顺序为 Pinned → In Play → 原有 Surf/Bounce/Unclassified。In Play中为亮蓝 → 浅蓝 → 其他高于open；Pinned始终按人工Pin顺序，成员只出现一次。真实section、Tags、人工顺序不改写，降级后归位；Tags继续表达原分类。
+- Monitor Focus 在 Regular 用 Spread 替换 Ext。按 [Schwab 双边报价](data-access.md#双边报价) 的连接与时段校验读取流数据，最后消息超过 40 秒或任一侧无效时留空。每秒名单推送更新，按 `(Ask−Bid)/Bid×100` 显示两位百分数。原值严格超过 0.5% 时优先从任何组（含 Pin、复核组）提取到末尾 Wide Spread，按价差升序、价格文字置灰。恢复、报价失效或收盘后回归当前应属位置。仅展示，保留 Pin、人工顺序、选中与交易权限。
+- 除 [Focus 临时复核](watchlist.md#focus-临时复核) 成员外，顺序为 Pinned → In Play → 原有 Surf/Bounce/Unclassified。In Play 中为上行增强 → 上行关注 → 其他高于 open；Pinned始终按人工Pin顺序，成员只出现一次。真实section、Tags、人工顺序不改写，降级后归位；Tags继续表达原分类。
 - In Play复用现有section的标题、计数、折叠与空组隐藏。空section整个隐藏，无标题或No symbols；全表空时保留一份全局空状态。
 - 排序键为价格离散等级 → CumVol离散等级 → LocalVol离散等级 → 原相对顺序，不按连续小数排序。价格升级立即前移；普通强弱、降级和量能重排在5m边界调整。
 - 量能数值和Badge在行情或官方历史变化时立即重算，另由秒级tick推进历史插值；5m只约束位置更新，不延迟监控、数值或颜色，也不额外订阅1m周期。
@@ -97,7 +96,7 @@ ADR20 复用系统最近最多20根完成日 `(H-L)/L×100` 均值，样本截�
 
 ## 状态契约
 
-Workbench.refresh_alert_scope 使用 Schwab 账户投影合并 Focus 与活动 Entry 候选，将真实余仓传为 Holding。账户 ticker 去重后复用同一行情和手动 Alert 范围。状态/穿越/截至昨日ADR与排序等级由engine.py维护，ADR缓存键包含日线revision。盘中ADR直接使用Quote的Regular开高低和最新价，不等待SDK Daily；EMA仍复用Daily preview。价格状态和分钟量比独立就绪，统一接口中缺价格字段为null，volume仍可用；前端按字段显示缺失。恢复只清比较起点，保留有效显示，首份新价格状态静默；派生状态不另存业务库，不逐份Quote落盘。
+Workbench.refresh_alert_scope 使用 Schwab 账户投影合并 Focus 与活动 Entry 候选，将真实余仓传为 Holding。账户 ticker 去重后复用同一行情和手动 Alert 范围。状态/穿越/截至昨日ADR与排序等级由engine.py维护，ADR缓存键包含日线revision。盘中ADR直接使用Quote的Regular开高低和最新价，不等待SDK Daily。价格状态和分钟量比独立就绪，统一接口中缺价格字段为null，volume仍可用；前端按字段显示缺失。恢复只清比较起点，保留有效显示，首份新价格状态静默；派生状态不另存业务库，不逐份Quote落盘。
 
 volume.py只读ChartCache的原生分钟序列，按合并revision缓存volume索引。区间覆盖返回标量，每个历史日期独立覆盖后再平均。配置直接读取config/intraday-state.json，启动校验阈值顺序。
 

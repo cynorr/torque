@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rankedRows, compareRank, adrText, adrTitle, volumeBadge } from '../public/intraday-state.js';
+import { stateAppearance, rankedRows, compareRank, adrText, adrTitle, volumeBadge } from '../public/intraday-state.js';
 import { orderedAccountRows } from '../public/schwab-holdings.js';
 import { listColumns } from '../public/board.js';
 import { attentionAppearance, attentionState } from '../public/attention.js';
 
 const row = (ticker, extra = {}) => ({ ticker, symbol: ticker + '.US', status: 'focus', ...extra });
 const state = (rank, extra = {}) => ({ rank, state: 'up-notice', up_adr: .7, down_adr: .2, adr20: 5, ...extra });
+
+test('only holding drawdowns color the price cells', () => {
+    const row = { dataset: {} };
+    for (const state of ['up-notice', 'up-urgent', 'neutral', 'down-notice', 'down-urgent']) {
+        stateAppearance(row, { state });
+        assert.equal(row.dataset.intraday, state.startsWith('down') ? state : 'neutral');
+    }
+});
 
 test('volume-only state leaves ADR empty until its own inputs arrive', () => {
     const partial = state([0, 2, 1], { state: null, up_adr: null, down_adr: null, adr20: null });
@@ -41,6 +49,9 @@ test('ADR label describes the displayed direction while tooltip keeps both value
 
 test('state columns are confined to an enabled current Focus presentation', () => {
     assert.deepEqual(listColumns(false, true, true).filter(c => ['state-adr', 'cum-vol', 'local-vol'].includes(c.field)).map(c => c.label), ['ADR', 'CumVol', 'LocalVol']);
+    assert.equal(listColumns(false, true)[3].field, 'spread');
+    assert.equal(listColumns(false, false)[3].field, 'ext');
+    assert.ok(!listColumns(true, true).some(c => c.field === 'spread'));
     assert.ok(!listColumns(true, true).some(c => c.field === 'state-adr'));
 });
 

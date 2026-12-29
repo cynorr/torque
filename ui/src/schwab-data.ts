@@ -1,4 +1,5 @@
 // Native Schwab response fields and read-only account calculations.
+export const SPREAD_WARNING_PERCENT = 0.5;
 export type Execution = { activity_id: string; leg_id: string; quantity: string; price: string; time: string };
 export type Order = {
     order_id: string | null; parent_order_id: string | null; symbol: string | null; asset_type: string | null;

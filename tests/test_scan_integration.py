@@ -132,6 +132,33 @@ def make_app(root, *, mock=True, pipeline=None):
     return app, brokers
 
 
+def test_monitor_defaults_and_stream_spreads(app_data):
+    app, _ = make_app(app_data)
+    opened, closed = app.calendar.session(date(2026, 11, 27))  # Early close.
+    for now, period in [(opened - 1, '1h'), (opened, '5m'), (opened + 3599, '5m'),
+                        (opened + 3600, '15m'), (closed - 1, '15m'), (closed, '1h')]:
+        fields = app.monitor_fields(now, [])
+        assert fields == {'monitor_day': '2026-11-27', 'default_timeframe': period}
+
+    def iso(ts):
+        return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+
+    now = opened + 100.25
+    stream = SimpleNamespace(connected_at=opened - 20, last_message_at=iso(now), active_symbols={'A'})
+    quote = dict(bid='100', ask='100.501', bid_received_at=iso(opened), ask_received_at=iso(now))
+    state = SimpleNamespace(stream_status='connected', stream_quotes={'A': quote})
+    app.schwab = SimpleNamespace(runtime=SimpleNamespace(state=state, stream=stream))
+    board = [{'symbol': 'A.US'}, {'symbol': 'B.US'}]
+    assert app.monitor_fields(now, board)['spreads'] == {'A.US': .501}
+    assert not app.monitor_fields(now + 41, board).get('spreads')
+    quote['bid_received_at'] = iso(opened - 1)
+    assert not app.monitor_fields(now, board)['spreads']
+    state.stream_status = 'disconnected'
+    assert not app.monitor_fields(now, board).get('spreads')
+    app.schwab = None
+    asyncio.run(app.close())
+
+
 def test_quote_scope_keeps_all_lists_in_both_modes_and_keeps_monitor_windows(app_data):
     async def scenario():
         app, brokers = make_app(app_data, mock=False)

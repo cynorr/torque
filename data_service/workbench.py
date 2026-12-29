@@ -23,7 +23,8 @@ from .scan import candidates, previous_candidates, read_snapshot, build_day, pub
 from .chart_cache import volume_mode
 from .market import MarketService
 from .workspace import derive_day_view, normalize_ticker
-from .snapshots import holdings_snapshot, market_snapshot, publish_snapshot
+from .snapshots import holdings_snapshot, market_snapshot, publish_snapshot, stream_snapshot
+from .bot_data import stream_spreads, stamp
 from .storage import atomic_json
 from .additional_info import AdditionalInfo
 from .alerts import AlertEngine
@@ -219,7 +220,7 @@ class Workbench:
             self.refresh_list_quotes()
             self.run_id = uuid.uuid4().hex
             first = next(iter(self.symbols), '')
-            self.focus = first, ('1d' if mode == 'scan' and first.startswith('index:') else
+            self.focus = first, ('1d' if mode == 'scan' else
                                  '5m' if mode == 'monitor' and self.focus[1] == '1d' else self.focus[1])
             return self.list_state()
         finally:
@@ -578,6 +579,20 @@ class Workbench:
             return self.market.run_id
         return f'{self.instance_id}/{mode}/{self.selected_date}'
 
+    def monitor_fields(self, now, board):
+        day, _ = self.calendar.window_session(now)
+        session = self.calendar.session(datetime.fromtimestamp(now, ET).date())
+        result = {'monitor_day': day, 'default_timeframe': '1h'}
+        if not session or not session[0] <= now < session[1]:
+            return result
+        result['default_timeframe'] = '5m' if now < session[0] + 3600 else '15m'
+        if self.schwab:
+            stream = stream_snapshot(self.schwab)
+            if now - stamp(stream.get('last_message_at')) <= 40:
+                quotes = stream_spreads(stream, (row['symbol'] for row in board), self.calendar, now, sample=now)
+                result['spreads'] = {s: float(q['spread_pct']) for s, q in quotes.items() if 'spread_pct' in q}
+        return result
+
     def list_state(self, mode=None):
         mode = mode or self.mode
         history_id = self.history_id(mode)
@@ -586,7 +601,8 @@ class Workbench:
                     'run_id': self.review.session, 'history_id': history_id, 'daily_revision': self.daily.revision,
                     'review': self.review.list_state()}
         massive = self.pipeline.state() if self.pipeline else None
-        now = int(self.market.now()) if self.market else int(time.time())
+        sampled = self.market.now() if self.market else time.time()
+        now = int(sampled)
         holding_symbols = self.holding_symbols()
         board = self.focus_board() if mode == 'monitor' else self.scan_board(holdings=holding_symbols)
         research = self.scan_research(board, holding_symbols) if mode == 'scan' else None
@@ -614,6 +630,7 @@ class Workbench:
                 'mock': self.scan_mock if mode == 'scan' else False,
                 'massive': massive,
                 **quote_status,
+                **(self.monitor_fields(sampled, board) if mode == 'monitor' else {}),
                 'earnings_warning': current_scan and self.has_snapshot() and self.earnings_warning(),
                 'schwab': self.schwab_state() if mode == 'monitor' else None,
                 'trading_enabled': self.schwab is not None, 'review_available': self.review is not None,

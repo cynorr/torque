@@ -285,7 +285,7 @@ def test_monitor_schwab_scope_adds_entries_as_candidates_and_preserves_holding_p
             assert app.alert_state()['unread'] == []
             app.market.apply_quote('ENTRY.US', {**quote, 'last_price': 104})
             assert app.list_state()['intraday']['symbols']['ENTRY.US']['state'] == 'up-notice'
-            assert [(alert['symbol'], alert['direction']) for alert in app.alert_state()['unread']] == [('ENTRY.US', 'up')]
+            assert app.alert_state()['unread'] == []
             app.market.apply_quote('ENTRY.US', {**quote, 'last_price': 101})
             assert app.alert_state()['unread'] == []
             assert 'holdings' not in app.list_state()

@@ -204,6 +204,7 @@ button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px
 .add-button:disabled, .section-toggle:disabled { opacity: .35; cursor: default; }
 .symbol-row { width: 100%; height: var(--symbol-row-height); font-size: var(--font-row); cursor: pointer; user-select: none; }
 #symbols .symbol-row { touch-action: none; }
+#symbols [data-section="wide-spread"] .symbol-row :is(.price-cell, .ticker, .symbol-flag) { color: var(--color-muted); }
 :where(.workspace:not(.keyboard-row-nav)) .search-result:hover { background: var(--row-hover); }
 .ticker { text-align: left; padding: 0; font-size: inherit; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .holdings-rows .warning-icon { margin-inline-start: 5px; vertical-align: middle; }

@@ -29,8 +29,8 @@
 
 - Focus、Holdings、Discover、Excluded 共用左右留白、Symbol 文字起点和整行边界。灰色悬停底与黑色选中轮廓使用同一行壳，文字起点独立于胶囊边界。方向键选股由整行接收键盘焦点，选中轮廓同时表示行焦点。Tab 聚焦操作按钮时使用按钮焦点提示。键盘选股时暂停鼠标悬停外观，鼠标移动或按下后恢复。
 - Web 行高 28 px。价格胶囊左端、上、下内缩 3 px，右端由列定义划定。末位铃铛为 24 px 点击区和 22 px 可见圆面。价格胶囊的左端和铃铛圆面分别与外框对应端同心。1 px 选中描边内侧各留约 2 px。行位置和尺寸由 Grid 布局确定，状态和波浪随价格胶囊一起裁切。
-- 价格区域为连续胶囊。Monitor Focus 覆盖 Symbol、Last、Chg%、ADR；非 Regular 的 Ext 也属于价格区域。Tags、量能与操作独立。Scan 保持自身数据列，使用相同模板，不为两种量能重排列。Holdings 的区域边界只在 [Schwab 持仓 UI](../domains/holdings.md#账户字段与持仓表) 维护。
-- 底色及文字始终表达当前实时状态。Blue Soft / Blue 对应上行关注／增强，Yellow Soft / Red Strong 对应回撤预警／紧急。强蓝、深红价格区域使用白字。Candidate Chg% 使用 Positive / Negative，强底色时继承白字。其他字段保持本色。
+- 价格区域为连续胶囊。Monitor Focus 覆盖 Symbol、Last、Chg%、Spread、ADR；非 Regular 改用 Ext。Tags、量能与操作独立。Scan 保持自身数据列，使用相同模板，不为两种量能重排列。Holdings 的区域边界只在 [Schwab 持仓 UI](../domains/holdings.md#账户字段与持仓表) 维护。
+- 底色及文字始终表达当前实时状态。Yellow Soft / Red Strong 对应回撤预警／紧急，深红价格区域使用白字。上行 ADR 无底色。Candidate Chg% 使用 Positive / Negative，强底色时继承白字。其他字段保持本色。
 - 最新未读用价格胶囊两侧横向流动的渐变波浪表达。浅底上的上行关注用 Blue 与 White 的 68% 混色，上行增强用 Blue，回撤预警用 Yellow，回撤紧急用 Red Strong。深底使用对应方向的浅色波浪以保留对比。同方向的紧急未读与强底色同时存在时，波浪用 White。
 - 整条使用一份长边渐变遮罩。当前 Web 波浪每 2.8s 平移一个周期。持续流动时，白色波浪的遮罩峰值与波浪层自身的不透明度均为 100%。其余波浪的遮罩峰值为 48%，波浪层自身的不透明度为 85%。遮罩均向内 6px 淡至透明，中央保留实时底色。外层胶囊自然裁切。音频每声通过同一入口触发一次短亮度脉冲，播放结束后保留流动波浪。
 - 仅 symbol 主行承载提醒，section、Holdings 标题、Buy/Sold 明细及 Total 不聚合提醒。已读、期限与声音行为只在 [Alert](../domains/alerts.md#统一未读提醒) 维护。
@@ -83,8 +83,8 @@
 
 | 名称 | 当前用途 |
 | --- | --- |
-| Blue / 主蓝 | EMA10、Schwab Live 状态点、5D Avg 超均值强调、MA10 Tag、NEW、上行增强底色 |
-| Blue Soft / 浅蓝 | 上行关注底色 |
+| Blue / 主蓝 | EMA10、Schwab Live 状态点、5D Avg 超均值强调、MA10 Tag、NEW |
+| Blue Soft / 浅蓝 | 预留上行底色 |
 | Yellow / 主黄 | EMA20、MA20 Tag、Pre 价格标签 |
 | Yellow Text / 黄文字 | Chart EMA20 图例文字；比主黄深 |
 | Yellow Soft / 浅黄 | 回撤预警底色 |

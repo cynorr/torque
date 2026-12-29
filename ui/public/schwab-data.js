@@ -1,3 +1,5 @@
+// Native Schwab response fields and read-only account calculations.
+export const SPREAD_WARNING_PERCENT = 0.5;
 export const numeric = (value) => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
 export function openPercent(position) {
     const pnl = numeric(position?.open_profit_loss), qty = numeric(position?.quantity), price = numeric(position?.average_price);

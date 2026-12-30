@@ -100,6 +100,8 @@ Buy、Sold、Short、Cover、Entry、Stop 明细均使用透明背景，共用�
 
 Sold Today 的显示范围沿用当前订单中完全成交股票 SELL 或 BUY_TO_COVER 的最后 execution 纽约日期；有余仓时卖出位于同一 Holding 下拉，无余仓且无活动开仓单时灰色尾行。当天清仓再买回仍只显示一条当前 symbol 主行，其旧轮次明细保留在下拉，Sold 统计新轮次。纽约跨日移除昨日纯清仓行。
 
+灰色尾行 Net Liq 为 0。P/L 汇总纽约当天各轮平仓的 FIFO 税费前已实现盈亏，P/L % 用合计盈亏除以对应开仓总金额。P/L Day 按当天净卖出金额减去隔夜净股数乘昨收计算，空头隔夜股数为负，当日往返无需昨收。成交数量对不上时三项留空，成本未知仅影响前两项，隔夜仓缺当日有效昨收时 P/L Day 留空。盘中指标沿用同一显示阈值。
+
 ### 当天清仓与 Focus
 
 纽约当天已完全平仓且没有活动委托时，Holdings 保留灰色 Sold Today 尾行。符合 [Discover 资格](watchlist.md#清仓回归-focus) 的股票同时显示在 Focus，沿用正常筛选、导航和候选提醒。两行独立选中，成交和财务数据只计入 Holdings，行情与手动提醒按 symbol 共用。重新挂单或出现余仓时由 Holdings 接管显示。

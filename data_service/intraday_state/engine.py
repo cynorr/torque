@@ -37,14 +37,16 @@ class IntradayState:
         self.charts, self.calendar, self.now = charts, charts.calendar, clock
         self.config, self.notify = load_config(config_path), notify
         self.volume = VolumeHistory(charts)
-        self.focus, self.holdings = set(), set()
+        self.focus, self.holdings, self.symbols = set(), set(), set()
         self.quotes, self.previous, self.values, self.ranks, self.baselines = {}, {}, {}, {}, {}
         self.last_tick = 0
         self.day = None
 
-    def scope(self, focus, holdings):
+    def scope(self, focus, holdings, sold=()):
         focus, holdings = set(focus), set(holdings)
-        changed = (self.focus ^ focus) | (self.holdings ^ holdings)
+        symbols = focus | holdings | set(sold)
+        changed = (self.symbols ^ symbols) | (self.holdings ^ holdings)
+        self.symbols = symbols
         self.focus, self.holdings = focus, holdings
         for symbol in changed:
             for mapping in (self.quotes, self.previous, self.values, self.ranks, self.baselines, self.volume.cache):
@@ -63,7 +65,7 @@ class IntradayState:
 
     def quote(self, symbol, quote):
         now = int(self.now())
-        if symbol not in self.focus | self.holdings or quote['trade_session'] != 'Intraday':
+        if symbol not in self.symbols or quote['trade_session'] != 'Intraday':
             return
         day = datetime.fromtimestamp(now, ET).date()
         session = self.calendar.session(day)
@@ -109,7 +111,7 @@ class IntradayState:
                 'price': price, 'timestamp': quote['timestamp']}
 
     def update(self, symbol, now):
-        if symbol not in self.focus | self.holdings or not self.calendar.is_open(now):
+        if symbol not in self.symbols or not self.calendar.is_open(now):
             return
         value = self.price(symbol, now)
         old = self.previous.get(symbol)
@@ -159,7 +161,7 @@ class IntradayState:
         if now == self.last_tick:
             return
         self.last_tick = now
-        for symbol in self.focus | self.holdings:
+        for symbol in self.symbols:
             self.update(symbol, now)
 
     def state(self):

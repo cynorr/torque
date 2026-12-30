@@ -366,9 +366,11 @@ export class SchwabHoldings {
             const p = item.position, value = p ? numeric(p.market_value) : item.kind === 'entry' ? entryAmount(item) : item.kind === 'sold' ? 0 : null;
             cells.market_value.textContent = integer(value);
             cells.market_value.title = item.kind === 'entry' ? 'Entry value' : 'Schwab account snapshot';
+            const closed = item.kind === 'sold' ? item.sold_today : null;
             const values = {
-                percent: openPercent(p), open_profit_loss: numeric(p?.open_profit_loss), change_percent: numeric(item.change_percent),
-                extended_percent: numeric(item.extended_percent), day_profit_loss: numeric(p?.day_profit_loss),
+                percent: closed ? numeric(closed.pnl_percent) : openPercent(p),
+                open_profit_loss: numeric(closed ? closed.pnl : p?.open_profit_loss), change_percent: numeric(item.change_percent),
+                extended_percent: numeric(item.extended_percent), day_profit_loss: numeric(closed ? closed.day_pnl : p?.day_profit_loss),
             };
             for (const field of Object.keys(values)) {
                 const cell = cells[field], number = values[field];
@@ -377,13 +379,14 @@ export class SchwabHoldings {
                 cell.textContent = text;
                 cell.classList.toggle('positive', !!text && number != null && number > 0);
                 cell.classList.toggle('negative', !!text && number != null && number < 0);
-                cell.title = fromQuote ? 'Longbridge quote' : 'Schwab account snapshot';
+                cell.title = fromQuote ? 'Longbridge quote' : !closed ? 'Schwab account snapshot' :
+                    field === 'day_profit_loss' ? 'Today’s realized change from previous close or entry' : 'Today’s realized FIFO P/L';
             }
             cells.holding_days.textContent = item.days_over_year ? '>1y' : item.holding_days == null ? '' : String(item.holding_days);
             const sold = numeric(item.sold_percent);
             cells.sold_percent.textContent = sold == null || sold === 0 ? '' : sold < .5 ? '<1%' : Math.round(sold) + '%';
             const monitored = monitorsIntraday(item);
-            const state = this.regular && monitored ? this.states.symbols[item.symbol] : undefined;
+            const state = this.regular && (monitored || closed) ? this.states.symbols[item.symbol] : undefined;
             updateSymbolRow(row, monitored ? item.symbol : '', item.symbol === this.selected, state, this.attention, this.quoteWarnings[item.symbol]);
             desired.push(row);
             if (this.expanded.has(item.symbol)) {

@@ -112,7 +112,8 @@ class Workbench:
                 open_symbols = self.schwab.held_symbols() if self.schwab else set()
                 entries = {row['symbol'] for row in account_rows if row['kind'] == 'entry'}
                 blocked = {row['symbol'] for row in account_rows if not self.sold_candidate(row)}
-                self.market.intraday.scope((focus - blocked) | entries, open_symbols)
+                sold = {row['symbol'] for row in account_rows if row['kind'] == 'sold'}
+                self.market.intraday.scope((focus - blocked) | entries, open_symbols, sold)
         if self.alerts:
             known = self.schwab is None or self.schwab.runtime.state.account_updated_at is not None
             self.alerts.maintain(focus, known, holdings=account_symbols)

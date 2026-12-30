@@ -274,3 +274,18 @@ def test_config_rejects_reversed_thresholds(tmp_path):
     path = tmp_path / 'config.json'; path.write_text(json.dumps(config))
     with pytest.raises(ValueError, match='down thresholds'):
         load_config(path)
+
+
+def test_sold_outside_focus_keeps_metrics_without_holding_alerts(state):
+    value, now, sound = state
+    value.scope(set(), {'TEST.US'})
+    tick(value, 110)
+    value.scope(set(), set(), {'TEST.US'})
+    tick(value, 109)
+    tick(value, 100)
+    metrics = value.state()['symbols']['TEST.US']
+    assert metrics['down_adr'] > 1 and metrics['down_level'] == 0
+    assert metrics['cum_vol'] and metrics['local_vol']
+    sound.play.assert_not_called()
+    value.scope(set(), set())
+    assert not value.values

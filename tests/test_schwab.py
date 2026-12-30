@@ -275,6 +275,7 @@ def test_monitor_schwab_scope_adds_entries_as_candidates_and_preserves_holding_p
             assert 'ENTRY.US' in app.market.intraday.focus
             assert 'XYZ.US' not in app.market.intraday.focus
             assert app.market.intraday.holdings == {'XYZ.US'}
+            assert 'SOLD.US' in app.market.intraday.symbols
             assert 'SOLD.US' not in app.market.intraday.focus | app.market.intraday.holdings
             assert {'XYZ.US', 'SOLD.US', 'ENTRY.US'} <= set(app.market.symbols)
             now = app.market.now()

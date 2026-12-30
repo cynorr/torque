@@ -128,6 +128,30 @@ def portfolio(positions, orders, day):
     return sorted(result, key=lambda r: ({'entry': 0, 'holding': 1, 'order': 2, 'sold': 3}[r['kind']], r['ticker']))
 
 
+def sold_performance(row, day, previous):
+    """Gross realized returns and change since yesterday's close for a flat symbol."""
+    trades = [t for t in row['trades'] if t['date'] == day]
+    exits = [t for t in trades if t['side'] in EXIT]
+    if sum(Decimal(t['quantity']) for t in exits) != Decimal(row['sold_today']['quantity']):
+        return {}
+    result = {}
+    if all(t['pnl'] is not None for t in exits):
+        pnl = sum(Decimal(t['pnl']) for t in exits)
+        cost = sum(Decimal(t['amount']) + (1 if t['side'] == 'BUY_TO_COVER' else -1) * Decimal(t['pnl'])
+                   for t in exits)
+        result['pnl'] = broker.decimal_text(pnl)
+        result['pnl_percent'] = broker.decimal_text(pnl / cost * 100) if cost > 0 else None
+    # Ending quantity is zero, so net shares sold equal the signed overnight position.
+    cash = overnight = Decimal(0)
+    for trade in trades:
+        sign = 1 if trade['side'] in ('SELL', 'SELL_SHORT') else -1
+        cash += sign * Decimal(trade['amount'])
+        overnight += sign * Decimal(trade['quantity'])
+    if not overnight or previous is not None:
+        result['day_pnl'] = broker.decimal_text(cash - overnight * previous if overnight else cash)
+    return result
+
+
 class SchwabService:
     def __init__(self, runtime=None):
         # Root INFO logging must not print account hashes in HTTP request URLs.
@@ -186,6 +210,13 @@ class SchwabService:
             quote = quotes.get(item['symbol'], {})
             regular, latest = quote.get('regular'), quote.get('latest')
             previous = broker.positive(regular.get('prev_close')) if regular else None
+            if item['kind'] == 'sold':
+                day = datetime.fromtimestamp(now, ET).date()
+                if not regular or not regular.get('timestamp') or datetime.fromtimestamp(regular['timestamp'], ET).date() != day:
+                    previous_close = None
+                else:
+                    previous_close = previous
+                item['sold_today'].update(sold_performance(item, day.isoformat(), previous_close))
             price = broker.positive(regular.get('last_price')) if regular else None
             item['change_percent'] = broker.decimal_text((price / previous - 1) * 100) if price and previous else None
             ext = broker.positive(latest.get('last_price')) if latest else None

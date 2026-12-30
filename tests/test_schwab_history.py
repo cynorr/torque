@@ -176,3 +176,39 @@ def test_etf_entry_position_and_exit_visible_in_holdings(asset_type):
     trade = tx()
     trade['transferItems'][0]['instrument'] = instrument
     assert [f.side for f in display_fills(transaction_fills([trade]), orders, TODAY)] == ['BUY', 'SELL']
+
+
+@pytest.mark.parametrize('entry,exit_side,sign', [('BUY', 'SELL', 1), ('SELL_SHORT', 'BUY_TO_COVER', -1)])
+def test_sold_row_uses_realized_fifo_and_today_change(entry, exit_side, sign):
+    from test_schwab import order
+    service = SchwabService(runtime())
+    service.history = [fill(1, entry, 10, 10, ago=1)]
+    service.runtime.state.orders = [order('2', side=exit_side, day='2026-11-18T15:00:00Z')]
+    now = int(datetime(2026, 11, 18, 16, tzinfo=timezone.utc).timestamp())
+    regular = {'timestamp': now, 'prev_close': '12', 'last_price': '13'}
+    def sold():
+        return service.state(now, {'XYZ.US': {'regular': regular}})['rows'][0]['sold_today']
+    result = sold()
+    assert Decimal(result['pnl']) == 10 * sign
+    assert Decimal(result['pnl_percent']) == 10 * sign
+    assert Decimal(result['day_pnl']) == -10 * sign
+    service.history = []
+    assert 'pnl' not in sold() and Decimal(sold()['day_pnl']) == -10 * sign
+    regular['timestamp'] -= 86400
+    assert 'day_pnl' not in sold()
+
+
+def test_sold_multiple_rounds_use_total_cost_and_exclude_prior_day_sales():
+    from data_service.schwab import sold_performance
+    fills = [fill(1, 'BUY', 20, 10, 2), fill(2, 'SELL', 10, 14, 1),
+             fill(3, 'SELL', 10, 12), fill(4, 'BUY', 10, 20, hour=16), fill(5, 'SELL', 10, 19, hour=17)]
+    row = analyze(fills, Decimal(0), TODAY, True)
+    row['sold_today'] = {'quantity': '20'}
+    result = sold_performance(row, TODAY.isoformat(), Decimal(11))
+    assert Decimal(result['pnl']) == 10
+    assert Decimal(result['pnl_percent']) == Decimal(10) / 300 * 100
+    assert Decimal(result['day_pnl']) == 0
+    row['trades'] = row['trades'][-2:]
+    assert sold_performance(row, TODAY.isoformat(), None) == {}
+    row['sold_today']['quantity'] = '10'
+    assert Decimal(sold_performance(row, TODAY.isoformat(), None)['day_pnl']) == -10

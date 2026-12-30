@@ -665,6 +665,8 @@ class SchwabStream:
 
 
 # 06 Runtime Cache ------------------------------------------------------------
+HOLDINGS_ASSET_TYPES = ("EQUITY", "ETF", "COLLECTIVE_INVESTMENT")
+
 ACCOUNT_FIELDS = {
     "liquidation_value": "liquidationValue",
     "long_market_value": "longMarketValue",
@@ -689,14 +691,14 @@ def map_account(raw: dict, updated_at: str) -> tuple[dict, list]:
     positions = []
     for position in account.get("positions", []):
         instrument = position.get("instrument", {})
-        if instrument.get("assetType") != "EQUITY":
+        if instrument.get("assetType") not in HOLDINGS_ASSET_TYPES:
             continue
         long_qty = decimal_value(position.get("longQuantity", 0)) or Decimal(0)
         short_qty = decimal_value(position.get("shortQuantity", 0)) or Decimal(0)
         positions.append(
             {
                 "symbol": instrument.get("symbol"),
-                "asset_type": "EQUITY",
+                "asset_type": instrument["assetType"],
                 "quantity": decimal_text(long_qty - short_qty),
                 "average_price": decimal_text(position.get("averagePrice")),
                 "market_value": decimal_text(position.get("marketValue")),
@@ -715,7 +717,7 @@ def map_order(raw: dict, parent_id: str | None = None) -> dict:
     leg = legs[0] if legs else {}
     order_id = str(raw["orderId"]) if raw.get("orderId") is not None else None
     executions = []
-    if leg.get("instrument", {}).get("assetType") == "EQUITY":
+    if leg.get("instrument", {}).get("assetType") in HOLDINGS_ASSET_TYPES:
         for activity in raw.get("orderActivityCollection", []):
             if (
                 activity.get("activityType") != "EXECUTION"
@@ -1007,7 +1009,7 @@ class Runtime:
         except (KeyError, TypeError, ValueError):
             return
         order = next((o for o in flatten_orders(self.state.orders) if o["order_id"] == order_id), None)
-        if order and order["asset_type"] != "EQUITY":
+        if order and order["asset_type"] not in HOLDINGS_ASSET_TYPES:
             return
         symbol = order["symbol"] if order else find_nested(payload, "Symbol")
         self.notify_fill(order_id, symbol, datetime.fromtimestamp(occurred, UTC).isoformat().replace("+00:00", "Z"))

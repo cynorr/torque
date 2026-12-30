@@ -708,6 +708,10 @@ test('Fills uses NY executions, includes canceled partials and counts nested ord
         fill('2026-10-28T03:59:00Z','11','1'),fill('2026-10-28T04:00:00Z','15','3')]};
     const parent = {...child,order_id:'1',instruction:'BUY',status:'FILLED',child_orders:[child],executions:[
         fill('2026-10-27T04:00:00Z','10','3'),fill('2026-10-27T04:01:00Z','12','1')]};
+    for (const asset_type of ['ETF','COLLECTIVE_INVESTMENT']) {
+        assert.equal(todayFills([{...child,asset_type}],'2026-10-27').length,1);
+    }
+    assert.equal(todayFills([{...child,asset_type:'OPTION'}],'2026-10-27').length,0);
     const rows = todayFills([child,parent],'2026-10-27');
     assert.deepEqual(rows.map(r=>[r.order.order_id,r.qty,r.price,r.amount]),[['2',1,11,11],['1',4,10.5,42]]);
     assert.equal(rows[1].legs[0].price,'12');

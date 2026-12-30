@@ -99,7 +99,7 @@ def portfolio(positions, orders, day):
             continue
         if oid is not None:
             seen.add(oid)
-        if order.get('asset_type') not in (None, 'EQUITY'):
+        if (asset_type := order.get('asset_type')) is not None and asset_type not in broker.HOLDINGS_ASSET_TYPES:
             continue
         if order['status'] in ACTIVE:
             row(symbol)['orders'].append(order)

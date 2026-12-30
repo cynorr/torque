@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from .calendar import ET
-from .schwab_backend import decimal_text, flatten_orders, positive
+from .schwab_backend import HOLDINGS_ASSET_TYPES, decimal_text, flatten_orders, positive
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ def equity_transactions(transactions):
         at = fill_time(row.get('time') or row['tradeDate'])
         for leg in row.get('transferItems', []):
             instrument = leg.get('instrument', {})
-            if instrument.get('assetType') != 'EQUITY' or not instrument.get('symbol'):
+            if instrument.get('assetType') not in HOLDINGS_ASSET_TYPES or not instrument.get('symbol'):
                 continue
             yield str(oid), instrument['symbol'], at, leg
 
@@ -100,7 +100,7 @@ def order_fills(orders):
         if not oid or oid in seen:
             continue
         seen.add(oid)
-        if (order.get('asset_type') != 'EQUITY' or order['status'] != 'FILLED'
+        if (order.get('asset_type') not in HOLDINGS_ASSET_TYPES or order['status'] != 'FILLED'
                 or order['instruction'] not in ('BUY', 'SELL', 'SELL_SHORT', 'BUY_TO_COVER') or not order['symbol']):
             continue
         for execution in order['executions']:

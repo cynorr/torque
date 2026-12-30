@@ -9,7 +9,7 @@ function totals(legs) {
 }
 export function todayFills(orders, day) {
     return flattenOrders(orders).flatMap(order => {
-        if (order.asset_type !== 'EQUITY' || !sides[order.instruction ?? ''])
+        if ((order.asset_type !== 'EQUITY' && order.asset_type !== 'ETF' && order.asset_type !== 'COLLECTIVE_INVESTMENT') || !sides[order.instruction ?? ''])
             return [];
         const legs = order.executions.filter(e => Number(e.quantity) > 0 && Number(e.price) > 0 &&
             dayKey(Date.parse(e.time) / 1000) === day).sort(newest);

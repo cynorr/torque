@@ -1,8 +1,8 @@
 {
   "status": "OK",
   "start_date": "2024-07-12",
-  "end_date": "2026-12-28",
-  "resultsCount": 3925,
+  "end_date": "2026-12-29",
+  "resultsCount": 3950,
   "results": [
     {
       "id": "E69d6ca86b3758d1626b2a0fd5b12cefe0ac75be322fe36b805b5597178356118",
@@ -7400,7 +7400,7 @@
       "split_to": 1.0,
       "ticker": "BOXL",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 180.0
+      "historical_adjustment_factor": 2160.0
     },
     {
       "id": "E3cd650aaee410d5378a1727e9b925e67e58c0ebe7b0ca2f01054e0f7a000e365",
@@ -8543,7 +8543,7 @@
       "split_to": 1.0,
       "ticker": "LGHL",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 117000.0
+      "historical_adjustment_factor": 1170000.0
     },
     {
       "id": "Ebe825ec721460d48ecfe0e573e814d7029f9007baeb5cd8004a55e9748576379",
@@ -8957,7 +8957,7 @@
       "split_to": 1.0,
       "ticker": "EUMNF",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 5.0
+      "historical_adjustment_factor": 10.0
     },
     {
       "id": "E8240095a73a4f3c646393db846d21f547cfe1948631f9ed06d0dd0ce1656a07c",
@@ -11306,7 +11306,7 @@
       "split_to": 1.0,
       "ticker": "DUO",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 16.0
+      "historical_adjustment_factor": 160.0
     },
     {
       "id": "Eec3abbe871dd1ba06add6c79aac8de58373604cebdcc365b1ed33214bdc97327",
@@ -14132,7 +14132,7 @@
       "split_to": 1.0,
       "ticker": "SEGG",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 70.0
+      "historical_adjustment_factor": 420.0
     },
     {
       "id": "E46851b010145ea14710453d0775aba09ab028dc22e461c89dc1b4a447fd1ba43",
@@ -16376,7 +16376,7 @@
       "historical_adjustment_factor": 238.095238
     },
     {
-      "id": "E308f13316ea4bc6a0e142cd9d19dd4a9927c5885576f92242eb719c21feb6b1b",
+      "id": "Eddddd6dec896dca093b95f4526cc5afeb762587883b6863d92914a0c1d8c8008",
       "execution_date": "2025-10-27",
       "split_from": 10.0,
       "split_to": 1.0,
@@ -17426,7 +17426,7 @@
       "split_to": 1.0,
       "ticker": "LGHL",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 2340.0
+      "historical_adjustment_factor": 23400.0
     },
     {
       "id": "E917dad9d51a2cc62e11da5510d0251a1d97bd95355c758288582caf3c7650e4a",
@@ -18767,7 +18767,7 @@
       "split_to": 1.0,
       "ticker": "BOXL",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 36.0
+      "historical_adjustment_factor": 432.0
     },
     {
       "id": "E10eba1ae823d82d9a74a3bdabc55cd5117a75d2d39861fa4c027c2775f41dc77",
@@ -18797,7 +18797,7 @@
       "historical_adjustment_factor": 160.0
     },
     {
-      "id": "E4287f60ce435eb25d8c0452cdbc448c5485d65a0b11b13aeb255b46173178eaa",
+      "id": "E1961d40baa5fe68e38dbb1b476fc877e6d24466738448f10316c260a4898b1ed",
       "execution_date": "2025-12-23",
       "split_from": 1.0,
       "split_to": 3.0,
@@ -19103,7 +19103,7 @@
       "historical_adjustment_factor": 6.0
     },
     {
-      "id": "Ed2efadc793f49a38bff002616b5acf9e8117c8b35c270ab7c545269c6aa26928",
+      "id": "Ed26e8dac7dc7cf22ea7996fd78592034173187e7452c0b49109838f6408815a1",
       "execution_date": "2026-01-02",
       "split_from": 30.0,
       "split_to": 1.0,
@@ -20939,7 +20939,7 @@
       "historical_adjustment_factor": 4.0
     },
     {
-      "id": "E7a68da63bb96a90e8384dc894e7979f4c868890cf9c5dbff7c5f141d348ec8d2",
+      "id": "E289270da555cd577281957d24cf561229941459c2b351237e5535f06fe49db4f",
       "execution_date": "2026-02-27",
       "split_from": 1.0,
       "split_to": 1.5,
@@ -22277,7 +22277,7 @@
       "split_to": 1.0,
       "ticker": "RENX",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 20.0
+      "historical_adjustment_factor": 120.0
     },
     {
       "id": "E57ab9571fb73c88c013581353a778198b1034b73b0faa4530bcbed2e77db3e20",
@@ -23168,7 +23168,7 @@
       "split_to": 1.0,
       "ticker": "JEM",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 240.0
+      "historical_adjustment_factor": 4800.0
     },
     {
       "id": "Ec6661b010dec13d2ba1833f03b600831df142adc87f31274fa657b9744d1fcf1",
@@ -24260,7 +24260,7 @@
       "historical_adjustment_factor": 15.0
     },
     {
-      "id": "E89ff98c46b815933b75a011c2ff1b494412cae95a1141669534da4fb9cf2a909",
+      "id": "E0070baa8b8586e6dfa7ec3aa4cce3d07f506b65da2113d5e3600b1d12fcefbc1",
       "execution_date": "2026-05-08",
       "split_from": 1.0,
       "split_to": 1.047337278106509,
@@ -26138,7 +26138,7 @@
       "split_to": 1.0,
       "ticker": "BOXL",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 6.0
+      "historical_adjustment_factor": 72.0
     },
     {
       "id": "E0b894edd0acd4bf584dc8f84fac2c6e235cf2890b52719cef28527689f812dcc",
@@ -27443,7 +27443,7 @@
       "split_to": 1.0,
       "ticker": "JEM",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 12.0
+      "historical_adjustment_factor": 240.0
     },
     {
       "id": "E48df08d63eaf26cbf2920f5241b5675b230a6a32b195944503708dde7372ec2e",
@@ -27452,7 +27452,7 @@
       "split_to": 1.0,
       "ticker": "LGHL",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 180.0
+      "historical_adjustment_factor": 1800.0
     },
     {
       "id": "Edb89e5767f9406804a9e018632f4c4f8fdda1b3abac2c5b8e61763cb43a8ace5",
@@ -27974,7 +27974,7 @@
       "split_to": 1.0,
       "ticker": "FFAI",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 150.0
+      "historical_adjustment_factor": 12000.0
     },
     {
       "id": "Ebc3cf1414c1af0de783946bf73a3c51612a6284befc8ecbcfb3297b9717ba998",
@@ -28280,7 +28280,7 @@
       "split_to": 1.0,
       "ticker": "SEGG",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 7.0
+      "historical_adjustment_factor": 42.0
     },
     {
       "id": "E15e4214f7682a7b7cd0679ca91b1091f062450986abcfb31ff1103b13447cd86",
@@ -29855,7 +29855,7 @@
       "split_to": 1.0,
       "ticker": "LGHL",
       "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 20.0
+      "historical_adjustment_factor": 200.0
     },
     {
       "id": "E4e119589a331593ed7923d5e718b0578b57109efed20f358bf751de6c372fc08",
@@ -35181,7 +35181,7 @@
       "execution_date": "2026-12-22",
       "split_from": 10.0,
       "split_to": 1.0,
-      "ticker": "OBSJF",
+      "ticker": "OBSJD",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 10.0
     },
@@ -35249,6 +35249,15 @@
       "historical_adjustment_factor": 5.0
     },
     {
+      "id": "E98d70ce11c74307d75c2a432dbc26f1c72768ab8243b240ca2a1a93072054b9f",
+      "execution_date": "2026-12-28",
+      "split_from": 8.0,
+      "split_to": 1.0,
+      "ticker": "MTXL",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 8.0
+    },
+    {
       "id": "Ef5f426d37bb5d7aa2e5d20e06b8f1e68f3df66ee7550c30925cd49309d49d2f8",
       "execution_date": "2026-12-28",
       "split_from": 200.0,
@@ -35256,15 +35265,6 @@
       "ticker": "NIVF",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 200.0
-    },
-    {
-      "id": "E98d70ce11c74307d75c2a432dbc26f1c72768ab8243b240ca2a1a93072054b9f",
-      "execution_date": "2026-12-28",
-      "split_from": 8.0,
-      "split_to": 1.0,
-      "ticker": "PULM",
-      "adjustment_type": "reverse_split",
-      "historical_adjustment_factor": 8.0
     },
     {
       "id": "Eede00140cd0b35cfda985dcda03168bafcfd79f290e689c83110dcafe89100d9",
@@ -35328,6 +35328,231 @@
       "ticker": "YOUL",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 20.0
+    },
+    {
+      "id": "E148647575573f3480fde1fada78ae914e46e1117eb848d1007bb1c98c836089f",
+      "execution_date": "2026-12-29",
+      "split_from": 20.0,
+      "split_to": 1.0,
+      "ticker": "AIDX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 20.0
+    },
+    {
+      "id": "E375ca528a93fd5dda21f0f685d9a337cf831199c0267764147c0add71d46c056",
+      "execution_date": "2026-12-29",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "AVAZ",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E98b27dbd4bc64e04a2fb7781e23a30871c9a513ecdbf32f523cc0ac5a823aa39",
+      "execution_date": "2026-12-29",
+      "split_from": 12.0,
+      "split_to": 1.0,
+      "ticker": "BOXL",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 12.0
+    },
+    {
+      "id": "E2d7f8e54a3947915eb71cf6842455433525fe3cb7303f893942c4f865951d841",
+      "execution_date": "2026-12-29",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "CRDX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E886d1442b20070f58c24d94aff2b612ae392944e8d07fad0f41cb838e0896008",
+      "execution_date": "2026-12-29",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "DUO",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "Eee7f467ef5dac5c35358f1b8fc343f49a5a93716b9ea5a486aae2ab86f0f3653",
+      "execution_date": "2026-12-29",
+      "split_from": 2.0,
+      "split_to": 1.0,
+      "ticker": "EUMNF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 2.0
+    },
+    {
+      "id": "Ef66265c6652a1b7a3283a771d356cdf9ffa54a8243fda004c908b87f150a8406",
+      "execution_date": "2026-12-29",
+      "split_from": 80.0,
+      "split_to": 1.0,
+      "ticker": "FFAI",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 80.0
+    },
+    {
+      "id": "E504e122fde6b5e7b88e5cc80794e3b1d1a82e3c1eac7613451bec598da54853b",
+      "execution_date": "2026-12-29",
+      "split_from": 16.0,
+      "split_to": 1.0,
+      "ticker": "HOWL",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 16.0
+    },
+    {
+      "id": "E3191fa596686f99d1ae0ccdb61c5a4e2a12fa9a1fbc2c0f7cfee58409d3536e6",
+      "execution_date": "2026-12-29",
+      "split_from": 1.0,
+      "split_to": 5.0,
+      "ticker": "HRIBF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.2
+    },
+    {
+      "id": "E69da9a771ca1a75fa7b6001f8792b57a89f8dda28c82a3980998490e57451e1e",
+      "execution_date": "2026-12-29",
+      "split_from": 1.0,
+      "split_to": 2.0,
+      "ticker": "HSHIF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.5
+    },
+    {
+      "id": "E6f29a82b34ec3183c9e0e5ee4f86e495229ff95c11033282872c06c0723d0174",
+      "execution_date": "2026-12-29",
+      "split_from": 1.0,
+      "split_to": 3.0,
+      "ticker": "HTCMF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.333333
+    },
+    {
+      "id": "E38222efb6002d7b53245aaa1feb3ca39a2b6bf6a0a2f013249a3f0fdcfccf404",
+      "execution_date": "2026-12-29",
+      "split_from": 20.0,
+      "split_to": 1.0,
+      "ticker": "JEM",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 20.0
+    },
+    {
+      "id": "Ebff4f15b39e33c225651a3d5b7d83842f0e3f5afd9803aa124556da8eb2344a0",
+      "execution_date": "2026-12-29",
+      "split_from": 3.0,
+      "split_to": 1.0,
+      "ticker": "KPGH",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 3.0
+    },
+    {
+      "id": "Ea2de5c1c234ff17c6c8a7c39513add99850b6b5621046d9f1891045195dbc0a8",
+      "execution_date": "2026-12-29",
+      "split_from": 3.0,
+      "split_to": 1.0,
+      "ticker": "KPGHF",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 3.0
+    },
+    {
+      "id": "E9c8f8dfd149dcd316ea1b4274a344926b0467907ce36379c037e9530f32d51e5",
+      "execution_date": "2026-12-29",
+      "split_from": 20.0,
+      "split_to": 1.0,
+      "ticker": "KTTA",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 20.0
+    },
+    {
+      "id": "Eeb92be9f8d351d7649079120f89ba7f452e598241d4e4859b9881c0980740813",
+      "execution_date": "2026-12-29",
+      "split_from": 1.0,
+      "split_to": 3.0,
+      "ticker": "MECGF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.333333
+    },
+    {
+      "id": "E96760531927ac4117570664436b90ea14c713a1adb3bd41a41bc367a80c74717",
+      "execution_date": "2026-12-29",
+      "split_from": 60.0,
+      "split_to": 1.0,
+      "ticker": "MIRA",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 60.0
+    },
+    {
+      "id": "E60b99cce9004b6463cc862881c6f8f2929c216ec17470d0159ef0a30753fa390",
+      "execution_date": "2026-12-29",
+      "split_from": 1.0,
+      "split_to": 3.0,
+      "ticker": "MSLOF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.333333
+    },
+    {
+      "id": "E4588f93662f7e5023ab07f19eb8ba1c72d4d192926a754028f1c8a702cc37874",
+      "execution_date": "2026-12-29",
+      "split_from": 1.0,
+      "split_to": 3.0,
+      "ticker": "NLLRF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.333333
+    },
+    {
+      "id": "E7387cb4989fbd9e97e5151ab9439fb590d4e633785e9cab83f72393acdaf4d7f",
+      "execution_date": "2026-12-29",
+      "split_from": 6.0,
+      "split_to": 1.0,
+      "ticker": "SEGG",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 6.0
+    },
+    {
+      "id": "E1ae660dcea0504da2499596e0c883df5a7f34d8b34b77a03f3a0ae4d02995bac",
+      "execution_date": "2026-12-29",
+      "split_from": 20.0,
+      "split_to": 1.0,
+      "ticker": "SES",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 20.0
+    },
+    {
+      "id": "Eef3de670c2686a859124b9b5497fe0ea2a9df5e7738638756aa14a117e2917dc",
+      "execution_date": "2026-12-29",
+      "split_from": 1.0,
+      "split_to": 2.0,
+      "ticker": "SFTHF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.5
+    },
+    {
+      "id": "Ea0fe3248ff6dcef079e7ea458fc4a3deb500ef78eb9306b5d5a5f2f972dc4391",
+      "execution_date": "2026-12-29",
+      "split_from": 1.0,
+      "split_to": 3.0,
+      "ticker": "SNFTF",
+      "adjustment_type": "forward_split",
+      "historical_adjustment_factor": 0.333333
+    },
+    {
+      "id": "E60819f63f51d553d8c1a20e50db4045d561e2c8aea1a9c501950761e9a9a8c68",
+      "execution_date": "2026-12-29",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "SUIL",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E2f5facdde2cb22de5fb335c8d0ac9d50108638c3afb68c2c8e99dfe8238a5b7a",
+      "execution_date": "2026-12-29",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "XRPI",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
     }
   ]
 }

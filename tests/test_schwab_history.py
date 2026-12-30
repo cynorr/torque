@@ -150,3 +150,29 @@ def test_short_transaction_side_is_distinct_from_long_sale():
     cover['transferItems'][0].update(amount='30', positionEffect='CLOSING')
     fills = transaction_fills([entry, cover])
     assert {f.side: f.quantity for f in fills} == {'SELL_SHORT': 100, 'BUY_TO_COVER': 30}
+
+
+@pytest.mark.parametrize('asset_type', ['ETF', 'COLLECTIVE_INVESTMENT'])
+def test_etf_entry_position_and_exit_visible_in_holdings(asset_type):
+    from data_service.schwab import broker, portfolio
+    from test_schwab_backend import raw_order
+
+    instrument = {'assetType': asset_type, 'symbol': 'BUG'}
+    raw = raw_order()
+    raw['orderLegCollection'][0].update(instrument=instrument, instruction='BUY')
+    entry, = portfolio([], [broker.map_order(raw)], TODAY.isoformat())
+    assert entry['kind'] == 'entry' and entry['symbol'] == 'BUG.US'
+    _, positions = broker.map_account({'securitiesAccount': {'positions': [
+        {'instrument': instrument, 'longQuantity': 10}]}}, '2026-11-18T15:00:00Z')
+    raw['orderLegCollection'][0]['instruction'] = 'SELL'
+    holding, = portfolio(positions, [broker.map_order(raw)], TODAY.isoformat())
+    assert holding['position']['asset_type'] == asset_type and len(holding['orders']) == 1
+    raw.update(status='FILLED', filledQuantity=10, orderActivityCollection=[{
+        'activityId': 1, 'activityType': 'EXECUTION', 'executionType': 'FILL',
+        'executionLegs': [{'legId': 1, 'quantity': 10, 'price': 90, 'time': '2026-11-18T15:00:00Z'}]}])
+    orders = [broker.map_order(raw)]
+    sold, = portfolio([], orders, TODAY.isoformat())
+    assert sold['sold_today']['quantity'] == '10'
+    trade = tx()
+    trade['transferItems'][0]['instrument'] = instrument
+    assert [f.side for f in display_fills(transaction_fills([trade]), orders, TODAY)] == ['BUY', 'SELL']

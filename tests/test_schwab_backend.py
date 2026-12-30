@@ -397,6 +397,14 @@ async def test_invalid_quote_rejects_market_buy(setup, key, value):
     assert not broker.writes()
 
 
+@pytest.mark.parametrize("asset_type", ["ETF", "COLLECTIVE_INVESTMENT"])
+async def test_etf_quote_allows_market_entry(setup, asset_type):
+    runtime, broker, _ = setup
+    broker.quote["NVDA"]["assetMainType"] = asset_type
+    await runtime.trading.enter_market("NVDA", 1)
+    assert len(broker.writes()) == 1
+
+
 async def test_options_rejected(setup):
     runtime, broker, _ = setup
     broker.quote["NVDA"]["assetMainType"] = "OPTION"
@@ -461,6 +469,7 @@ async def test_replace_minimal_payload_preserves_tax_settings_and_original_order
         {"status": "REPLACED"},
         {"orderType": "LIMIT"},
         {"editable": False},
+        {"orderLegCollection": [{"instruction": "SELL", "instrument": {"assetType": "OPTION", "symbol": "NVDA"}, "quantity": 1}]},
         {"orderStrategyType": "TRIGGER"},
         {"session": "SEAMLESS"},
     ],
@@ -1528,7 +1537,7 @@ async def test_replacement_refuses_to_reset_original_trigger_settings(api, setti
     response = await client.put("/api/v1/orders/123/stop", json={"new_stop": "4.95"})
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "ORDER_CONFLICT"
-    assert "不能自动更改原触发设置" in response.json()["error"]["message"]
+    assert "fixed-price Stops with standard triggers" in response.json()["error"]["message"]
     assert not broker.writes()
     assert broker.order_list[0] == original
 

@@ -1110,8 +1110,8 @@ def stop_replacement_payload(raw: dict, instruction: str, price: Decimal | None 
                              duration: str | None = None, release_time: str | None = None) -> dict:
     legs = raw.get("orderLegCollection", [])
     if (raw.get("orderType") != "STOP" or raw.get("session") != "NORMAL" or len(legs) != 1
-            or legs[0].get("instruction") != instruction or legs[0].get("instrument", {}).get("assetType") != "EQUITY"):
-        raise conflict("只能修改受支持状态的普通股票 Stop")
+            or legs[0].get("instruction") != instruction or legs[0].get("instrument", {}).get("assetType") not in HOLDINGS_ASSET_TYPES):
+        raise conflict("Expected a single-leg NORMAL stock or ETF Stop with the requested direction")
     leg = legs[0]
     original_qty = positive(leg.get("quantity") if leg.get("quantity") is not None else raw.get("quantity"))
     if original_qty is None or original_qty != original_qty.to_integral_value() or leg.get("quantityType") not in (None, "", "SHARES"):
@@ -1124,7 +1124,7 @@ def stop_replacement_payload(raw: dict, instruction: str, price: Decimal | None 
             or raw.get("stopPriceLinkBasis") not in (None, "", "MANUAL")
             or raw.get("stopPriceLinkType") not in (None, "", "VALUE")
             or any(decimal_value(raw[key]) != 0 for key in ("stopPriceOffset", "activationPrice") if raw.get(key) not in (None, ""))):
-        raise conflict("仅支持固定价格、标准触发的股票 Stop，不能自动更改原触发设置")
+        raise conflict("Only fixed-price Stops with standard triggers can be replaced")
     price = positive(raw.get("stopPrice")) if price is None else price
     if price is None:
         raise conflict("原订单缺少有效的 Stop 价格")
@@ -1162,8 +1162,8 @@ class TradingGateway:
 
     async def trade_quote(self, symbol: str) -> dict:
         raw = await self.runtime.rest.quote(symbol)
-        if raw.get("assetMainType") != "EQUITY":
-            raise BackendError(422, "VALIDATION_FAILED", "仅支持股票或 ETF")
+        if raw.get("assetMainType") not in HOLDINGS_ASSET_TYPES:
+            raise BackendError(422, "VALIDATION_FAILED", "Only stocks and ETFs are supported")
         return raw.get("quote", {})
 
     @staticmethod
@@ -1246,7 +1246,7 @@ class TradingGateway:
             editable = released_child or raw.get("editable") is True or status in STOP_EDITABLE_EXCEPTIONS
             if (strategy != "SINGLE" or raw.get("childOrderStrategies")
                     or (not pending_child and (status not in STOP_REPLACE_STATUSES or not editable))):
-                raise conflict("只能修改受支持状态的普通股票 Stop")
+                raise conflict("Stop strategy, status or editability does not allow replacement")
             if source_order is not None and str(raw.get("orderId")) != order_id:
                 raise conflict("The protective child changed")
             payload = stop_replacement_payload(raw, "BUY_TO_COVER" if short else "SELL", new_stop, new_qty,

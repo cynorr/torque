@@ -506,7 +506,7 @@ place_stop(symbol, qty, stop, *, short=False, duration="GOOD_TILL_CANCEL", relea
 cancel_order(order_id)
 ```
 
-place_stop 只创建普通股票 NORMAL 的 SELL 或 BUY_TO_COVER 保护 Stop。接入层解析时效预设并生成 duration 和 release_time。独立 /api/v1 兼容接口仍按原方向调用，多空工作台经 /v1/trade 接入。
+place_stop 只创建股票或 ETF 的 NORMAL 的 SELL 或 BUY_TO_COVER 保护 Stop。接入层解析时效预设并生成 duration 和 release_time。独立 /api/v1 兼容接口仍按原方向调用，多空工作台经 /v1/trade 接入。
 
 价格使用 Decimal。
 
@@ -565,7 +565,7 @@ MAX_BREAKOUT_OFFSET_RATIO
 检查：
 
 - Symbol 有效。
-- 交易资产为股票或 ETF。
+- 交易资产为股票或 ETF。报价 assetMainType 和原订单腿 assetType 均接受 EQUITY、ETF、COLLECTIVE_INVESTMENT。新单和改单请求仍统一发送 EQUITY。
 - 数量为正整数。
 - 价格为有效的有限正数。
 - 买入单笔金额不超过配置上限；市价卖出和修改止损不受该上限限制。
@@ -657,7 +657,7 @@ Child
 
 ## 12. Replace Stop
 
-允许普通 NORMAL、SINGLE、单腿 EQUITY SELL STOP 或 BUY_TO_COVER STOP，无子策略，状态为 WORKING、AWAITING_STOP_CONDITION、QUEUED、ACCEPTED、PENDING_ACTIVATION 或 AWAITING_RELEASE_TIME。已成交入场母单的当前持仓保护子单，以及 PENDING_ACTIVATION 和 AWAITING_RELEASE_TIME，允许直接申请原生替换。其他普通 Stop 按原单的 editable 处理。
+允许普通 NORMAL、SINGLE、单腿 SELL STOP 或 BUY_TO_COVER STOP，无子策略，状态为 WORKING、AWAITING_STOP_CONDITION、QUEUED、ACCEPTED、PENDING_ACTIVATION 或 AWAITING_RELEASE_TIME。已成交入场母单的当前持仓保护子单，以及 PENDING_ACTIVATION 和 AWAITING_RELEASE_TIME，允许直接申请原生替换。其他普通 Stop 按原单的 editable 处理。
 
 1. GET 原订单并校验类型、状态、标准触发和原有效期。
 2. Stop 价格使用指定 Decimal；可选新数量为正整股，未指定则保留原数量。原数量优先读腿部、缺失读顶层，有限正整数才接受，不截断。
@@ -669,7 +669,7 @@ Child
 
 ### 12.1 未成交母子单
 
-条件为零成交的活动 NORMAL EQUITY BUY STOP 或 SELL_SHORT STOP `TRIGGER` 母单及其唯一处于 `AWAITING_PARENT_ORDER` 的标准 `SINGLE` 反向保护子单。已替换、已撤销等不活跃的历史子单不参与改单。Send 时读取母单，校验原股票、股数、当前价格和风险。
+条件为零成交的活动 NORMAL BUY STOP 或 SELL_SHORT STOP `TRIGGER` 母单及其唯一处于 `AWAITING_PARENT_ORDER` 的标准 `SINGLE` 反向保护子单。已替换、已撤销等不活跃的历史子单不参与改单。Send 时读取母单，校验原股票、股数、当前价格和风险。
 
 - 只改保护价时，`replace_equity_stop` 按活动子单 ID 原生 PUT。收到 201 后获取新子单 ID 并正常刷新订单。
 - 改入场触发价时，Schwab PUT 对包含子策略的替换请求返回 HTTP 400。接入层沿用现有撤单、确认和提交函数。DELETE 指向零成交母单，回读确认母单和当前保护子单均已撤销且无入场成交，再以最新 Bid/Ask 核对目标价，POST 一组完整的 `TRIGGER`。只改入场触发价时保留当前保护价，两腿都改时一次提交两个目标价。正常刷新使用新母单 ID。旧组撤销请求或重挂结果未知时禁止自动重发。业务操作见 [Schwab 交易区](orders.md#交易区与图上操作)。

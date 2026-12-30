@@ -61,7 +61,7 @@ Holdings 位于 Monitor 上卡的共用顶栏下方，Focus 位于下卡。Holdi
 
 ## 历史范围与成交链
 
-Monitor 持仓、订单与成交接受 EQUITY、ETF 和 COLLECTIVE_INVESTMENT。Schwab 会将 BUG、CIBR 等 ETF 的订单标为 COLLECTIVE_INVESTMENT，展示时保留原始类型，改单校验仍限 EQUITY。成交必须有 orderId，Transactions 为 TRADE/VALID，正数 OPENING 为买入，负数 CLOSING 为卖出，负数 OPENING 为卖空，正数 CLOSING 为回补。期权腿、无 orderId 的记录直接跳过，不用 activityId 补造订单，不猜配、不引入对账或特殊操作恢复框架。有 orderId 的重复 Transactions 记录仍用其原生 activityId 去重。
+Monitor 持仓、订单与成交接受 EQUITY、ETF 和 COLLECTIVE_INVESTMENT。Schwab 会将 BUG、CIBR 等 ETF 的订单标为 COLLECTIVE_INVESTMENT，展示时保留原始类型，交易校验见[网关](schwab-gateway.md)。成交必须有 orderId，Transactions 为 TRADE/VALID，正数 OPENING 为买入，负数 CLOSING 为卖出，负数 OPENING 为卖空，正数 CLOSING 为回补。期权腿、无 orderId 的记录直接跳过，不用 activityId 补造订单，不猜配、不引入对账或特殊操作恢复框架。有 orderId 的重复 Transactions 记录仍用其原生 activityId 去重。
 
 Transactions 在启动和纽约跨日读取最近 365 天，复用原认证和 GET。Monitor 的归一成交与 FIFO 常驻内存，重启后从券商重建。成功响应同时供 Review 归档标记。达到 3000 条上限视为截断，保留上次成功历史。历史读取错误独立于交易 REST 健康与当前持仓。
 

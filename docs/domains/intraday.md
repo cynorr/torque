@@ -80,7 +80,7 @@ ADR20 复用系统最近最多20根完成日 `(H-L)/L×100` 均值，样本截�
 - Focus、Entry 和真实余仓使用相同的 ADR/量比格式与低倍数显示规则。显示见 [Intraday State UI](#intraday-state-ui)，价格区域与未读波浪见 [Symbol 模板](../shared/ui-primitives.md#symbol-row-template)。
 - 自动提取的In Play成员不参与人工拖动/Shift改序，不能拖入In Play修改真实section；其他原section保留原有编辑规则，Pin顺序仍可人工调整。重排复用节点，保持选中symbol、图表、焦点和滚动位置。
 - 搜索只影响可见结果，不停止后台监控。搜索沿用原名单查找，不建立另一种可选展示模式。
-- Holdings独立显示，按既定风险等级优先排序，再按量能离散等级和已选列；明细/清仓尾部保持原语义。价格／财务胶囊边界见Schwab 持仓 UI，未读与声音按symbol共享。
+- Holdings 余仓默认先按风险等级、再按量能离散等级排序。点击可排序列头后仅按该列降序，缺失值置后。再次点击同一列恢复默认排序。价格／财务胶囊边界见Schwab 持仓 UI，未读与声音按symbol共享。
 
 ## 运行边界
 

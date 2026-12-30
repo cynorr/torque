@@ -90,3 +90,22 @@ test('candidate and holding metrics share direction, raw visibility thresholds a
     volumeBadge(cell, {ratio:.501, actual:501, average:1000, level:0, samples:5});
     assert.equal(badge.textContent, '0.5×');
 });
+
+test('Holdings column sorts override intraday ranks until cleared and keep other groups fixed', () => {
+    const holding = (ticker, value) => ({
+        ...row(ticker), kind: 'holding', holding_days: value, sold_percent: value,
+        change_percent: value, extended_percent: value,
+        position: { quantity: '10', average_price: '10', open_profit_loss: value,
+            market_value: value, day_profit_loss: value },
+    });
+    const data = [holding('A', 2), holding('B', null), holding('C', 10),
+        { ...row('E2'), kind: 'entry' }, { ...row('E1'), kind: 'entry' }, { ...row('S'), kind: 'sold' }];
+    const symbols = { 'A.US': state([4, 0, 0]), 'B.US': state([0, 3, 3]), 'C.US': state([0, 0, 0]) };
+    const order = field => orderedAccountRows(data, field, { enabled: true, symbols }).map(r => r.ticker);
+    assert.deepEqual(order('symbol'), ['E2', 'E1', 'C', 'B', 'A', 'S']);
+    for (const field of ['sold_percent', 'market_value', 'holding_days', 'percent', 'open_profit_loss',
+        'change_percent', 'extended_percent', 'day_profit_loss']) {
+        assert.deepEqual(order(field), ['E2', 'E1', 'C', 'A', 'B', 'S'], field);
+    }
+    assert.deepEqual(order(''), ['E2', 'E1', 'A', 'B', 'C', 'S']);
+});

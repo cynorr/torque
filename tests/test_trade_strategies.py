@@ -71,6 +71,28 @@ def payloads(server):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('asset_type', ['ETF', 'COLLECTIVE_INVESTMENT'])
+async def test_reduce_etf_by_half_resizes_stop_before_sale(strategy, asset_type):
+    trade, server = strategy
+    position = server.account['securitiesAccount']['positions'][0]
+    position.update(longQuantity=50, instrument={'symbol': 'BUG', 'assetType': asset_type})
+    stop = server.order_list[0]
+    stop.update(quantity=50, stopPrice=62.26)
+    stop['orderLegCollection'][0].update(quantity=50, instrument=position['instrument'])
+    server.quote['BUG'] = dict(server.quote['NVDA'], assetMainType=asset_type)
+    server.after_replace = confirm_resize(server)
+    result = await trade.action('reduce', {'symbol': 'BUG', 'qty': 25, 'position': 50})
+    assert result['result'] == 'accepted' and result['protection_changed']
+    writes = payloads(server)
+    assert [(method, body['orderType']) for method, body in writes] == [('PUT', 'STOP'), ('POST', 'MARKET')]
+    assert writes[0][1]['stopPrice'] == '62.26'
+    for _, body in writes:
+        leg, = body['orderLegCollection']
+        assert leg['instruction'] == 'SELL' and leg['quantity'] == 25
+        assert leg['instrument'] == {'symbol': 'BUG', 'assetType': 'EQUITY'}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('reserved,expected', [(50, ['POST']), (100, ['PUT', 'POST'])])
 async def test_reduce_resizes_protection_only_when_needed(strategy, reserved, expected):
     trade, server = strategy

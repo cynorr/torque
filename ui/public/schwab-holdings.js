@@ -12,11 +12,10 @@ export function orderedAccountRows(rows, sort, intraday) {
     return [...rows].sort((a, b) => {
         if (kind[a.kind] !== kind[b.kind])
             return kind[a.kind] - kind[b.kind];
-        if (a.kind === 'sold')
+        if (a.kind !== 'holding')
             return 0;
-        const rank = a.kind === 'holding' ? compareRank(intraday.symbols[a.symbol], intraday.symbols[b.symbol]) : 0;
-        if (rank || !sort)
-            return rank;
+        if (!sort)
+            return compareRank(intraday.symbols[a.symbol], intraday.symbols[b.symbol]);
         const x = value(a), y = value(b);
         return sort === 'symbol' ? String(y).localeCompare(String(x)) : x == null ? y == null ? 0 : 1 : y == null ? -1 : Number(y) - Number(x);
     });

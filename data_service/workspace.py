@@ -57,6 +57,10 @@ def is_hidden(state: dict, selected_date: str) -> bool:
     return hidden and _status_age(selected_date, state.get('excluded_at', state.get('status_at', selected_date))) < HIDDEN_DAYS
 
 
+def can_keep(status, pinned):
+    return status == 'focus' or (status == 'discover' and pinned)
+
+
 def _workspace_orders(workspace: dict) -> dict[str, list[str]]:
     statuses, stored = workspace.get('statuses', {}), workspace.get('orders', {})
     result = {}
@@ -87,7 +91,7 @@ def persistent_workspace(data: dict) -> dict:
         if state.get('status') == 'excluded':
             return state.get('section') == 'hidden'
         if state.get('status') == 'discover' and state.get('section') in FOLDED:
-            return bool(state.get('manual_discover_date'))
+            return bool(state.get('manual_discover_date') or state.get('kept_date'))
         return True
 
     result = deepcopy({**data, 'statuses': {t: s for t, s in data['statuses'].items() if stored(s)}})
@@ -114,6 +118,7 @@ def migrate_workspace(data: dict, selected_date: str | None = None) -> dict:
                 continue
             # The saved Tag list could include a manual match. Rebuild it from rules.
             state['tags'] = []
+        state.pop('manual_focus_date', None)
         status = state.get('status')
         if status == 'wait':
             state['status'] = 'focus'
@@ -127,7 +132,8 @@ def migrate_workspace(data: dict, selected_date: str | None = None) -> dict:
             state.pop('excluded_at', None)
     result['orders'] = _workspace_orders(result)
     # A pinned candidate may have a derived machine section absent from storage.
-    result['pinned'] = list(dict.fromkeys(result.get('pinned', [])))
+    result['pinned'] = [t for t in dict.fromkeys(result.get('pinned', []))
+                        if states.get(t, {}).get('status') != 'excluded']
     return result
 
 
@@ -136,7 +142,6 @@ def reset_daily_workspace(previous: dict | None, selected_date: str) -> dict:
     if previous is None:
         return empty_workspace()
     result = migrate_workspace(previous, selected_date)
-    result['pinned'] = []
     result.pop('focus_sections', None)
     states = result['statuses']
     for ticker, state in list(states.items()):
@@ -146,7 +151,7 @@ def reset_daily_workspace(previous: dict | None, selected_date: str) -> dict:
         state['tags'] = []
         if state.get('status') == 'focus':
             state['section'] = 'unclassified'
-        for key in ('manual_focus_date', 'manual_discover_date', 'manual_section_date'):
+        for key in ('manual_discover_date', 'manual_section_date', 'kept_date'):
             state.pop(key, None)
     result['orders'] = {}
     result['orders'] = _workspace_orders(result)
@@ -248,11 +253,10 @@ class Workspace:
             order[:] = [item for item in order if item != ticker]
 
     def _focus(self, ticker, classification=None):
-        self._unpin(ticker)
         state = self.data['statuses'].setdefault(ticker, {})
         for key in ('tags', 'manual_section_date', 'manual_discover_date', 'excluded_at', 'research_source'):
             state.pop(key, None)
-        state.update(status='focus', section='unclassified', tags=[], status_at=self.date, manual_focus_date=self.date)
+        state.update(status='focus', section='unclassified', tags=[], status_at=self.date)
         state.update(classification or {})
 
     def add_ticker(self, ticker, section='focus', *, classification=None):
@@ -275,19 +279,19 @@ class Workspace:
             self.save(previous)
             return True
         if self.section(ticker) == 'focus':
-            return self.keep_ticker(ticker)
+            return False
         previous = deepcopy(self.data)
         self._transfer(ticker, 'focus', set(), classification)
         self.save(previous)
         return True
 
     def keep_ticker(self, ticker):
-        if self.section(ticker) != 'focus':
-            raise ValueError('Ticker is not in Focus')
-        if self.data['statuses'][ticker].get('manual_focus_date') == self.date:
+        if not can_keep(self.section(ticker), ticker in self.data['pinned']):
+            raise ValueError('Keep requires Focus or pinned Discover')
+        if self.data['statuses'][ticker].get('kept_date') == self.date:
             return False
         previous = deepcopy(self.data)
-        self.data['statuses'][ticker]['manual_focus_date'] = self.date
+        self.data['statuses'][ticker]['kept_date'] = self.date
         self.save(previous)
         return True
 
@@ -299,7 +303,6 @@ class Workspace:
         previous = deepcopy(self.data)
         for ticker in incoming:
             self._remove_order(ticker)
-            self._unpin(ticker)
             state = self.data['statuses'][ticker]
             state.update(status='focus', status_at=self.date)
             state.pop('manual_discover_date', None)
@@ -316,7 +319,7 @@ class Workspace:
         state = self.data['statuses'][ticker]
         state.pop('research_source', None)
         state.update(status='excluded', section='hidden', tags=[], status_at=self.date, excluded_at=self.date)
-        for key in ('manual_focus_date', 'manual_discover_date', 'manual_section_date'):
+        for key in ('manual_discover_date', 'manual_section_date', 'kept_date'):
             state.pop(key, None)
         self.data['orders']['excluded'].insert(0, ticker)
         self.save(previous)
@@ -356,14 +359,17 @@ class Workspace:
         self.save(previous)
 
     def _transfer(self, ticker, target, candidates, classification=None):
-        self._unpin(ticker)
         self._remove_order(ticker)
         if target == 'focus':
             self._focus(ticker, classification)
         else:
-            self.data['statuses'].pop(ticker)
-            if ticker in candidates:
-                self.data['statuses'][ticker] = {'status': 'discover', 'section': 'unclassified', 'tags': []}
+            previous = self.data['statuses'].pop(ticker)
+            pinned = ticker in self.data['pinned']
+            if ticker in candidates or pinned:
+                state = {'status': 'discover', 'section': 'unclassified', 'tags': []}
+                if pinned and previous.get('kept_date') == self.date:
+                    state['kept_date'] = self.date
+                self.data['statuses'][ticker] = state
         if ticker in self.data['statuses']:
             self.data['orders'][target].insert(0, ticker)
 
@@ -371,7 +377,7 @@ class Workspace:
         self.data['pinned'] = [item for item in self.data['pinned'] if item != ticker]
 
     def pin_ticker(self, ticker, pinned):
-        if ticker not in self.data['statuses'] or not isinstance(pinned, bool):
+        if self.section(ticker) not in ('focus', 'discover') or not isinstance(pinned, bool):
             raise ValueError('Choose a workspace ticker and pin state')
         if (ticker in self.data['pinned']) == pinned:
             return
@@ -379,6 +385,8 @@ class Workspace:
         self._unpin(ticker)
         if pinned:
             self.data['pinned'].insert(0, ticker)
+        elif self.section(ticker) == 'discover':
+            self.data['statuses'][ticker].pop('kept_date', None)
         self.save(previous)
 
     def move_pin(self, ticker, index):

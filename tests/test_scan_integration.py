@@ -1,3 +1,4 @@
+from copy import deepcopy
 import asyncio
 import json
 import shutil
@@ -199,7 +200,7 @@ def test_quote_scope_keeps_active_lists_in_both_modes_and_keeps_monitor_windows(
     asyncio.run(scenario())
 
 
-def test_search_adds_non_candidate_to_pinned_discover_until_next_day(app_data):
+def test_search_adds_non_candidate_to_pinned_discover_across_days(app_data):
     async def scenario():
         app, brokers = make_app(app_data)
         snapshot = app.snapshot()
@@ -217,7 +218,7 @@ def test_search_adds_non_candidate_to_pinned_discover_until_next_day(app_data):
         assert ticker in derive_day_view(restored.date, candidates(app.snapshot()), set(), restored.data).discover
         assert restored.data['pinned'][0] == ticker
         new_day = inherit_workspace(restored.data, '2026-10-01')
-        assert ticker not in new_day['statuses'] and not new_day['pinned']
+        assert new_day['pinned'][0] == ticker
         assert ranks == {row['symbol']: {k: v for k, v in row.items() if k.endswith('_rank')} for row in app.snapshot()['rows']}
         await app.list_action({'action': 'move', 'target': 'focus', 'ticker': ticker})
         carried = inherit_workspace(app.workspace.data, '2026-10-01')
@@ -268,15 +269,14 @@ def test_scan_http_ws_historical_readonly_origin_and_refresh(app_data):
                 assert response.status == 400
                 response = await client.post(base + '/v1/scan',json={'date':'2026-09-30'})
                 assert response.status == 200
-                # Ready data skips preparation; explicit Refresh still resets
-                # the daily manual layer, including pins, by current policy.
+                # Refresh preserves permanent pins.
                 ticker = app.list_state()['board'][0]['ticker']
                 app.workspace.pin_ticker(ticker, True)
                 assert ticker in app.workspace.data['pinned']
                 response = await client.post(base + '/v1/scan',json={'generate':True})
                 assert response.status == 200
                 assert (await response.json())['date'] == '2026-09-30'
-                assert app.workspace.data['pinned'] == []
+                assert ticker in app.workspace.data['pinned']
                 await stream.send_json({'type':'select','symbol':symbol,'timeframe':'5m','request_id':4,'mode':'monitor'})
                 while True:
                     message = await stream.receive_json(timeout=2)
@@ -928,3 +928,48 @@ def test_leveraged_scan_rows_follow_parent_account_scope_without_mutating_focus(
         assert {'RKLX', 'SOXL'} <= visible()
     finally:
         asyncio.run(app.close())
+
+
+def test_earnings_warning_stays_in_place_until_keep_or_expiry(app_data, monkeypatch):
+    async def scenario():
+        app, _ = make_app(app_data)
+        ws = app.workspace
+        focus, pinned = ws.data['orders']['focus'][:2]
+        discover, ordinary = ws.data['orders']['discover'][:2]
+        ws.pin_ticker(pinned, True)
+        ws.pin_ticker(discover, True)
+        order = list(ws.data['orders']['focus'])
+        snapshot = deepcopy(app.snapshot())
+        targets = {focus, pinned, discover, ordinary}
+        rows = {r['symbol'].removesuffix('.US'): r for r in snapshot['rows']}
+        for t in targets:
+            rows[t]['days_to_earnings'] = 0 if t == focus else 14
+        monkeypatch.setattr(app, 'list_snapshot', lambda *args, **kwargs: snapshot)
+        try:
+            ws.reclassify(snapshot, app.preferences)
+            def warnings():
+                return {r['ticker']: r['earnings_warning_days'] for r in app.scan_board()
+                        if r['ticker'] in targets and 'earnings_warning_days' in r}
+            assert warnings() == {focus: 0, pinned: 14, discover: 14}
+            assert ws.section(ordinary) == 'excluded'
+            with pytest.raises(ValueError, match='Keep'):
+                ws.keep_ticker(ordinary)
+            for t in (discover, focus):
+                await app.list_action({'action': 'keep', 'ticker': t})
+            assert warnings() == {pinned: 14}
+            assert ws.data['orders']['focus'] == order
+            restored = Workspace(ws.path, root=ws.root)
+            restored.reclassify(snapshot, app.preferences)
+            for t in (discover, focus):
+                assert restored.data['statuses'][t]['kept_date'] == ws.date
+            ws.reclassify(snapshot, app.preferences, reset=True)
+            assert warnings() == {focus: 0, pinned: 14, discover: 14}
+            assert ws.data['pinned'][:2] == [discover, pinned]
+            rows[focus]['days_to_earnings'] = 15
+            ws.pin_ticker(discover, False)
+            assert warnings() == {pinned: 14}
+            assert ws.section(discover) == 'excluded'
+            assert ws.section(focus) == 'focus'
+        finally:
+            await app.close()
+    asyncio.run(scenario())

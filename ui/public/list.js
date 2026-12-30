@@ -1,3 +1,4 @@
+import { positionWarning, setWarning, warningButton } from './warnings.js';
 import { chartSymbol, isResearch, researchCells, researchDetails, researchSections, rowId } from './research.js';
 import { $, money, mdvText, extendedQuote } from './types.js';
 import { discoverGroup, listCount } from './scan.js';
@@ -9,6 +10,7 @@ import { extendedPercentText, listHeader, listMinimumWidth, revealSymbolRow, set
 import { SPREAD_WARNING_PERCENT } from './schwab-data.js';
 import { rankedRows } from './intraday-state.js';
 import { listSection, navigateList, nearbyListSymbols, searchCandidate } from './list-controls.js';
+const canPin = (item) => item.status === 'focus' || item.status === 'discover';
 function focusMinimumWidth(content, intraday) {
     const probe = document.createElement('div');
     probe.className = 'list-grid-row';
@@ -599,7 +601,7 @@ export class Watchlist {
         document.querySelector('.dragging')?.classList.remove('dragging');
     }
     async togglePin(item, pinned = !item.pinned) {
-        if (item.status === 'index' || !this.editable || this.busy || this.scan?.busy || !!item.pinned === pinned)
+        if (!canPin(item) || !this.editable || this.busy || this.scan?.busy || !!item.pinned === pinned)
             return;
         const section = pinned ? `${item.status}:pinned` : this.displayKey(item);
         if (!this.reviewGroup(item))
@@ -672,6 +674,18 @@ export class Watchlist {
             const cell = cells[column.field];
             if (column.field === 'symbol') {
                 cell.classList.add('scan-symbol');
+                const days = ticker.earnings_warning_days;
+                if (days !== undefined) {
+                    row.classList.add('earnings-risk');
+                    const reason = days === 0 ? 'Earnings today' : days === 1 ? 'Earnings tomorrow' : `Earnings in ${days} days`;
+                    const warning = warningButton(cell, `${ticker.ticker}: ${reason}`, this.editable ? () => {
+                        if (this.editable && !this.scan?.busy)
+                            void this.mutate({ action: 'keep', ticker: ticker.ticker });
+                    } : undefined);
+                    warning.classList.add('earnings-icon');
+                    warning.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 2Q8 0 9 2L15 13Q16 15 14 15H2Q0 15 1 13Z"/><path stroke="white" stroke-width="1.5" stroke-linecap="round" d="M8 6v4m0 2v.1"/></svg>';
+                    setWarning(warning, reason);
+                }
                 if (ticker.is_new) {
                     const flag = document.createElement('span');
                     flag.className = 'symbol-flag new';
@@ -709,15 +723,16 @@ export class Watchlist {
             else if (column.field === 'actions') {
                 cell.classList.add('row-actions');
                 cell.hidden = !this.editable;
-                const pin = document.createElement('button');
-                pin.className = 'pin-ticker icon-button';
-                pin.dataset.pin = ticker.symbol;
-                pin.title = `${ticker.pinned ? 'Unpin' : 'Pin'} ${ticker.ticker}`;
-                pin.setAttribute('aria-label', pin.title);
-                pin.setAttribute('aria-pressed', String(!!ticker.pinned));
-                pin.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16${ticker.pinned ? 'M12 8v12M6 14l6 6 6-6' : 'M12 20V8M6 14l6-6 6 6'}"/></svg>`;
-                if (ticker.status !== 'index')
+                if (canPin(ticker)) {
+                    const pin = document.createElement('button');
+                    pin.className = 'pin-ticker icon-button';
+                    pin.dataset.pin = ticker.symbol;
+                    pin.title = `${ticker.pinned ? 'Unpin' : 'Pin'} ${ticker.ticker}`;
+                    pin.setAttribute('aria-label', pin.title);
+                    pin.setAttribute('aria-pressed', String(!!ticker.pinned));
+                    pin.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16${ticker.pinned ? 'M12 8v12M6 14l6 6 6-6' : 'M12 20V8M6 14l6-6 6 6'}"/></svg>`;
                     cell.append(pin);
+                }
                 if (scan && ticker.status !== 'focus' && ticker.status !== 'index') {
                     const focus = document.createElement('button');
                     focus.className = 'focus-ticker icon-button';
@@ -799,7 +814,7 @@ export class Watchlist {
     rowKey(ticker) {
         if (isResearch(ticker))
             return JSON.stringify([ticker, this.expanded.has(rowId(ticker))]);
-        return JSON.stringify([ticker.symbol, ticker.status, ticker.section, ticker.pinned, rowTags(ticker), ticker.is_new, ticker.triage]);
+        return JSON.stringify([ticker.symbol, ticker.status, ticker.section, ticker.pinned, ticker.earnings_warning_days, this.editable, rowTags(ticker), ticker.is_new, ticker.triage]);
     }
     sections(original, list = this.scan?.activeList ?? 'focus', inPlay = this.inPlayActive) {
         if (list === 'research')
@@ -972,6 +987,7 @@ export class Watchlist {
             if (focused?.isConnected)
                 focused.focus({ preventScroll: true });
             scroller.scrollTop = top;
+            positionWarning();
         }
         const result = $('symbols').querySelector('[data-candidate]');
         if (result)

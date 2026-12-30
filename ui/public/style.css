@@ -119,6 +119,12 @@ button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px
 .warning-slot { display: none; align-items: center; flex: none; }
 .warning-slot:has(.warning-icon:not([hidden])) { display: inline-flex; }
 .warning-detail { position: fixed; z-index: 40; width: max-content; max-width: min(260px, calc(100vw - 16px)); }
+.warning-action { white-space: nowrap; padding: 2px 9px 2px 2px; }
+.warning-action button { margin-right: 6px; padding: 2px 8px; border-radius: 999px; background: var(--color-ink); color: var(--color-white); font: inherit; }
+.warning-action button:hover { background: var(--color-blue); }
+.earnings-icon { position: absolute; left: 4px; border: 0; background: transparent; color: #b58722; cursor: pointer; }
+.earnings-icon svg { width: 16px; height: 16px; }
+.earnings-risk > :not(.scan-symbol, .row-actions), .earnings-risk .scan-symbol > :not(.warning-icon) { filter: grayscale(1); opacity: .58; }
 .daily-warnings { display: none; flex: 0 1 auto; min-width: 0; max-width: 50%; flex-direction: column; align-items: flex-end; gap: 5px; padding: 3px var(--panel-header-inset) 3px 3px; overflow-y: auto; scrollbar-width: thin; }
 .daily-warnings:has(.warning-capsule:not([hidden])) { display: flex; }
 .daily-warnings .warning-capsule { flex: none; max-width: 100%; padding-inline: 6px; }

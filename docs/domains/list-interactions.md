@@ -63,9 +63,11 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 ## 单只名单操作
 
-鼠标按钮和快捷键共用同一名单动作。Scan Discover 提供 Add to Focus 与 Hide，机器 Excluded 提供 Add to Focus，Hidden 提供 Add to Focus 与 Release。Scan 和 Monitor 的 Focus 均提供同一个 Release 和自动报警按钮。两模式均保留 Pin/Unpin。
+鼠标按钮和快捷键共用同一名单动作。Scan Discover 提供 Add to Focus 与 Hide，机器 Excluded 提供 Add to Focus，Hidden 提供 Add to Focus 与 Release。Scan 和 Monitor 的 Focus 均提供同一个 Release 和自动报警按钮。仅 Focus 和 Discover 提供 Pin/Unpin。
 
-释放不保证返回 Discover：当天合格股按当前分层回到 Discover 或财报排除组，其他股票退出名单。入选 Focus 复用后端统一重新匹配及 section 队首规则，不复制来源 Tag。详见 [List 明确操作](watchlist.md#明确操作)。
+灰显行的三角感叹号支持悬浮或点击，单行胶囊左侧固定 Keep，右侧显示原因。Keep 不跳转选中行，只读场景仅展示原因。
+
+Release 保留置顶，未置顶成员按当日资格重新分类。入选 Focus 复用后端统一重新匹配及 section 队首规则，不复制来源 Tag。详见 [List 明确操作](watchlist.md#明确操作)。
 
 没有行勾选框、Space 勾选、批量 Move to 工具栏、选中集合或批量移动接口。操作即时提交，成功后使用后端结果；失败保留原选择并显示错误。
 
@@ -89,14 +91,14 @@ active symbol 指当前黑色实线边框选中、图表正在展示的观察名
 
 复用已有数据准备流程；Ready 数据跳过下载与特征构建，但每次用户点击 Refresh 都执行与新交易日首次分类共用的人工状态清理，再按保存的规则重新分类并打开最新可用日。
 
-保留范围、Focus 自动淘汰与 Hidden 到期规则只在 [List 每日规则](watchlist.md#每日规则) 维护。普通报价更新、切页、浏览器刷新和服务重启不等同于点击 Refresh。Refresh 引起的选择变化保持原实现，不接入自动下一只。
+Focus 与 Pin 保留与 Hidden 到期规则只在 [List 每日规则](watchlist.md#每日规则) 维护。普通报价更新、切页、浏览器刷新和服务重启不等同于点击 Refresh。Refresh 引起的选择变化保持原实现，不接入自动下一只。
 
 ## Search 与 Add
 
 Review 复用同一输入与确认流程。精确匹配已有股票时跳转到对应名单，新候选确认后加入 Unclassified。详见 [Review](review.md#名单与图表)。
 
 - Section 加号为 26×26 px，字号 21 px，圆形 hover 背景，距面板右边 8 px。
-- 共用顶栏的 Search 与可编辑 Focus setup 组的 `+` 使用同一个输入框。`/` 随时清空并开始搜索；Scan 常规名单全局新股加入当日Discover置顶，Monitor仍加入Focus；Focus 组内 `+` 指定该 section 为新增目标。Esc 退出并恢复全名单。
+- 共用顶栏的 Search 与可编辑 Focus setup 组的 `+` 使用同一个输入框。`/` 随时清空并开始搜索；Scan 常规名单全局新股加入 Discover 置顶，Monitor仍加入Focus；Focus 组内 `+` 指定该 section 为新增目标。Esc 退出并恢复全名单。
 - 即时筛选本地 ticker，仅显示匹配组，无空组或 No matches；没有本地结果时隐藏报价列头。搜索临时展示折叠组和 Discover 其他股票视图，忽略临时条件。点击结果时切到可见视图并清除妨碍显示的条件，只展开对应组。
 - 没有精确本地 ticker 时，停输一秒发起精确查询：Scan 读本地 Daily，Monitor 经后端官方 static_info。查询不保存、不订阅；输入变化或退出后丢弃旧响应。
 - 有效新候选位于本地匹配前，显示蓝色 ticker、公司名和 Add。Enter 优先选择精确已有 ticker；已展示的新候选优先于局部匹配，否则选择首个本地匹配或发起/等待查询。确认新候选后沿用add保存、选图并退出；Scan全局Search新股进入Discover置顶并切到Discover，section的+仍按显式目标加入。已有Discover可置顶并选中，已有Focus/Excluded只选择、不移动。
@@ -127,7 +129,7 @@ Trade 复用 Monitor 的 Focus 操作与快捷键；Holdings 未读导航切入�
 
 ## 名单动作
 
-workspace.json 的根字段 `pinned:[ticker,...]` 为当日有序软状态；按 ticker 当前归属投影到各 List，保留原 statuses/section/orders。reset_daily_workspace 统一清理当日人工层，inherit_workspace 新日调用并设置 carried，Workspace.reclassify(reset=True) 在显式 Refresh 调用但保留当日 carried；apply_rules 去掉消失或跨 List 的成员。pin_ticker/move_pin 使用原同步保存与错误回滚，置顶动作不重跑分类或获取数据。Workbench board 返回 pinned:boolean、pin_index:number|null；独立 MarketService 仅在自身附带 Workspace 时提供置顶字段，不覆盖 Workbench 持有的名单状态；list_state 增加 holding_symbols（两模式均提供、含当日清仓）与 current_regular_session（calendar.is_open，不依赖个股Quote）。两字段只提供显示信息，不改变后端名单。
+workspace.json 的根字段 `pinned:[ticker,...]` 按当前归属投影到 Focus、Discover，生命周期见[永久置顶](watchlist.md#永久置顶)。未确认的财报警告通过 board 的 `earnings_warning_days` 传递（含 0），Keep 写入成员的 `kept_date`。Workbench board 返回 pinned:boolean、pin_index:number|null；独立 MarketService 仅在自身附带 Workspace 时提供置顶字段，不覆盖 Workbench 持有的名单状态；list_state 增加 holding_symbols（两模式均提供、含当日清仓）与 current_regular_session（calendar.is_open，不依赖个股Quote）。两字段只提供显示信息，不改变后端名单。
 
 List 动作接口：`POST /v1/list`，Content-Type 为 application/json，接受只读候选查询 `{action:"lookup",ticker}`（返回 `{ticker,name}`，不修改 workspace/白名单/订阅/调度）及 `{action:"add",ticker,list_name,section}`、`{action:"hide",ticker}`、`{action:"move",ticker,list_name,section,index}`（section为潜力Tag ID或unclassified），以及`{action:"move",ticker,target}`（target 为 discover/focus，来源取当前 workspace；机器 Excluded 不能手动释放，Hidden 可释放，任一 Excluded 可入 Focus）、`{action:"keep",ticker}`、`{action:"pin",ticker,pinned:boolean}`、`{action:"pin_move",ticker,index}`。pin_move的index为移除主动ticker后、同List完整置顶区的零基位置（含当前筛选不可见成员）。index 为移除主动ticker后目标section的零基位置。修改动作返回 `{board,editable,mode,workspace_error,notice?}`，成功响应前已同步落盘；WS `{type:"list",...}` 复用同一结构。校验同源 Origin；诊断 GET 继续只读。`--symbols` 仅跟踪指定子集，禁用 mutation 以保持验收范围。
 

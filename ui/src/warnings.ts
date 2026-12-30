@@ -3,6 +3,8 @@ const CLOSE_DELAY = 100;
 
 let tooltip: HTMLElement | undefined;
 let anchor: HTMLButtonElement | undefined;
+const keepActions = new WeakMap<HTMLButtonElement, () => void>();
+let fixed = false;
 let timer: number | undefined;
 
 export function warningCapsule(node: HTMLElement, reason: string) {
@@ -13,11 +15,12 @@ export function warningCapsule(node: HTMLElement, reason: string) {
 function close() {
     window.clearTimeout(timer);
     anchor?.removeAttribute('aria-describedby');
+    fixed = false;
     anchor = undefined;
     if (tooltip) tooltip.hidden = true;
 }
 
-function position() {
+export function positionWarning() {
     if (!anchor || !tooltip || tooltip.hidden) return;
     if (!anchor.isConnected || !anchor.getClientRects().length) { close(); return; }
     const rect = anchor.getBoundingClientRect();
@@ -28,7 +31,7 @@ function position() {
 }
 
 function hideSoon(button: HTMLButtonElement) {
-    if (anchor !== button) return;
+    if (anchor !== button || fixed) return;
     window.clearTimeout(timer);
     if (tooltip?.hidden !== false) close();
     else timer = window.setTimeout(close, CLOSE_DELAY);
@@ -41,14 +44,13 @@ function show(button: HTMLButtonElement) {
         tooltip = document.createElement('div');
         tooltip.id = 'warning-detail';
         tooltip.className = 'warning-capsule warning-detail';
-        tooltip.setAttribute('role', 'tooltip');
         tooltip.onpointerenter = () => window.clearTimeout(timer);
         tooltip.onpointerleave = () => { if (anchor) hideSoon(anchor); };
         document.body.append(tooltip);
         window.addEventListener('scroll', close, true);
-        window.addEventListener('resize', position);
+        window.addEventListener('resize', positionWarning);
         document.addEventListener('pointerdown', event => {
-            if (anchor && event.target !== anchor && !tooltip!.contains(event.target as Node)) close();
+            if (anchor && !anchor.contains(event.target as Node) && !tooltip!.contains(event.target as Node)) close();
         }, true);
         window.addEventListener('keydown', event => {
             if (event.key !== 'Escape' || tooltip!.hidden) return;
@@ -57,19 +59,36 @@ function show(button: HTMLButtonElement) {
             event.stopPropagation();
         }, true);
     }
+    const keep = keepActions.get(button);
+    tooltip.setAttribute('role', keep ? 'group' : 'tooltip');
+    tooltip.classList.toggle('warning-action', !!keep);
     warningCapsule(tooltip, reason);
+    if (keep) {
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.textContent = 'Keep';
+        action.onpointerdown = event => event.preventDefault();
+        action.onblur = () => { if (anchor === button) close(); };
+        action.onclick = () => {
+            close();
+            if (button.isConnected) keep();
+        };
+        tooltip.prepend(action);
+    }
     button.setAttribute('aria-describedby', tooltip.id);
-    position();
+    positionWarning();
 }
 
-export function warningButton(container: HTMLElement, label: string) {
+export function warningButton(container: HTMLElement, label: string, keep?: () => void) {
     const button = document.createElement('button');
+    if (keep) keepActions.set(button, keep);
     button.type = 'button';
     button.className = 'warning-icon';
     button.textContent = '!';
     button.hidden = true;
     button.setAttribute('aria-label', label);
     const open = (delay: number) => {
+        if (delay && fixed && anchor !== button) return;
         if (anchor !== button) { close(); anchor = button; }
         window.clearTimeout(timer);
         if (delay && tooltip?.hidden !== false) timer = window.setTimeout(() => show(button), delay);
@@ -78,8 +97,16 @@ export function warningButton(container: HTMLElement, label: string) {
     button.onpointerenter = event => { if (event.pointerType !== 'touch') open(OPEN_DELAY); };
     button.onpointerleave = () => hideSoon(button);
     button.onfocus = () => { if (button.matches(':focus-visible')) open(0); };
-    button.onblur = () => { if (anchor === button) close(); };
-    button.onclick = event => { event.stopPropagation(); open(0); };
+    button.onblur = event => {
+        if (anchor === button && !tooltip?.contains(event.relatedTarget as Node | null)) close();
+    };
+    if (keep) button.onkeydown = event => {
+        if (event.key === 'Tab' && !event.shiftKey && anchor === button && !tooltip?.hidden) {
+            event.preventDefault();
+            tooltip?.querySelector('button')?.focus();
+        }
+    };
+    button.onclick = event => { event.stopPropagation(); open(0); fixed = !!keep; };
     container.append(button);
     return button;
 }

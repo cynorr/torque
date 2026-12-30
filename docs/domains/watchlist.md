@@ -17,7 +17,7 @@ Scan 和 Monitor 共用一份名单。Tag 条件、用途及财报门槛见[筛�
 
 同一 symbol 在三个列表中只有一个归属。Holdings 独立，同 ticker 底层行情去重。持仓和活动订单只屏蔽常规名单显示，清仓例外见[清仓回归 Focus](#清仓回归-focus)。
 
-Scan 全局搜索使用本地 Massive bars，确认新股后复用 add 保存为当日人工 Discover，并加入已有 Pinned 区首位、选中日 K。人工 Discover 在普通重新分类和同日重启后保留，点击 Refresh 后清除人工保留资格，Setup/负面 Tag 如实计算，在显式 Refresh 前不因候选门槛或负面规则被移走；不伪造 candidate 或市场排名。新完成日或显式 Refresh 清理时删除人工 Discover 与全部 Pin，无跨日保留要求；需要长期关注时使用现有移入 Focus 操作。已有 Discover 搜索结果可置顶并选中，已有 Focus/Excluded 只选中、不改归属；Focus section 的显式新增保留原用途。
+Scan 全局搜索使用本地 Massive bars，确认新股后复用 add 保存为当日人工 Discover，并加入已有 Pinned 区首位、选中日 K。保留真实候选资格和市场排名，跨日保留见[永久置顶](#永久置顶)。已有 Discover 搜索结果可置顶并选中，已有 Focus/Excluded 只选中、不改归属；Focus section 的显式新增保留原用途。
 
 ## Index
 
@@ -37,28 +37,26 @@ Scan 的独立视图。按选中完成日 T 查下一交易日 D 的 [发布结�
 
 账户更新时 Workbench 判断资格，`Workspace.restore_focus` 批量保存新增成员。`holding_symbols` 只控制显示屏蔽。
 
-- 仅处理纽约当天完全平仓、无活动订单的股票。只允许当前完成日 Setups 或独立合格 ETF，未命中 In 14 Days 且不属于 Hidden。Momentum 与折叠观察股不能仅凭可查资格回归。人工 Focus 豁免与人工 Discover 均不改变该资格。
-- 合格时保留既有 Focus 的分组、Pin 和顺序。原属 Discover 的股票进入 Focus 默认组首，清除原名单置顶，不授予人工保留豁免。后续按正常每日规则继承和淘汰。不合格时继续屏蔽，不因清仓移除既有 Focus 归属。
+- 仅处理纽约当天完全平仓、无活动订单的股票。只允许当前完成日 Setups 或独立合格 ETF，未命中 In 14 Days 且不属于 Hidden。Momentum 与折叠观察股不能仅凭可查资格回归。Keep 与人工 Discover 均不改变该资格。
+- 合格时保留既有 Focus 的分组、Pin 和顺序。原属 Discover 的股票进入 Focus 默认组首并保留置顶。不合格时继续屏蔽，不因清仓移除既有 Focus 归属。
 - 同一进程按最近一次平仓识别回归，重复刷新不撤销用户之后的 Release。再次平仓重新判断。Holdings 灰色记录与重新挂单见 [Schwab](holdings.md#当天清仓与-focus)。
 ## 每日规则
 
-[杠杆 ETF](massive.md#人工-scan-etf-白名单) 只对自动 Discover 去重。当天完成分类后，若底层已在 Discover、Focus 或任一 Excluded（含 Hidden），隐藏杠杆候选。仅底层不在最终名单时才可补位。持仓和活动订单沿用 Holdings 的实时屏蔽范围，解除后重新显示。保留人工 Discover、Focus 和 Hidden，Index 参考行不占位。
+[杠杆 ETF](massive.md#人工-scan-etf-白名单) 只对自动 Discover 去重。当天完成分类后，若底层已在 Discover、Focus 或任一 Excluded（含 Hidden），隐藏杠杆候选。仅底层不在最终名单时才可补位。持仓和活动订单沿用 Holdings 的实时屏蔽范围，解除后重新显示。保留置顶、人工 Discover、Focus 和 Hidden，Index 参考行不占位。
 
-新完成日只继承 Focus 和未满七个自然日的 Hidden。显式 Refresh 复用清理逻辑，清除当日人工 Discover、Focus 豁免、临时组、主 section、Pin 与人工排序，不重置 Hidden 的时间或同日 carried。
+新完成日继承 Focus、全部置顶和未满七个自然日的 Hidden。显式 Refresh 复用清理逻辑，清除当日人工 Discover 资格、Keep、临时组、主 section 与人工排序，保留 Pin 顺序，不重置 Hidden 时间或同日 carried。
 
 | 输入 | 处理 |
 |---|---|
-| Hidden | 七个自然日内优先保留。到期或提前释放后按当日资格重新判断 |
-| 人工 Discover / 人工 Focus | 保留当日人工决定，仍展示财报提示 |
-| 其余在财报窗口内 | 退出 Focus，若仍在当日池中，机器分组为 In 14 Days。机器排除仅在内存计算 |
-| 其余 Focus | 保留成员和顺序。技术弱势、缺失、落榜都不自动淘汰 |
-| 其余基础合格 | 回到 Discover 的 [结构队列](filters.md#维护规则)。候选标记仅限 Setups 和独立合格 ETF |
+| Hidden | 七个自然日内优先保留，到期或提前释放后按当日资格重新判断 |
+| 全部 Focus、置顶 Discover | 始终保留。命中[财报窗口](filters.md#财报排除)时原位灰显，名单归属、真实 Tag 和监控范围不变 |
+| 普通 Discover | 窗口内的候选进入 Excluded 的 In 14 Days，其余按[结构队列](filters.md#维护规则)分类 |
 
-人工加入 / 保留 Focus 当天优先，显式 Refresh 或次日首次分类重新接受规则；机器标签仍如实显示。当日人工 Discover 沿用搜索新增约定。人工主 section、Pin 与顺序在显式 Refresh 或新日清理前按当日规则保存。
+Keep 仅确认当前工作区日的警告，同日重启保留。显式 Refresh 或新完成日重新判断，风险消失自动恢复。新增或移入 Focus 不代替确认。
 
-## 当日置顶
+## 永久置顶
 
-置顶是独立的当日软状态，不是保存的规则 Tag，也不改变 List、主 section 或原有 section 顺序。每个 List 可置顶多个 ticker，置顶区顺序独立，Scan/Monitor 共用；取消置顶回到自己的 section。同一交易日普通保存、重分类与服务重启保留置顶；显式 Refresh 清空；同 List 内换 section 保留，跨 List 移动（含规则导致的移动）取消。新完成交易日继承名单时清空全部置顶，和当天重新计算 Tag/section 的发布流程一致。持仓屏蔽只影响可见结果，不取消置顶。
+Focus、Discover 共用有序 Pin，跨名单移动、落榜、底层 ETF 去重、重启和刷新均不取消。持仓屏蔽仅影响可见性。Unpin 后按当前归属重新分类，普通 Focus 仍保留。主动 Hide 结束置顶，Excluded 不提供置顶。
 
 ## Scan 与 Monitor
 
@@ -70,7 +68,7 @@ Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新�
 
 - Add to Focus：清除排除状态、加入队首、开始实时监控；重新匹配与 section 首位规则见下节。
 - Hide：在 Discover 人工屏蔽七个自然日，进入 Hidden。
-- Release：在 Scan 或 Monitor 结束 Focus 归属，或从 Hidden 提前结束屏蔽。当天合格股票与 ETF 按当前规则进入 Discover 或机器 Excluded，其他 symbol 退出名单。Monitor 的截面尚未就绪时可以先移出 Focus，候选由截面就绪后的日分类生成。机器 Excluded 由分类规则释放。
+- Release：在 Scan 或 Monitor 结束 Focus 归属，或从 Hidden 提前结束屏蔽。置顶成员进入 Discover 并保留 Pin。其他当天合格股票与 ETF 按当前规则进入 Discover 或机器 Excluded，其他 symbol 退出名单。Monitor 的截面尚未就绪时可以先移出 Focus，候选由截面就绪后的日分类生成。机器 Excluded 由分类规则释放。
 
 ## 统一移入 Focus
 
@@ -79,7 +77,6 @@ Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新�
 - 从 Discover 或任一 Excluded section 移入 Focus，使用同一流程，包括 Add to Focus 与单只 Move to Focus。
 - 丢弃来源保存的 `tags`、原主 section 与 `manual_section_date`，解除排除状态；不复制 Discover/Excluded 的分类结果。只清该 symbol 的成员结果，不删除或修改 Tag 定义。
 - 重新核对当前财报状态，默认进入 Unclassified，保留独立的人工作业分组。Scan 结构证据仍可查，加入不触发网络补数。
-- 显式入选沿用当日人工 Focus 优先。当天保留 Focus，并显示重新计算的负面 Tag。显式 Refresh 或次日首次分类恢复自动名单规则。
 - 分类完成后，将新成员放到对应 Focus section 的第一个，原有成员的相对顺序不变。
 - 清理、重新匹配、section 与顺序在同一次名单操作中完成并同步保存，不先发布保留旧 Tag 或临时 section 的中间状态。
 - Focus 内手动跨 section、Shift 换序或组内拖动按人工调整规则处理。
@@ -110,9 +107,9 @@ Scan 三列表日 K、指标与日分类均使用本地 Massive Daily，最新�
 
 watchdog 6 使用平台 Observer（macOS 为 FSEvents），只建一个递归 watcher；线程仅把事件派发回 asyncio loop。默认跟随 days 最新文件；显式 --workspace 监听该文件父目录并固定文件。创建、修改、移动、删除事件触发重读，无定时扫描。自身写入产生的事件在 JSON 相同情况下不重复更新。
 
-`persistent_workspace` 是 Workspace.save、publish_day 与 reload 的同一投影。持久化 Focus、Hidden、Discover 的 Setups 和活跃 ETF 及明确添加的当日人工成员。Momentum、其他观察行和财报排除只从截面与日程在内存重建，不写入 statuses 或 orders。Pin 独立保存，允许指向这些内存成员。excluded_at 只属于 Hidden。外部变化由 Workbench.workspace_changed 重分类并同步行情范围。
+`persistent_workspace` 是 Workspace.save、publish_day 与 reload 的同一投影。持久化 Focus、Hidden、Discover 的 Setups 和活跃 ETF 及当日人工新增或 Keep 的成员。其余 Momentum、其他观察行和财报排除只从截面与日程在内存重建，不写入 statuses 或 orders。Pin 独立保存，允许指向这些内存成员。excluded_at 只属于 Hidden。外部变化由 Workbench.workspace_changed 重分类并同步行情范围。
 
-`apply_rules` 负责 Tag 与归属，股票 NEW 来自同路前一完成日未到位、本日已到位。manual_section_date 和 manual_focus_date 仅当日有效。Tag 删除或改用途后人工分组回到有效 Setup 或 unclassified。缺数据不淘汰 Focus。仅跟踪指定 `--symbols` 的会话不开放名单写入。
+`apply_rules` 负责 Tag 与归属，股票 NEW 来自同路前一完成日未到位、本日已到位。manual_section_date 和 kept_date 仅当日有效。Tag 删除或改用途后人工分组回到有效 Setup 或 unclassified。缺数据不淘汰 Focus。仅跟踪指定 `--symbols` 的会话不开放名单写入。
 
 ## 分组与显示
 

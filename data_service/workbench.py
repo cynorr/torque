@@ -22,7 +22,7 @@ from .preferences import INITIAL_PREFERENCES, validate_display, validate_prefere
 from .scan import board_row, candidates, previous_candidates, read_snapshot, build_day, publish_day, workspace_scope, enrich_snapshot
 from .chart_cache import volume_mode
 from .market import MarketService
-from .workspace import derive_day_view, normalize_ticker
+from .workspace import can_keep, derive_day_view, normalize_ticker
 from .snapshots import holdings_snapshot, market_snapshot, publish_snapshot, stream_snapshot
 from .bot_data import stream_spreads, stamp
 from .storage import atomic_json
@@ -422,6 +422,7 @@ class Workbench:
         rows = {row['symbol']: row for row in snapshot['rows']}
         symbols = {symbol for symbol, row in rows.items() if in_pool(row)}
         symbols.update(ticker + '.US' for ticker in self.workspace.data['statuses'])
+        symbols.update(ticker + '.US' for ticker in self.workspace.data['pinned'])
         symbols.update(ticker + '.US' for ticker in extra)
         for symbol in sorted(symbols):
             event = self.additional.next_earnings(symbol, today.isoformat())
@@ -446,10 +447,14 @@ class Workbench:
             for index, ticker in enumerate(members):
                 symbol = ticker + '.US'
                 state = view.statuses[ticker]
-                if blocked and automatic_underlying(ticker, state, value) in blocked:
+                if blocked and ticker not in pins and automatic_underlying(ticker, state, value) in blocked:
                     continue
                 row = rows.get(symbol, {})
                 summary = board_row(row, snapshot.get('market_counts', {}), snapshot.get('peer_counts', {}))
+                offset = row.get('days_to_earnings')
+                if (can_keep(group, ticker in pins) and earnings_window(offset)
+                        and state.get('kept_date') != value):
+                    summary['earnings_warning_days'] = offset
                 result.append({**summary, **state, 'symbol': symbol, 'ticker': ticker,
                                'status': group, 'order_index': index,
                                'pinned': ticker in pins, 'pin_index': pins.get(ticker),
@@ -796,6 +801,7 @@ class Workbench:
             self.workspace.hide_ticker(normalize_ticker(payload['ticker']))
         elif action == 'keep':
             self.workspace.keep_ticker(normalize_ticker(payload['ticker']))
+            return self.list_state()
         elif action == 'move' and 'target' in payload:
             ticker = normalize_ticker(payload['ticker'])
             classification = self.focus_classifications([ticker])[ticker] if payload['target'] == 'focus' else None

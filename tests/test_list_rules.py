@@ -58,8 +58,8 @@ def test_new_date_inherits_only_focus_and_unexpired_hidden(real_data):
     inherited = inherit_workspace(data, day)
     expected = {t for t, s in data['statuses'].items() if s['status'] == 'focus' or is_hidden(s, day)}
     assert set(inherited['statuses']) == expected
-    assert inherited['pinned'] == []
-    assert all(not any(k in s for k in ('manual_focus_date', 'manual_discover_date'))
+    assert inherited['pinned'] == data['pinned']
+    assert all(not any(k in s for k in ('kept_date', 'manual_discover_date'))
                for s in inherited['statuses'].values())
 
 
@@ -91,7 +91,7 @@ def test_saved_rules_recompute_machine_sections_without_old_identity(real_data):
     assert not any(s['status'] == 'excluded' and s['section'] != 'hidden' for s in result['statuses'].values())
 
 
-def test_real_machine_pin_hidden_release_and_focus_round_trip(saved_real_workspace, real_data):
+def test_real_machine_rejects_pin_and_allows_hidden_release_and_focus(saved_real_workspace, real_data):
     ws = saved_real_workspace
     _, snapshot, preferences = real_data
     snapshot = deepcopy(snapshot)
@@ -100,15 +100,14 @@ def test_real_machine_pin_hidden_release_and_focus_round_trip(saved_real_workspa
     next(r for r in snapshot['rows'] if r['symbol'] == ticker + '.US')['days_to_earnings'] = 5
     ws.reclassify(snapshot, preferences)
     original_rows = deepcopy(snapshot['rows'])
-    ws.pin_ticker(ticker, True)
-    saved = json.loads(ws.path.read_text())
-    assert ticker not in saved['statuses'] and ticker in saved['pinned']
+    with pytest.raises(ValueError):
+        ws.pin_ticker(ticker, True)
     before = deepcopy(ws.data)
     ws.reload()
     assert ws.data == before  # Own file writes must not discard the in-memory projection.
     restored = Workspace(ws.path, root=ws.root)
     restored.reclassify(snapshot, preferences)
-    assert ticker in restored.data['pinned']
+    assert ticker not in restored.data['pinned']
     assert restored.section(ticker) == 'excluded'
     assert restored.data['statuses'][ticker]['tags'] == before['statuses'][ticker]['tags']
     restored.hide_ticker(ticker)
@@ -120,15 +119,15 @@ def test_real_machine_pin_hidden_release_and_focus_round_trip(saved_real_workspa
     row = next(r for r in snapshot['rows'] if r['symbol'] == ticker + '.US')
     restored.add_ticker(ticker, classification=focus_classification(row, preferences))
     restored.reclassify(snapshot, preferences)
-    assert restored.section(ticker) == 'focus'  # Explicit same-day admission wins.
-    assert json.loads(ws.path.read_text())['statuses'][ticker]['manual_focus_date'] == ws.date
+    assert restored.section(ticker) == 'focus'
+    assert 'kept_date' not in restored.data['statuses'][ticker]
     assert snapshot['rows'] == original_rows
 
 
 def test_real_publication_and_feature_scope(saved_real_workspace, real_data):
     ws = saved_real_workspace
     _, snapshot, preferences = real_data
-    expected = {t for t, s in ws.data['statuses'].items() if s['status'] == 'focus' or is_hidden(s, ws.date) or
+    expected = set(ws.data['pinned']) | {t for t, s in ws.data['statuses'].items() if s['status'] == 'focus' or is_hidden(s, ws.date) or
                 (s['status'] == 'discover' and s.get('manual_discover_date') == ws.date)}
     assert workspace_scope(ws.root, ws.date) == expected
     publish_day(ws.root, snapshot)
@@ -164,7 +163,7 @@ def test_real_publication_discards_legacy_annotations(saved_real_workspace, real
     assert cleaned == persistent_workspace(ws.data)
 
 
-def test_real_search_discover_is_same_day_only(saved_real_workspace, real_data):
+def test_real_search_pin_retains_discover_without_a_candidate(saved_real_workspace, real_data):
     ws = saved_real_workspace
     _, snapshot, preferences = real_data
     ticker = next(r['symbol'].removesuffix('.US') for r in snapshot['rows'] if not r['candidate'] and
@@ -176,7 +175,11 @@ def test_real_search_discover_is_same_day_only(saved_real_workspace, real_data):
     assert restored.section(ticker) == 'discover' and ticker in restored.data['pinned']
     assert ticker in workspace_scope(ws.root, ws.date)
     tomorrow = (date.fromisoformat(ws.date) + timedelta(days=1)).isoformat()
-    assert ticker not in inherit_workspace(restored.data, tomorrow)['statuses']
+    following = inherit_workspace(restored.data, tomorrow)
+    assert ticker in workspace_scope(ws.root, tomorrow)
+    rebuilt = apply_rules(following, {'date': tomorrow, 'rows': []}, preferences)
+    assert rebuilt['statuses'][ticker]['status'] == 'discover'
+    assert rebuilt['pinned'] == restored.data['pinned']
 
 
 def test_explicit_refresh_resets_real_manual_state_like_new_day(saved_real_workspace, real_data, monkeypatch):
@@ -217,19 +220,18 @@ def test_explicit_refresh_resets_real_manual_state_like_new_day(saved_real_works
             assert ws.data['statuses'] == expected['statuses']
             assert ws.data['orders'] == expected['orders']
             assert ws.data['carried'] == before['carried']  # Same-day Refresh is not a new trading date.
-            assert ws.data['pinned'] == []
-            assert machine not in ws.data['orders']['focus']  # Manual same-day immunity is gone.
-            assert extra not in ws.data['statuses']
+            assert ws.data['pinned'] == before['pinned']
+            assert machine in ws.data['orders']['focus']
+            assert ws.section(extra) == 'discover'
             assert ws.data['statuses'][hidden]['excluded_at'] == expiry
             assert all(not any(k.startswith('manual_') for k in s) for s in ws.data['statuses'].values())
             assert (ws.path.parent / 'scan.json').read_bytes() == cached
             first = ws.path.read_bytes()
             await app.action('scan', {'generate': True})
             assert ws.path.read_bytes() == first
-            with pytest.raises(ValueError, match='Machine exclusions'):
-                await app.list_action({'action': 'move', 'ticker': machine, 'target': 'discover'})
-            await app.list_action({'action': 'move', 'ticker': machine, 'target': 'focus'})
-            assert ws.section(machine) == 'focus'
+            assert next(r for r in app.scan_board() if r['ticker'] == machine)['earnings_warning_days'] == 5
+            await app.list_action({'action': 'keep', 'ticker': machine})
+            assert 'earnings_warning_days' not in next(r for r in app.scan_board() if r['ticker'] == machine)
         finally:
             await app.close()
     asyncio.run(scenario())

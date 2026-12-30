@@ -141,7 +141,7 @@ def test_workspace_scope_inherits_only_focus_and_active_hidden(tmp_path):
 
 
 @pytest.mark.parametrize('offset', [0, 14])
-def test_publish_classifies_candidates_and_preserves_same_day_manual_focus(tmp_path, offset):
+def test_publish_excludes_candidates_but_retains_ordinary_focus(tmp_path, offset):
     section, name = 'earnings', 'In 14 Days'
     fields = {'days_to_earnings': offset}
     days = tmp_path / 'days'
@@ -170,8 +170,8 @@ def test_publish_classifies_candidates_and_preserves_same_day_manual_focus(tmp_p
     assert data['statuses']['LOW']['section'] == section
     assert data['orders']['focus'] == ['ALSO']
     assert previous.read_bytes() == previous_bytes
-    # An explicit same-day admission overrides the negative rule across regeneration.
-    data['statuses']['LOW'].update(status='focus', section='unclassified', manual_focus_date=snapshot['date'])
+    # Focus stays in place with its real earnings tag even without Keep.
+    data['statuses']['LOW'].update(status='focus', section='unclassified')
     data['orders']['focus'].insert(0, 'LOW')
     data['orders']['excluded'].remove('LOW')
     current.write_text(json.dumps(data))

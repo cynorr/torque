@@ -1,3 +1,4 @@
+import { positionWarning, setWarning, warningButton } from './warnings.js';
 import { chartSymbol, isResearch, researchCells, researchDetails, researchSections, rowId, type Research, type ResearchRow } from './research.js';
 import { $, money, mdvText, extendedQuote, type AppMode, type Ticker } from './types.js';
 import { discoverGroup, listCount, type ScanControls } from './scan.js';
@@ -17,6 +18,8 @@ type FocusSection = { source?: string; name: string; tickers: string[] };
 export type ListState = { monitor_day?: string; default_timeframe?: string; spreads?: Record<string, number>; index_rows?: Ticker[] | null; focus_sections?: FocusSection[]; research?: Research; schwab?: import('./schwab-data.js').SchwabState | null; trading_enabled?: boolean; type?: string; board: Ticker[]; editable: boolean; mode?: string; app_mode?: AppMode; run_id?: string; history_id?: string; daily_revision?: number; intraday_revision?: number; intraday_loading?: boolean; intraday_error?: string | null; mock?: boolean; date?: string; dates?: string[]; preferences?: Preferences; workspace_error?: string | null; notice?: string; holding_symbols?: string[]; current_regular_session?: boolean; massive?: MassiveState | null; scan_running?: boolean; intraday?: IntradayState; quote_health?: string | null; quote_warnings?: Record<string, string>; earnings_warning?: boolean; review_available?: boolean; review_error?: string | null; review?: ReviewState };
 
 type Search = { list: string; section: string; candidate?: Candidate; message: string; lookup?: Promise<Candidate | null> };
+
+const canPin = (item: Ticker) => item.status === 'focus' || item.status === 'discover';
 
 function focusMinimumWidth(content: HTMLElement, intraday: boolean) {
     const probe = document.createElement('div');
@@ -507,7 +510,7 @@ export class Watchlist {
     }
 
     private async togglePin(item: Ticker, pinned = !item.pinned) {
-        if (item.status === 'index' || !this.editable || this.busy || this.scan?.busy || !!item.pinned === pinned) return;
+        if (!canPin(item) || !this.editable || this.busy || this.scan?.busy || !!item.pinned === pinned) return;
         const section = pinned ? `${item.status}:pinned` : this.displayKey(item);
         if (!this.reviewGroup(item)) this.collapsed.delete(collapseKey(this.scan?.enabled === true, section));
         await this.mutate({ action: 'pin', ticker: item.ticker, pinned }, item);
@@ -570,6 +573,17 @@ export class Watchlist {
             const cell = cells[column.field];
             if (column.field === 'symbol') {
                 cell.classList.add('scan-symbol');
+                const days = ticker.earnings_warning_days;
+                if (days !== undefined) {
+                    row.classList.add('earnings-risk');
+                    const reason = days === 0 ? 'Earnings today' : days === 1 ? 'Earnings tomorrow' : `Earnings in ${days} days`;
+                    const warning = warningButton(cell, `${ticker.ticker}: ${reason}`, this.editable ? () => {
+                        if (this.editable && !this.scan?.busy) void this.mutate({ action: 'keep', ticker: ticker.ticker });
+                    } : undefined);
+                    warning.classList.add('earnings-icon');
+                    warning.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 2Q8 0 9 2L15 13Q16 15 14 15H2Q0 15 1 13Z"/><path stroke="white" stroke-width="1.5" stroke-linecap="round" d="M8 6v4m0 2v.1"/></svg>';
+                    setWarning(warning, reason);
+                }
                 if (ticker.is_new) {
                     const flag = document.createElement('span'); flag.className = 'symbol-flag new';
                     flag.textContent = 'NEW'; cell.append(flag);
@@ -596,11 +610,13 @@ export class Watchlist {
                 for (const id of rowTags(ticker).slice(0, 4)) cell.append(tagLogo(definitions.get(id) ?? { name: id }));
             } else if (column.field === 'actions') {
                 cell.classList.add('row-actions'); cell.hidden = !this.editable;
-                const pin = document.createElement('button'); pin.className = 'pin-ticker icon-button'; pin.dataset.pin = ticker.symbol;
-                pin.title = `${ticker.pinned ? 'Unpin' : 'Pin'} ${ticker.ticker}`;
-                pin.setAttribute('aria-label', pin.title); pin.setAttribute('aria-pressed', String(!!ticker.pinned));
-                pin.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16${ticker.pinned ? 'M12 8v12M6 14l6 6 6-6' : 'M12 20V8M6 14l6-6 6 6'}"/></svg>`;
-                if (ticker.status !== 'index') cell.append(pin);
+                if (canPin(ticker)) {
+                    const pin = document.createElement('button'); pin.className = 'pin-ticker icon-button'; pin.dataset.pin = ticker.symbol;
+                    pin.title = `${ticker.pinned ? 'Unpin' : 'Pin'} ${ticker.ticker}`;
+                    pin.setAttribute('aria-label', pin.title); pin.setAttribute('aria-pressed', String(!!ticker.pinned));
+                    pin.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16${ticker.pinned ? 'M12 8v12M6 14l6 6 6-6' : 'M12 20V8M6 14l6-6 6 6'}"/></svg>`;
+                    cell.append(pin);
+                }
                 if (scan && ticker.status !== 'focus' && ticker.status !== 'index') {
                     const focus = document.createElement('button'); focus.className = 'focus-ticker icon-button';
                     focus.dataset.listAction = 'focus'; focus.textContent = ticker.status === 'discover' ? '→' : '←';
@@ -671,7 +687,7 @@ export class Watchlist {
 
     private rowKey(ticker: Ticker) {
         if (isResearch(ticker)) return JSON.stringify([ticker, this.expanded.has(rowId(ticker))]);
-        return JSON.stringify([ticker.symbol, ticker.status, ticker.section, ticker.pinned, rowTags(ticker), ticker.is_new, ticker.triage]);
+        return JSON.stringify([ticker.symbol, ticker.status, ticker.section, ticker.pinned, ticker.earnings_warning_days, this.editable, rowTags(ticker), ticker.is_new, ticker.triage]);
     }
 
     private sections(original: Ticker[], list = this.scan?.activeList ?? 'focus', inPlay = this.inPlayActive) {
@@ -820,6 +836,7 @@ export class Watchlist {
             }
             if (focused?.isConnected) focused.focus({ preventScroll: true });
             scroller.scrollTop = top;
+            positionWarning();
         }
         const result = $('symbols').querySelector<HTMLButtonElement>('[data-candidate]');
         if (result) result.disabled = this.busy;

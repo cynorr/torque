@@ -40,7 +40,7 @@ def previous_candidates(days, value):
 
 
 def workspace_scope(days, value):
-    """Include retained members and same-day manually added Discover symbols."""
+    """Include permanent pins even when their derived rows were folded out of storage."""
     days = Path(days)
     path = days / value / 'workspace.json'
     if not path.exists():
@@ -48,7 +48,7 @@ def workspace_scope(days, value):
     if path is None:
         return set()
     data = migrate_workspace(json.loads(path.read_text()), value)
-    return {ticker for ticker, state in data['statuses'].items()
+    return set(data['pinned']) | {ticker for ticker, state in data['statuses'].items()
             if state.get('status') == 'focus' or is_hidden(state, value) or
             (state.get('status') == 'discover' and state.get('manual_discover_date') == value)}
 

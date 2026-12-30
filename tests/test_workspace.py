@@ -296,3 +296,23 @@ def test_list_http_mutations_validation_failure_origin_and_empty_stream(tmp_path
             await runner.cleanup()
             service.store.close()
     asyncio.run(scenario())
+
+
+def test_pin_survives_transfers_and_keep_expires_independently(tmp_path):
+    from data_service.workspace import inherit_workspace
+    ws = Workspace(write(tmp_path / '2026-12-28/workspace.json', document()))
+    ws.pin_ticker('NVDA', True)
+    ws.pin_ticker('PAYS', True)
+    ws.keep_ticker('NVDA')
+    ws.move_member('NVDA', 'discover', set())
+    assert ws.section('NVDA') == 'discover'
+    assert ws.data['statuses']['NVDA']['kept_date'] == ws.date
+    ws.move_member('NVDA', 'focus', set())
+    following = inherit_workspace(json.loads(ws.path.read_text()), '2026-12-29')
+    assert following['pinned'] == ['PAYS', 'NVDA']
+    assert 'kept_date' not in following['statuses']['NVDA']
+    ws.move_member('NVDA', 'discover', set())
+    ws.hide_ticker('NVDA')
+    assert ws.data['pinned'] == ['PAYS']
+    with pytest.raises(ValueError):
+        ws.pin_ticker('NVDA', True)

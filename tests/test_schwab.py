@@ -220,7 +220,7 @@ async def test_flat_exits_use_real_discover_rules_and_respect_release(saved_real
         ws.hide_ticker(hidden)
         ws.add_ticker(existing)
         ws.pin_ticker(existing, True)
-        ws.add_ticker(negative)  # Manual Focus exemption must not bypass the Discover gate.
+        ws.add_ticker(negative)  # Focus membership must not bypass the Discover gate.
         ws.add_ticker('NONCANDIDATE')
         before = list(ws.data['orders']['focus'])
         value.state.orders = [order(str(i), ticker) for i,ticker in enumerate(
@@ -228,7 +228,7 @@ async def test_flat_exits_use_real_discover_rules_and_respect_release(saved_real
         value.state.orders.append(order('7', pending, status='WORKING', executions=[]))
         app.account_changed()
         assert ws.data['orders']['focus'] == [new, *before]
-        assert existing in ws.data['pinned'] and 'manual_focus_date' not in ws.data['statuses'][new]
+        assert existing in ws.data['pinned'] and 'kept_date' not in ws.data['statuses'][new]
         assert ws.section(hidden) == 'excluded'
         display = app.list_state('monitor')
         assert {r['ticker'] for r in display['schwab']['rows'] if r['kind'] == 'sold'} >= {existing, new}

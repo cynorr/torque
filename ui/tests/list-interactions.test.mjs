@@ -61,7 +61,8 @@ test('single-row actions only advance for the agreed whitelist; machine release 
     a.status = 'excluded'; a.section = 'broken'; await list.actOnTicker(a, 'remove');
     await list.actOnTicker(a, 'focus');
     a.section = 'hidden'; await list.actOnTicker(a, 'remove');
-    a.pinned = true; await list.togglePin(a, true); await list.togglePin(a, false);
+    await list.togglePin(a, true); // Excluded cannot be pinned.
+    a.status = 'discover'; a.pinned = true; await list.togglePin(a, true); await list.togglePin(a, false);
     assert.deepEqual(calls.map(([p, a]) => [p.action, p.target ?? p.pinned, a]),
         [['hide', undefined, 'A'], ['move', 'discover', 'A'], ['move', 'focus', 'A'], ['move', 'discover', 'A'], ['pin', false, 'A']]);
     calls.length = 0; list.scan.enabled = false; a.status = 'focus'; a.section = 'unclassified';

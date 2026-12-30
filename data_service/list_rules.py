@@ -4,7 +4,7 @@ from copy import deepcopy
 from .additional_info.etfs import FUNDS
 from .features.triage import ACTIVE, PRIORITY
 from .preferences import tag_role
-from .workspace import is_hidden, migrate_workspace, prune_focus_sections
+from .workspace import can_keep, is_hidden, migrate_workspace, prune_focus_sections
 
 
 def earnings_window(offset):
@@ -44,7 +44,8 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
     setup_sections = {'unclassified'} | {tag['id'] for tag in definitions if tag_role(tag) == 'setup'}
     manual_discover = {ticker for ticker, state in states.items()
                        if state.get('status') == 'discover' and state.get('manual_discover_date') == selected_date}
-    discover_pool = candidates | manual_discover
+    pins = set(result['pinned'])
+    discover_pool = candidates | manual_discover | pins
     scope = discover_pool | {ticker for ticker, state in states.items()
                              if state.get('status') == 'focus' or is_hidden(state, selected_date)}
     states = result['statuses'] = {ticker: state for ticker, state in states.items() if ticker in scope}
@@ -65,11 +66,11 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
         negative = 'earnings' if earnings_window(row.get('days_to_earnings')) else None
         section = (row.get('triage', {}).get('tier', 'unclassified')
                    if state.get('status') != 'focus' else 'unclassified')
-        manual_focus = state.get('status') == 'focus' and state.get('manual_focus_date') == selected_date
+        protected = can_keep(state['status'], ticker in pins)
 
         keep_order = (state.get('section') in setup_sections if state['status'] == 'focus'
                       else section in ACTIVE and state.get('section') == section)
-        if negative and not manual_focus and ticker not in manual_discover:
+        if negative and not protected:
             state.pop('research_source', None)
             state.update(status='excluded', section=negative)
             state.pop('excluded_at', None)
@@ -78,19 +79,18 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
             state.update(status='discover', section=section)
             state.pop('excluded_at', None)
             state.pop('manual_section_date', None)
-            state.pop('manual_focus_date', None)
         elif state.get('manual_section_date') != selected_date or not keep_order:
             state['section'] = section
             state.pop('manual_section_date', None)
 
-        # Retained identities are Focus/Hidden; every other member belongs to today's candidates.
-        if state.get('status') != 'focus' and ticker not in discover_pool:
+        # A manually added Discover may lose its pin and become a machine exclusion.
+        if state['status'] == 'excluded' and ticker not in candidates:
             del states[ticker]
         else:
             state.setdefault('status_at', selected_date)
 
     # Use final membership (including all exclusions), never the parent's ADR or rank.
-    for ticker in candidates & states.keys():
+    for ticker in (candidates & states.keys()) - pins:
         if automatic_underlying(ticker, states[ticker], selected_date) in states:
             del states[ticker]
 
@@ -114,7 +114,5 @@ def apply_rules(workspace, snapshot, preferences, selected_date=None):
             order.sort(key=queue_key)
         orders[status] = order
     result['orders'] = orders
-    result['pinned'] = [ticker for ticker in result['pinned'] if ticker in states and
-                        (previous_states.get(ticker, {}).get('status') in (None, states[ticker].get('status')))]
     prune_focus_sections(result)
     return result

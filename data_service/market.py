@@ -148,7 +148,6 @@ class MarketService:
                 if payload.get('list_name', 'focus') != 'focus':
                     raise ValueError('Add new tickers to Focus')
                 if self.workspace.section(ticker) == 'focus':
-                    self.workspace.keep_ticker(ticker)
                     return {**self.list_state(), 'notice': 'Ticker already in Focus'}
             if self.broker is None:
                 raise ValueError('Ticker validation unavailable')
@@ -164,7 +163,7 @@ class MarketService:
         elif action == 'move':
             self.workspace.move_ticker(ticker, section, payload.get('index'), list_name=payload.get('list_name', 'focus'))
         elif action == 'keep':
-            self.workspace.add_ticker(ticker, 'focus')
+            self.workspace.keep_ticker(ticker)
         elif action == 'pin':
             self.workspace.pin_ticker(ticker, payload['pinned'])
         elif action == 'pin_move':

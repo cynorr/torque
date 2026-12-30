@@ -298,3 +298,24 @@ test('Focus admission sources precede pins and review, with GPT winning overlap'
             [['From GPT', ['A']], ['From Gemini', ['B']], ['Pinned', ['C']], ['Review 1', ['D']]]);
     }
 });
+
+test('Focus Today follows entry and list dates, independently of Discover NEW', () => {
+    const list = listFixture();
+    const row = { ...ticker('A', 'focus'), status_at: '2026-12-29', is_new: false };
+    list.listDate = row.status_at;
+    assert.equal(list.rowLabel(row), 'Today');
+    const sameDay = list.rowKey(row);
+    row.is_new = true;
+    assert.equal(list.rowKey(row), sameDay);
+    list.listDate = '2026-12-30';
+    assert.equal(list.rowLabel(row), '');
+    assert.notEqual(list.rowKey(row), sameDay);
+    assert.equal(list.rowLabel({ ...row, status: 'discover' }), 'NEW');
+    assert.equal(list.rowLabel({ ...row, status: 'excluded' }), 'NEW');
+    row.status_at = list.listDate;
+    assert.equal(list.rowLabel(row), 'Today');
+    assert.equal(list.rowLabel({ ...row, pinned: true, section: 'bounce' }), 'Today');
+    assert.equal(list.rowLabel({ ...row, status_at: undefined }), '');
+    list.listDate = undefined;
+    assert.equal(list.rowLabel(ticker('B', 'focus')), '');
+});

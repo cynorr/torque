@@ -95,6 +95,8 @@ export type Ticker = {
     symbol: string;
     ticker: string;
     status: string;
+    status_at?: string;
+    is_new?: boolean;
     section?: string;
     tags?: string[];
     candidate?: boolean;

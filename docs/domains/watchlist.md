@@ -109,7 +109,7 @@ watchdog 6 使用平台 Observer（macOS 为 FSEvents），只建一个递归 wa
 
 `persistent_workspace` 是 Workspace.save、publish_day 与 reload 的同一投影。持久化 Focus、Hidden、Discover 的 Setups 和活跃 ETF 及当日人工新增或 Keep 的成员。其余 Momentum、其他观察行和财报排除只从截面与日程在内存重建，不写入 statuses 或 orders。Pin 独立保存，允许指向这些内存成员。excluded_at 只属于 Hidden。外部变化由 Workbench.workspace_changed 重分类并同步行情范围。
 
-`apply_rules` 负责 Tag 与归属，股票 NEW 来自同路前一完成日未到位、本日已到位。manual_section_date 和 kept_date 仅当日有效。Tag 删除或改用途后人工分组回到有效 Setup 或 unclassified。缺数据不淘汰 Focus。仅跟踪指定 `--symbols` 的会话不开放名单写入。
+`apply_rules` 负责 Tag 与归属，Discover 的 NEW 表示同路前一完成日未到位、本日已到位。Focus 仅在最近一次加入日期 `status_at` 等于当前名单日期时显示 Today（历史 Scan 使用所选日），不影响排序或分组。manual_section_date 和 kept_date 仅当日有效。Tag 删除或改用途后人工分组回到有效 Setup 或 unclassified。缺数据不淘汰 Focus。仅跟踪指定 `--symbols` 的会话不开放名单写入。
 
 ## 分组与显示
 

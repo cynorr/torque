@@ -42,6 +42,7 @@ export class Watchlist {
     selected = '';
     keyboardEnabled = true;
     private editable = false;
+    private listDate?: string;
     private hasIndex = false;
     private collapsed = new Set(['scan:research:GPT-excluded', 'scan:research:Gemini-excluded',
         'scan:discover:other-trends', 'scan:discover:waiting', 'scan:discover:unknown', 'scan:discover:no-setup']);
@@ -473,6 +474,7 @@ export class Watchlist {
     }
 
     update(data: ListState, maintainSelection = true, redraw = true) {
+        this.listDate = data.date;
         this.focusSections = data.focus_sections;
         this.hasIndex = !!data.index_rows;
         this.tickers = data.index_rows ? [...data.board, ...data.index_rows] : data.board;
@@ -584,9 +586,10 @@ export class Watchlist {
                     warning.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 2Q8 0 9 2L15 13Q16 15 14 15H2Q0 15 1 13Z"/><path stroke="white" stroke-width="1.5" stroke-linecap="round" d="M8 6v4m0 2v.1"/></svg>';
                     setWarning(warning, reason);
                 }
-                if (ticker.is_new) {
+                const label = this.rowLabel(ticker);
+                if (label) {
                     const flag = document.createElement('span'); flag.className = 'symbol-flag new';
-                    flag.textContent = 'NEW'; cell.append(flag);
+                    flag.textContent = label; cell.append(flag);
                 }
             } else if (column.field === 'growth') {
                 cell.classList.add('growth-cell');
@@ -685,9 +688,15 @@ export class Watchlist {
         value('ext', extendedText, extended ? `${extended.trade_session}: change from regular close` : '', extendedText ? ext : null);
     }
 
+    private rowLabel(ticker: Ticker) {
+        if (ticker.status === 'focus')
+            return this.listDate && ticker.status_at === this.listDate ? 'Today' : '';
+        return ticker.is_new ? 'NEW' : '';
+    }
+
     private rowKey(ticker: Ticker) {
         if (isResearch(ticker)) return JSON.stringify([ticker, this.expanded.has(rowId(ticker))]);
-        return JSON.stringify([ticker.symbol, ticker.status, ticker.section, ticker.pinned, ticker.earnings_warning_days, this.editable, rowTags(ticker), ticker.is_new, ticker.triage]);
+        return JSON.stringify([ticker.symbol, ticker.status, ticker.section, ticker.pinned, ticker.earnings_warning_days, this.editable, rowTags(ticker), this.rowLabel(ticker), ticker.triage]);
     }
 
     private sections(original: Ticker[], list = this.scan?.activeList ?? 'focus', inPlay = this.inPlayActive) {

@@ -796,6 +796,7 @@ test('stop executions and selected fills share read-only lines outside editing a
     for (const panel of panels) {
         assert.deepEqual(panel.tradePrices,[80]);
         assert.equal(panel.axes.length,1);
+        assert.equal(panel.primitives[0].priceAxisPaneViews().length,1);
         assert.equal(panel.primitives[0].hitTest(0,300-88.25*2),null);
         assert.deepEqual(tradeDashes(panel),[[],[]]);
     }
@@ -806,6 +807,7 @@ test('stop executions and selected fills share read-only lines outside editing a
     node('reduce').onclick();
     assert.equal(editing.at(-1),true);
     assert.equal(tradeDashes(panels[0]).length,panels[0].tradePrices.length);
+    assert.equal(panels[0].axes.length,panels[0].tradePrices.length);
     key('Escape');
     assert.equal(editing.at(-1),false);
     drag(panels[0],80,0);

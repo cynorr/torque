@@ -1,4 +1,5 @@
 import { $ } from './types.js';
+import { palette } from './palette.js';
 import { horizontalLines, nearPriceLine, panePoint, priceAtPointer } from './price-lines.js';
 export class TradeLines {
     panel;
@@ -16,7 +17,10 @@ export class TradeLines {
                 return;
             target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
                 const { fontSize, fontFamily } = this.panel.chart.options().layout;
-                const height = fontSize + 6;
+                // Match native price labels at 12px: 2.5px vertical padding, 5px horizontal padding.
+                const padding = fontSize * 5 / 12;
+                const height = fontSize + padding;
+                const inset = 5 + padding;
                 ctx.save();
                 ctx.font = `${fontSize}px ${fontFamily}`;
                 ctx.textBaseline = 'middle';
@@ -29,15 +33,23 @@ export class TradeLines {
                         continue;
                     occupied.push(y);
                     const label = line.price.toFixed(this.panel.precision);
-                    const width = Math.min(mediaSize.width, Math.ceil(ctx.measureText(label).width) + 16);
+                    const width = Math.min(mediaSize.width, Math.ceil(ctx.measureText(label).width) + inset + padding + 1);
                     ctx.save();
                     ctx.translate(0, Math.round(y - height / 2));
                     ctx.beginPath();
                     ctx.roundRect(0, 0, width, height, [0, 2, 2, 0]);
                     ctx.clip();
-                    ctx.fillStyle = line.color;
+                    // Mask the underlying axis ticks before blending the stripes.
+                    ctx.fillStyle = palette.white;
                     ctx.fillRect(0, 0, width, height);
-                    ctx.strokeStyle = 'rgba(0,0,0,.16)';
+                    ctx.save();
+                    ctx.globalAlpha = .25;
+                    if (line.color === palette.red) {
+                        ctx.fillStyle = palette.paneDivider;
+                        ctx.fillRect(0, 0, width, height);
+                    }
+                    ctx.filter = `blur(${15 * ctx.getTransform().a}px)`;
+                    ctx.strokeStyle = line.color;
                     ctx.lineWidth = 2;
                     ctx.beginPath();
                     for (let x = -height; x < width; x += 7) {
@@ -45,8 +57,9 @@ export class TradeLines {
                         ctx.lineTo(x + height, 0);
                     }
                     ctx.stroke();
-                    ctx.fillStyle = '#fff';
-                    ctx.fillText(label, 10, height / 2, width - 12);
+                    ctx.restore();
+                    ctx.fillStyle = '#242c38';
+                    ctx.fillText(label, inset, height / 2, width - inset - padding);
                     ctx.restore();
                 }
                 ctx.restore();

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FillEmphasis, holdingsColumns, orderedAccountRows, soldText } from '../public/schwab-holdings.js';
+import { formatted, FillEmphasis, holdingsColumns, orderedAccountRows, soldText } from '../public/schwab-holdings.js';
 
 test('Holdings keeps the detail and Total fields aligned when the session changes', () => {
     const accountFields = ['symbol', 'sold_percent', 'market_value', 'holding_days', 'percent',
         'open_profit_loss', 'change_percent'];
     const fields = (regular, intraday) => holdingsColumns(regular, intraday).map(column => column.field);
-    assert.deepEqual(fields(false, true), [...accountFields, 'extended_percent', 'day_profit_loss', 'actions']);
+    assert.deepEqual(fields(false, true), [...accountFields, 'day_profit_loss', 'extended_percent', 'extended_profit_loss', 'actions']);
     assert.deepEqual(fields(true, false), [...accountFields, 'day_profit_loss', 'actions']);
     assert.deepEqual(fields(true, true), [...accountFields, 'day_profit_loss', 'state-adr', 'cum-vol', 'local-vol', 'actions']);
 });
@@ -48,4 +48,8 @@ test('fill stages are independent, wait for real fields and ignore repeats, stal
     flash.reconnect();
     flash.update([fill('6','BBB','SELL_SHORT')],t+11000);
     assert.equal(flash.stage('BBB:open',true,t+11000),undefined);
+});
+
+test('P/L amounts round to neutral zero without losing half dollars', () => {
+    assert.deepEqual([null, -0.5, -0.42, 0, 0.42, 0.5].map(v => formatted(v)), ['', '-1', '0', '0', '0', '+1']);
 });

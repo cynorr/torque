@@ -61,7 +61,7 @@ for symbol, row in d['rows'].items():
 | Scan V3 结构 | Scan `facts.high_context`、`run`、`lows`、`tight`、`levels`，判定见 `triage.tier`、`triage.reasons`、`triage.paths.B/P` | [算子定义](../../planning/manual-scan/development.md#unit-合同和逐项验收)。未进入位置判断时路径为空 |
 | Scan V3 排名 | `facts.returns`、`facts.ranks` / `market_counts`、`triage.peer_ranks` / `peer_counts` 按 21、63、126 字符串取值。列表摘要用 `returns`、`triage.ranks` 与 `triage.peers` 名次、分母对 | `triage.base` 为至少两期净涨幅的均值（百分数），`periods` 为有效期数。自动顺序见 `triage.order`。缺期不填零 |
 | Scan V3 审阅 | `triage.trend`、`triage.review`、`triage.momentum_windows` | 入口可为 setups、momentum、etf 或空。Momentum 仍保留原 tier，不能据此推断 candidate |
-| P/L 与 P/L Day | 持仓 `position.open_profit_loss`、`position.day_profit_loss` | 美元。分别为当前浮盈亏、现有持仓当日盈亏。后者不含已卖出部分的已实现盈亏 |
+| P/L 与 P/L Day | 持仓 `position.open_profit_loss`、`position.day_profit_loss` | 美元。分别为当前浮盈亏、现有持仓当日盈亏。后者按[余仓当日基准](holdings.md#账户字段与持仓表)计算，不含已卖出部分的已实现盈亏，成交或昨收不足时可缺失 |
 | P/L % | 持仓 `position` 中的浮盈亏、`average_price` 和 `quantity` | 按[持仓表](holdings.md#账户字段与持仓表)计算百分数，无单独字段 |
 | 持仓天数、Sold、止损 | 持仓 `holding_days`、`sold_percent`、`orders[].stop_price` | 天、本轮累计卖出百分数、美元/股。结合[订单方向和状态](#holdings-快照)读取 |
 

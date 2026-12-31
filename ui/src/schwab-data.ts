@@ -11,10 +11,11 @@ export type Order = {
 export type Position = { symbol: string; asset_type: string; quantity: string; average_price: string | null; market_value: string | null; open_profit_loss: string | null; day_profit_loss: string | null; day_profit_loss_percent: string | null };
 export type SoldToday = { pnl?: string; pnl_percent?: string | null; day_pnl?: string; quantity: string; amount: string; average_price: string; executions: (Execution & { order_id: string })[] };
 export type HistoricalTrade = { order_id: string; side: 'BUY' | 'SELL' | 'SELL_SHORT' | 'BUY_TO_COVER'; time: string; date: string; quantity: string; price: string; amount: string; pnl: string | null; pnl_percent: string | null; holding_days: number | null };
-export type AccountRow = { symbol: string; ticker: string; kind: 'entry' | 'holding' | 'sold' | 'order'; position: Position | null; orders: Order[]; sold_today: SoldToday | null; change_percent: string | null; extended_percent: string | null;
+export type AccountRow = { symbol: string; ticker: string; kind: 'entry' | 'holding' | 'sold' | 'order'; position: Position | null; orders: Order[]; sold_today: SoldToday | null; change_percent: string | null; extended_percent: string | null; extended_profit_loss: string | null;
     holding_days: number | null; days_over_year: boolean; sold_percent: string | null; is_new: boolean; trades: HistoricalTrade[] };
 type AccountField = 'liquidation_value' | 'long_market_value' | 'cash_balance' | 'available_funds' | 'buying_power' | 'intraday_buying_power' | 'day_trading_buying_power' | 'margin_balance' | 'maintenance_requirement' | 'stock_buying_power';
 export type SchwabState = {
+    day_profit_loss_total: string | null; extended_profit_loss_total: string | null;
     rows: AccountRow[]; orders: Order[]; account: (Record<AccountField, string | null> & { updated_at: string }) | null;
     account_updated_at: string | null; orders_updated_at: string | null;
     account_refresh_failed?: boolean;

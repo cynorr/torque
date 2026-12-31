@@ -73,7 +73,7 @@
 - **仅 Scan** 的 Base / 1M / 3M / 6M 显示均值与收盘净涨幅百分数。按右对齐等宽排列，空值留空。悬停查看有效期数、市场和合格池名次、分母及 RFL。Discover 列头可切换[临时排序](../../planning/manual-scan/development.md#排序)。
 - Monitor 使用 Tags 弹性列宽，最小 **80px**，伸展权重 **0.45fr**。列头留空。按规则结果顺序靠左平铺前四个只读图标，图标间隔 **3px**，距列左缘 **4px**。每行首个图标对齐，Ext 与首个图标之间留 **16px**。无 Tag 时留空。图标提供可访问名称，行内仅显示图标。图案、尺寸与配色见 [Logo / Icon](#logo--icon)。
 - NEW 使用 Symbol 旁的小标记，颜色与 EMA10 一致为蓝色。ticker 不显示 `.US`。不显示成员勾选框。
-- Scan Price 是完成日收盘价，ADR20/MDV20 用共用日线定义。Monitor Last 是 Regular 价格，Chg% 使用前一完成交易日 Regular 收盘价。Focus 和 Holdings 的 Ext 使用更新的扩展时段报价相对 Regular 收盘价，保留两位小数。缺数据或显示精度下为 0.00% 时留空。Regular 时段隐藏整列，时段由服务端交易日历决定。
+- Scan Price 是完成日收盘价，ADR20/MDV20 用共用日线定义。Monitor Last 是 Regular 价格，Chg% 使用前一完成交易日 Regular 收盘价。Focus 的 Ext 和 Holdings 的 Ext % 使用更新的扩展时段报价相对 Regular 收盘价，保留两位小数。缺数据或显示精度下为 0.00% 时留空。Regular 时段隐藏整列，时段由服务端交易日历决定。
 - 选中、hover 与价格区域外观共用 [Symbol row template](#symbol-row-template)。行操作在选中、悬停或获得焦点时可见，已置顶和已暂停自动报警的按钮持续显示。报价更新保留行结构，仅刷新值。
 
 ## Color palette

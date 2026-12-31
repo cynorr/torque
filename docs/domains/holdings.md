@@ -29,23 +29,30 @@
 
 [Holdings 快照](data-access.md#holdings-快照) 直接复用下述行集合和分类。账户状态仍以内存为准，不从快照恢复或触发刷新。
 
-一个 symbol 一行，默认顺序为 Entries、真实 Holdings、其他活动订单、仅 Sold Today 的灰色尾行，不显示 section 标题。持仓、活动开仓单和当天平仓共用同一行。主行当前估值不使用 FIFO 成本重算，来源保持独立：
+一个 symbol 一行，默认顺序为 Entries、真实 Holdings、其他活动订单、仅 Sold Today 的灰色尾行，不显示 section 标题。持仓、活动开仓单和当天平仓共用同一行。主行估值使用当前持仓快照，各列口径如下：
 
 | 显示 | 来源与口径 |
 | --- | --- |
 | Net Liq | Schwab positions.marketValue；纯 Entry 显示母单股数 × 入场触发价，纯 Sold Today 显示当天累计平仓金额，二者均不计入持仓 Total |
 | P/L | 多头用 longOpenProfitLoss，空头用 shortOpenProfitLoss |
 | P/L % | 持仓浮盈 / (averagePrice × abs(quantity)) × 100；仅依赖当前 Positions |
-| P/L Day | Schwab currentDayProfitLoss |
+| P/L Day | Schwab 带方向市值减余仓当日基准金额，不使用券商 currentDayProfitLoss。曾观察到隔夜减仓后该值跨日残留偏差 |
 | 顶部账户总值 | Schwab currentBalances.liquidationValue |
 | Days | 当前 FIFO 最老未清批次的买入日期；旧批卖完后转下一批 |
 | Sold | 余仓显示本轮累计平仓数量 / 本轮累计开仓数量 × 100，纯 Sold Today 显示最后平仓时间 |
-| Chg% / Ext | 共用 Longbridge Quote 与完成 Daily 修正基准 |
+| Chg% / Ext % | 共用 Longbridge Quote 与完成 Daily 修正基准 |
+| Ext | 仅余仓，Longbridge 最新盘外价减最近 Regular 价，乘带方向股数。包含开仓前的价格变动，不能与 P/L Day 相加 |
 | ADR / CumVol / LocalVol | 共用 Intraday State，沿用 Regular 显隐 |
 
-主行顺序为 Symbol、Sold、Net Liq、Days、P/L %、P/L、Chg%、Ext、P/L Day、ADR、CumVol、LocalVol。Sold 不显示列名，使用与历史日期一致的 11px 字号，保留列头区域的排序操作。金额取整数，P/L%与Chg%一位小数，成交价两位小数。余仓 Sold 为整数百分比，零留空，非零但四舍五入为零显示 <1%。本轮今天有平仓的百分比为蓝色，其余为 Muted 灰色。主行、展开明细、账户值和 Total 的缺失数值留空。Ext 复用 [名单字段格式](../shared/ui-primitives.md#行与格式)，ADR 与量比共用 [盘中字段显示规则](intraday.md#intraday-state-ui)。排序只影响余仓，Entries 固定前部，纯 Sold Today 固定灰色尾部。
+主行顺序为 Symbol、Sold、Net Liq、Days、P/L %、P/L、Chg%、P/L Day、Ext %、Ext、ADR、CumVol、LocalVol。Sold 不显示列名，使用与历史日期一致的 11px 字号，保留列头区域的排序操作。金额取整数，P/L%与Chg%一位小数，成交价两位小数。余仓 Sold 为整数百分比，零留空，非零但四舍五入为零显示 <1%。本轮今天有平仓的百分比为蓝色，其余为 Muted 灰色。主行、展开明细、账户值和 Total 的缺失数值留空。金额取整为零时显示中性 0。Ext % 复用 [名单字段格式](../shared/ui-primitives.md#行与格式)，ADR 与量比共用 [盘中字段显示规则](intraday.md#intraday-state-ui)。排序只影响余仓，Entries 固定前部，纯 Sold Today 固定灰色尾部。
 
-Total Net Liq / P/L / P/L Day 仅汇总当前券商余仓；P/L Day Total 不合并已清仓交易，保持券商当前持仓口径。主行盈亏、账户净值和行情不等待历史整理成功；FIFO、Days、Sold 或明细成本不可用时只影响相应派生字段。账户、订单和历史分别保留自己的成功时间，不把视图生成时间当刷新时间。
+P/L Day 只计余仓。FIFO 下留存的是最新开仓股，按纽约当天 Orders 分笔倒序取到余仓股数，今日股按实际开仓价，其余股按昨收。卖出与回补只用于校验数量和方向。历史整理失败不影响计算。余仓与 Sold Today 共用昨收，Regular 时间属今天交易日用 prev_close，属上个交易日用 last_price（含开盘首笔前），其他日期缺失。纯今日仓无需昨收。
+
+账户与订单须当天刷新成功。分笔按整单核对累计数量，仅今天的成交参与成本。部分成交未完成、分笔不全、账户落后于成交、方向矛盾或同刻顺序影响成本时该股留空。沿用现有订单窗口，无法识别窗口外老单今天成交或账户先更新而成交尚未到达的情况。
+
+Total 只汇总真实余仓，P/L Day 和 Ext 按未取整金额求和。任一余仓缺日盈亏则日盈亏合计留空。Ext % 和 Ext 仅非 Regular 显示，可独立排序，开盘同时清除这两列的排序。无更新盘外成交的余仓 Ext 留空、对合计贡献 0。全部无成交、任一余仓行情故障或缺有效常规价时 Ext 合计留空。百分比因精度隐藏且金额取整为零时两格均留空。
+
+主行盈亏、账户净值和行情不等待历史整理成功；FIFO、Days、Sold 或明细成本不可用时只影响相应派生字段。账户、订单和历史分别保留自己的成功时间，不把视图生成时间当刷新时间。
 
 持仓主行、实时价格颜色、未读波浪和暂停自动报警按钮复用 [Symbol 行模板](../shared/ui-primitives.md#symbol-row-template)。展开箭头位于 ticker 左侧，状态标记紧跟 ticker。铃铛位于末列，与 Focus 的铃铛中心对齐。
 
@@ -100,7 +107,7 @@ Positions 数量为多头股数减空头股数。从绝对股数倒序处理本�
 
 点击 Buy、Sold、Short、Cover 明细选中股票，突出该行并在 Monitor 双图预览[成交线](orders.md#trade-图形)。单选，再点、收起明细、切股或 Esc 清除预览。
 
-明细类型使用 12px，位于 Symbol 单元格。数量与主行 Sold 百分比右对齐，使用 11px。金额、Days、P/L%、P/L 对齐主行同名列，价格位于 Chg% 列。历史日期在 P/L Day 列右对齐，使用 11px Muted 灰色。取消按钮在价格右侧，Regular 使用 P/L Day 列，扩展时段使用 Ext 列。
+明细类型使用 12px，位于 Symbol 单元格。数量与主行 Sold 百分比右对齐，使用 11px。金额、Days、P/L%、P/L 对齐主行同名列，价格位于 Chg% 列。历史日期在 P/L Day 列右对齐，使用 11px Muted 灰色。取消按钮固定在价格右侧的 P/L Day 列。
 
 Sold Today 的显示范围沿用当前订单中完全成交股票 SELL 或 BUY_TO_COVER 的最后 execution 纽约日期；有余仓时卖出位于同一 Holding 下拉，无余仓且无活动开仓单时灰色尾行。当天清仓再买回仍只显示一条当前 symbol 主行，其旧轮次明细保留在下拉，Sold 统计新轮次。纽约跨日移除昨日纯清仓行。
 

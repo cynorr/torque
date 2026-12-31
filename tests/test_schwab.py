@@ -13,6 +13,7 @@ from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestClient, TestServer
 
 from data_service import schwab_backend as broker
+from data_service.calendar import TradingCalendar
 from data_service.http_api import create_app
 from data_service.market import MarketService
 from data_service.schwab import SchwabService, portfolio
@@ -95,8 +96,9 @@ async def test_schwab_financial_fields_survive_longbridge_quotes_and_subscriptio
     original = copy.deepcopy(value.state.positions)
     now = datetime(2026, 10, 26, 15, tzinfo=timezone.utc).timestamp()
     result = trade.state(now, {'XYZ.US': {'regular': {'last_price': 999, 'prev_close': 10, 'timestamp': now},
-                                        'latest': {'last_price': 999, 'trade_session': 'Intraday', 'timestamp': now}}})
-    assert result['rows'][0]['position'] == original[0]
+                                        'latest': {'last_price': 999, 'trade_session': 'Intraday', 'timestamp': now}}}, TradingCalendar())
+    assert result['rows'][0]['position'] == {**original[0], 'day_profit_loss': '10'}
+    assert value.state.positions == original
     assert result['account']['liquidation_value'] == '123'
     assert trade.held_symbols() == {'XYZ.US'}
     trade.subscribe(['XYZ.US', 'ABC.US', 'ABC.US'])
@@ -422,3 +424,73 @@ async def test_fill_snapshot_fallback_shares_stream_dedup_and_skips_baselines(mo
     value.check_recent_fills(ago(3), [])
     assert value.state.notified_fills == {'1'}
     await value.close()
+
+
+def test_remaining_day_cost_uses_only_today_and_handles_ambiguous_partial_lots():
+    from data_service.schwab import day_profit
+    now = datetime.fromisoformat('2026-10-26T15:00:00Z')
+
+    def leg(qty, price, time='2026-10-26T14:00:00Z'):
+        return dict(quantity=str(qty), price=str(price), time=time)
+
+    def pnl(qty, *orders, previous=None):
+        return day_profit(dict(quantity=str(qty), market_value=str(106 * qty)), previous, orders, now)
+
+    buy = order(side='BUY', filled_quantity='5', executions=[leg(5, 104)])
+    sell = order('2', filled_quantity='12', executions=[leg(12, 106, '2026-10-26T14:30:00Z')])
+    assert pnl(3, buy, sell) == 6
+    assert pnl(15, buy, previous=100) == 70
+    assert pnl(4, buy) is None
+    assert pnl(-5, previous=110) == 20
+    assert pnl(-5, dict(buy, instruction='SELL_SHORT')) == -10
+    assert pnl(-5, order(day='2026-10-26T13:00:00Z'), dict(buy, instruction='SELL_SHORT')) == -10
+    split = dict(buy, executions=[leg(2, 104), leg(3, 105)])
+    assert pnl(5, split) == 7
+    assert pnl(3, split, sell) is None
+    assert pnl(5, split, sell, order('3', side='BUY', filled_quantity='5',
+                                      executions=[leg(5, 104, '2026-10-26T14:45:00Z')])) == 10
+    assert pnl(3, buy, dict(sell, executions=[leg(12, 106)])) is None
+    assert pnl(5, dict(buy, status='CANCELED')) is None
+    assert pnl(5, dict(buy, executions=[leg(5, 104, '2026-10-26T15:00:01Z')])) is None
+    old = leg(2, 101, '2026-10-23T19:00:00Z')
+    assert pnl(5, dict(buy, executions=[old, leg(3, 104)]), previous=100) == 18
+    assert pnl(5, dict(buy, status='CANCELED', executions=[old]), previous=100) is None
+    assert pnl(5, dict(buy, status='CANCELED', executions=[old], filled_quantity='2'), previous=100) == 30
+
+
+def test_holdings_premarket_totals_snapshot_and_refresh_recovery():
+    from data_service.snapshots import holdings_snapshot
+    trade = SchwabService(runtime())
+    state = trade.runtime.state
+    state.positions = [position(), dict(position('ABC'), quantity='-5', market_value='-60')]
+    calendar = TradingCalendar()
+    now = int(datetime.fromisoformat('2026-10-26T15:00:00Z').timestamp())
+    regular = dict(timestamp=now - 3 * 86400, last_price=11, prev_close=9, trade_session='Intraday')
+    latest = dict(timestamp=now - 60, trade_session='Pre', last_price=12)
+    quotes = {s: dict(regular=regular, latest=latest, connection_health='CONNECTED') for s in trade.held_symbols()}
+
+    def view():
+        return trade.state(now, quotes, calendar)
+
+    result = view()
+    assert result['day_profit_loss_total'] == result['extended_profit_loss_total'] == '0'
+    assert [r['extended_profit_loss'] for r in result['rows']] == ['-5', '5']
+    assert [r['position']['day_profit_loss'] for r in result['rows']] == ['-5', '5']
+    market = SimpleNamespace(calendar=calendar, quote=lambda s, t, cached_only: quotes[s] if cached_only else None)
+    snap = holdings_snapshot(trade, now, market=market)
+    assert [r['position']['day_profit_loss'] for r in snap['rows']] == ['-5', '5']
+    quotes['XYZ.US']['latest'] = regular
+    assert view()['extended_profit_loss_total'] == '-5'
+    quotes['XYZ.US']['connection_health'] = 'DISCONNECTED'
+    assert view()['extended_profit_loss_total'] is None
+    quotes['XYZ.US']['connection_health'] = 'CONNECTED'
+    quotes['ABC.US']['latest'] = regular
+    assert view()['extended_profit_loss_total'] is None
+    state.orders_updated_at = None
+    assert view()['day_profit_loss_total'] is None
+    assert view()['rows'][0]['position']['day_profit_loss'] is None
+    state.orders_updated_at = state.account_updated_at
+    trade.runtime.initialization_error = 'SCHWAB_UNAVAILABLE'
+    assert view()['rows'][0]['position']['day_profit_loss'] is None
+    trade.runtime.initialization_error = None
+    assert view()['rows'][0]['position']['day_profit_loss'] == '-5'

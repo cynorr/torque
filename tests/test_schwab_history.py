@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 import httpx
 
+from data_service.calendar import TradingCalendar
 from data_service.schwab import SchwabService
 from data_service.schwab_history import Fill, analyze, display_fills, holding_days, transaction_fills
 from test_schwab import runtime
@@ -186,14 +187,17 @@ def test_sold_row_uses_realized_fifo_and_today_change(entry, exit_side, sign):
     service.runtime.state.orders = [order('2', side=exit_side, day='2026-11-18T15:00:00Z')]
     now = int(datetime(2026, 11, 18, 16, tzinfo=timezone.utc).timestamp())
     regular = {'timestamp': now, 'prev_close': '12', 'last_price': '13'}
+    calendar = TradingCalendar()
     def sold():
-        return service.state(now, {'XYZ.US': {'regular': regular}})['rows'][0]['sold_today']
+        return service.state(now, {'XYZ.US': {'regular': regular}}, calendar)['rows'][0]['sold_today']
     result = sold()
     assert Decimal(result['pnl']) == 10 * sign
     assert Decimal(result['pnl_percent']) == 10 * sign
     assert Decimal(result['day_pnl']) == -10 * sign
     service.history = []
     assert 'pnl' not in sold() and Decimal(sold()['day_pnl']) == -10 * sign
+    regular['timestamp'] -= 86400
+    assert Decimal(sold()['day_pnl']) == -20 * sign
     regular['timestamp'] -= 86400
     assert 'day_pnl' not in sold()
 

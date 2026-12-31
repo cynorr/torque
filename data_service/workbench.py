@@ -123,7 +123,7 @@ class Workbench:
             return None
         now = int(self.market.now()) if self.market else int(time.time())
         quotes = {symbol: self.market.quote(symbol, now) for symbol in self.schwab.symbols(now)} if self.market else {}
-        return self.schwab.state(now, quotes)
+        return self.schwab.state(now, quotes, self.calendar)
 
     def alert_state(self):
         return self.alerts.state() if self.alerts else {'revision': 0, 'alerts': [], 'unread': [], 'paused_auto_symbols': [], 'eligible_symbols': [],
@@ -269,7 +269,7 @@ class Workbench:
                 publish_snapshot(directory / 'market.json', collect, self.market)))
             if self.schwab:
                 self.snapshot_tasks.append(asyncio.create_task(
-                    publish_snapshot(directory / 'holdings.json', holdings_snapshot, self.schwab)))
+                    publish_snapshot(directory / 'holdings.json', partial(holdings_snapshot, market=self.market), self.schwab)))
 
     def start_massive(self):
         if self.pipeline_task is None or self.pipeline_task.done():

@@ -62,10 +62,11 @@ def market_snapshot(market, now, *, schwab=None, instance_id=None):
     return {'instance_id': instance_id, 'symbols': symbols, 'schwab': stream_snapshot(schwab)}
 
 
-def holdings_snapshot(schwab, now):
+def holdings_snapshot(schwab, now, *, market):
     state = schwab.runtime.state
     rows = []
-    for item in schwab.rows(now):
+    quotes = {symbol: market.quote(symbol, now, cached_only=True) for symbol in schwab.held_symbols()}
+    for item in schwab.rows(now, quotes, market.calendar):
         row = fields(item, 'symbol', 'kind', 'holding_days', 'days_over_year', 'sold_percent', 'is_new')
         if item['position']:
             row['position'] = fields(item['position'], 'quantity', 'average_price', 'market_value',

@@ -67,7 +67,11 @@ export function orderedAccountRows(rows: AccountRow[], sort: string, intraday: I
         return sort === 'symbol' ? String(y).localeCompare(String(x)) : x == null ? y == null ? 0 : 1 : y == null ? -1 : Number(y) - Number(x);
     });
 }
-const extendedColumn = { field: 'extended_percent', label: 'Ext', width: 'max-content', minWidth: EXT_LIST_MIN_WIDTH } as const;
+const extendedColumns = [
+    { field: 'extended_percent', label: 'Ext %', width: 'max-content', minWidth: EXT_LIST_MIN_WIDTH },
+    { field: 'extended_profit_loss', label: 'Ext', width: 'max-content', minWidth: EXT_LIST_MIN_WIDTH },
+] as const;
+const isExtended = (field: string) => extendedColumns.some(column => column.field === field);
 const intradayColumns = INTRADAY_LIST_COLUMNS.map(column => ({ ...column, width: 'max-content' }));
 const columns = [
     { field: 'symbol', label: 'Symbol', width: 'max-content' },
@@ -77,8 +81,8 @@ const columns = [
     { field: 'percent', label: 'P/L %', width: 'max-content' },
     { field: 'open_profit_loss', label: 'P/L', width: 'max-content' },
     { field: 'change_percent', label: 'Chg%', width: 'max-content' },
-    extendedColumn,
     { field: 'day_profit_loss', label: 'P/L Day', width: 'max-content' },
+    ...extendedColumns,
     ...intradayColumns,
     { field: 'actions', label: '', width: 'minmax(calc(var(--row-action-size) + var(--row-action-end-gap)), 1fr)' },
 ] as const satisfies readonly ListColumn[];
@@ -88,7 +92,7 @@ type HoldingRow = { row: HTMLElement; cells: HoldingCells };
 
 export function holdingsColumns(regular: boolean, intraday: boolean) {
     return columns.filter(({ field }) =>
-        field === 'extended_percent' ? !regular :
+        isExtended(field) ? !regular :
         ['state-adr', 'cum-vol', 'local-vol'].includes(field) ? regular && intraday : true);
 }
 
@@ -97,7 +101,17 @@ const detailFields = {
     pnl: 'open_profit_loss', price: 'change_percent',
 } as const;
 const integer = (value: number | null) => value?.toLocaleString('en-US', { maximumFractionDigits: 0 }) ?? '';
-const formatted = (v: number | null, percent = false) => v == null ? '' : `${v > 0 ? '+' : ''}${v.toLocaleString('en-US', { maximumFractionDigits: percent ? 1 : 0, minimumFractionDigits: percent ? 1 : 0 })}${percent ? '%' : ''}`;
+export function formatted(value: number | null, percent = false) {
+    if (value == null) return '';
+    if (!percent && Math.abs(value) < 0.5) return '0';
+    const digits = percent ? 1 : 0;
+    const text = value.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+    return (value > 0 ? '+' : '') + text + (percent ? '%' : '');
+}
+function colorProfit(cell: HTMLElement, text: string) {
+    cell.classList.toggle('positive', text.startsWith('+'));
+    cell.classList.toggle('negative', text.startsWith('-'));
+}
 const monitorsIntraday = (row: AccountRow) => row.kind === 'holding' || row.kind === 'entry';
 
 export class SchwabHoldings {
@@ -143,7 +157,8 @@ export class SchwabHoldings {
             if (callback) void this.reauthorize(callback);
         };
         this.total.symbol.textContent = 'Total';
-        this.total.day_profit_loss.title = 'Schwab current-position day P/L; excludes realized sales';
+        this.total.day_profit_loss.title = 'Open positions since previous close or entry, excluding realized sales';
+        this.total.extended_profit_loss.title = 'Extended price change × current shares across open positions';
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape' && this.preview) this.setPreview('');
             if (!this.active() || this.collapsed || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
@@ -262,7 +277,7 @@ export class SchwabHoldings {
         this.widthSignature = signature;
         const header = $('schwab-head');
         const gap = parseFloat(getComputedStyle(this.grid).columnGap);
-        const sessionColumns = [[extendedColumn], this.states.enabled ? intradayColumns : []];
+        const sessionColumns = [extendedColumns, this.states.enabled ? intradayColumns : []];
         const width = listMinimumWidth(this.grid, this.grid, () => {
             let visibleWidth = 0;
             const sessionWidths = sessionColumns.map(group => group.reduce((sum, { field, minWidth }) => {
@@ -340,13 +355,11 @@ export class SchwabHoldings {
         const titles = { kind: '', date: '', days: '', qty: 'Quantity', price: value.kind === 'Stop' ? 'Stop price' : 'Price', amount: value.kind === 'Buy' ? 'Cost' : 'Value', pnlPercent: estimate, pnl: estimate };
         row.querySelectorAll<HTMLElement>('[data-part]').forEach(span => {
             const part = span.dataset.part as keyof typeof values; span.textContent = values[part]; span.title = titles[part];
-            if (part === 'pnl' || part === 'pnlPercent') { const pnl = value[part]; span.classList.toggle('positive', pnl != null && pnl > 0); span.classList.toggle('negative', pnl != null && pnl < 0); }
+            if (part === 'pnl' || part === 'pnlPercent') colorProfit(span, values[part]);
         });
         const date = row.querySelector<HTMLTimeElement>('[data-part="date"]')!;
         date.hidden = !value.date; date.dateTime = value.date ?? '';
         const cancel = row.querySelector<HTMLButtonElement>('button')!;
-        const cancelCell = cells[this.regular ? 'day_profit_loss' : 'extended_percent'];
-        if (cancel.parentElement !== cancelCell) cancelCell.prepend(cancel);
         cancel.hidden = !value.cancelId; cancel.setAttribute('aria-label', `Cancel ${value.kind.toLowerCase()} order for ${symbol.replace('.US', '')}`); cancel.title = 'Cancel order';
         cancel.onclick = event => { event.stopPropagation(); if (value.cancelId) this.cancel(value.cancelId); };
         return row;
@@ -370,7 +383,7 @@ export class SchwabHoldings {
         $('schwab-account').textContent = integer(numeric(account?.liquidation_value));
         $('schwab-account').title = ['Schwab liquidationValue', buyingPower != null && 'Stock BP ' + money(buyingPower),
             funds != null && 'Available ' + money(funds)].filter(Boolean).join(' · ');
-        if (this.regular && this.sort === 'extended_percent') this.sort = '';
+        if (this.regular && isExtended(this.sort)) this.sort = '';
         $('schwab-head').querySelectorAll<HTMLElement>('[data-field]').forEach(cell => {
             if (cell.dataset.field === this.sort) cell.setAttribute('aria-sort', 'descending');
             else cell.removeAttribute('aria-sort');
@@ -406,16 +419,18 @@ export class SchwabHoldings {
             const values = {
                 percent: closed ? numeric(closed.pnl_percent) : openPercent(p),
                 open_profit_loss: numeric(closed ? closed.pnl : p?.open_profit_loss), change_percent: numeric(item.change_percent),
-                extended_percent: numeric(item.extended_percent), day_profit_loss: numeric(closed ? closed.day_pnl : p?.day_profit_loss),
+                extended_percent: numeric(item.extended_percent), extended_profit_loss: numeric(item.extended_profit_loss),
+                day_profit_loss: numeric(closed ? closed.day_pnl : p?.day_profit_loss),
             };
             for (const field of Object.keys(values) as (keyof typeof values)[]) {
                 const cell = cells[field], number = values[field];
                 const fromQuote = field === 'change_percent' || field === 'extended_percent';
                 const text = field === 'extended_percent' ? extendedPercentText(number) : formatted(number, field === 'percent' || fromQuote);
-                cell.textContent = text;
-                cell.classList.toggle('positive', !!text && number != null && number > 0);
-                cell.classList.toggle('negative', !!text && number != null && number < 0);
-                cell.title = fromQuote ? 'Longbridge quote' : !closed ? 'Schwab account snapshot' :
+                cell.textContent = field === 'extended_profit_loss' && text === '0' && !extendedPercentText(values.extended_percent) ? '' : text;
+                colorProfit(cell, text);
+                cell.title = field === 'extended_profit_loss' ? 'Extended price change × current shares' :
+                    field === 'day_profit_loss' && !closed ? 'Change since previous close or entry' :
+                    fromQuote ? 'Longbridge quote' : !closed ? 'Schwab account snapshot' :
                     field === 'day_profit_loss' ? 'Today’s realized change from previous close or entry' : 'Today’s realized FIFO P/L';
             }
             cells.holding_days.textContent = item.days_over_year ? '>1y' : item.holding_days == null ? '' : String(item.holding_days);
@@ -450,7 +465,8 @@ export class SchwabHoldings {
         const cost = costs.every(value => value != null) ? costs.reduce<number>((sum, value) => sum + value!, 0) : null, pnl = sum('open_profit_loss');
         this.total.market_value.textContent = integer(sum('market_value')); this.total.open_profit_loss.textContent = formatted(pnl);
         this.total.percent.textContent = formatted(pnl != null && cost && cost > 0 ? pnl / cost * 100 : null, true);
-        this.total.day_profit_loss.textContent = formatted(sum('day_profit_loss'));
+        this.total.extended_profit_loss.textContent = formatted(numeric(this.data.extended_profit_loss_total));
+        this.total.day_profit_loss.textContent = formatted(numeric(this.data.day_profit_loss_total));
         this.measureWidth();
     }
 }

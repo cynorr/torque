@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from itertools import groupby
+from operator import itemgetter
 import json
 import logging
 import sqlite3
@@ -158,6 +161,92 @@ def sold_performance(row, day, previous):
     return result
 
 
+def day_reference(regular, day, calendar):
+    if not regular or not regular.get('timestamp'):
+        return None
+    date = datetime.fromtimestamp(regular['timestamp'], ET).date()
+    if date == day and calendar.session(day):
+        return broker.positive(regular.get('prev_close'))
+    if date in calendar.previous_days(day, 1):
+        return broker.positive(regular.get('last_price'))
+
+
+def day_orders(runtime, day):
+    state = runtime.state
+    if runtime.initialization_error or not all(
+            stamp and datetime.fromisoformat(stamp).astimezone(ET).date() == day
+            for stamp in (state.account_updated_at, state.orders_updated_at)):
+        return None
+    orders = defaultdict(list)
+    seen = set()
+    for order in broker.flatten_orders(state.orders):
+        oid = order['order_id']
+        if order['asset_type'] not in broker.HOLDINGS_ASSET_TYPES or (oid and oid in seen):
+            continue
+        seen.add(oid)
+        if order['executions'] or broker.positive(order['filled_quantity']) or order['status'] == 'FILLED':
+            orders[order['symbol']].append(order)
+    return orders
+
+
+def day_profit(position, previous, orders, account_at):
+    """FIFO leaves the newest entries. Walk today's executions backwards to price them."""
+    qty = Decimal(position['quantity'])
+    value = broker.decimal_value(position.get('market_value'))
+    if value is None or value * qty <= 0:
+        return None
+    day = account_at.astimezone(ET).date()
+    fills = []
+    for order in orders:
+        total = Decimal(0)
+        for leg in order['executions']:
+            amount = broker.positive(leg.get('quantity'))
+            if not amount or not leg.get('time'):
+                return None
+            total += amount
+            at = datetime.fromisoformat(leg['time'])
+            if at.astimezone(ET).date() != day:
+                continue
+            price = broker.positive(leg.get('price'))
+            if not price or not order['order_id'] or order['status'] != 'FILLED' or at > account_at:
+                return None
+            fills.append((at, order['instruction'], amount, price))
+        # filled_quantity covers the whole GTC order, including earlier sessions.
+        if not total or total != broker.positive(order['filled_quantity']):
+            return None
+
+    remaining, balance = abs(qty), qty
+    fills.sort(key=itemgetter(0), reverse=True)
+    for _, legs in groupby(fills, key=itemgetter(0)):
+        group = list(legs)
+        side = group[0][1]
+        if side not in ENTRY + EXIT or any(f[1] != side for f in group):
+            return None
+        direction = 1 if side in ('BUY', 'SELL') else -1
+        amount = sum(f[2] for f in group)
+        if balance * direction < 0:
+            return None
+        if side in EXIT:
+            balance += direction * amount
+            continue
+        if balance * direction < amount:
+            return None
+        balance -= direction * amount
+        used = min(remaining, amount)
+        if used == amount:
+            value -= direction * sum(f[2] * f[3] for f in group)
+        elif used:
+            if len({f[3] for f in group}) != 1:
+                return None
+            value -= direction * used * group[0][3]
+        remaining -= used
+    if remaining:
+        if previous is None:
+            return None
+        value -= remaining.copy_sign(qty) * previous
+    return value
+
+
 class SchwabService:
     def __init__(self, runtime=None):
         # Root INFO logging must not print account hashes in HTTP request URLs.
@@ -178,14 +267,25 @@ class SchwabService:
         day = datetime.fromtimestamp(now, ET).date().isoformat()
         return portfolio(self.runtime.state.positions, self.runtime.state.orders, day)
 
-    def rows(self, now):
+    def rows(self, now, quotes, calendar):
         day = datetime.fromtimestamp(now, ET).date()
         fills = display_fills(self.history, self.runtime.state.orders, day)
         rows = self.portfolio_rows(now)
+        orders = day_orders(self.runtime, day)
+        account_at = datetime.fromisoformat(self.runtime.state.account_updated_at) if orders is not None else None
         for row in rows:
             selected = [f for f in fills if f.symbol == row['ticker']]
             qty = Decimal(row['position']['quantity']) if row['position'] else Decimal(0)
             row.update(analyze(selected, qty, day, self.history_ready))
+            regular = quotes.get(row['symbol'], {}).get('regular')
+            previous = day_reference(regular, day, calendar)
+            if row['position']:
+                pnl = None if orders is None else day_profit(row['position'], previous, orders[row['ticker']], account_at)
+                # The standalone gateway retains Schwab's original amount and percentage.
+                row['position'] = {**row['position'], 'day_profit_loss': broker.decimal_text(pnl)}
+                row['position'].pop('day_profit_loss_percent', None)
+            elif row['kind'] == 'sold':
+                row['sold_today'].update(sold_performance(row, day.isoformat(), previous))
         return rows
 
     def symbols(self, now):
@@ -210,25 +310,35 @@ class SchwabService:
                 'ask': stream.get('ask', fallback.get('ask')),
                 'updated_at': stream.get('updated_at', fallback.get('updated_at'))}
 
-    def state(self, now, quotes):
-        rows = self.rows(now)
+    def state(self, now, quotes, calendar):
+        rows = self.rows(now, quotes, calendar)
+        amounts = []
+        day_total = Decimal(0) if self.runtime.state.account is not None else None
+        complete = True
         for item in rows:
             quote = quotes.get(item['symbol'], {})
             regular, latest = quote.get('regular'), quote.get('latest')
             previous = broker.positive(regular.get('prev_close')) if regular else None
-            if item['kind'] == 'sold':
-                day = datetime.fromtimestamp(now, ET).date()
-                if not regular or not regular.get('timestamp') or datetime.fromtimestamp(regular['timestamp'], ET).date() != day:
-                    previous_close = None
-                else:
-                    previous_close = previous
-                item['sold_today'].update(sold_performance(item, day.isoformat(), previous_close))
             price = broker.positive(regular.get('last_price')) if regular else None
             item['change_percent'] = broker.decimal_text((price / previous - 1) * 100) if price and previous else None
             ext = broker.positive(latest.get('last_price')) if latest else None
             item['extended_percent'] = broker.decimal_text((ext / price - 1) * 100) if (
-                ext and price and latest['trade_session'] != 'Intraday' and latest['timestamp'] > regular['timestamp']) else None
-        return {'account': self.runtime.state.account, 'rows': rows, 'orders': self.runtime.state.orders,
+                ext and price and regular.get('timestamp') and latest.get('timestamp')
+                and latest['trade_session'] != 'Intraday' and latest['timestamp'] > regular['timestamp']) else None
+            item['extended_profit_loss'] = None
+            if item['position']:
+                pnl = broker.decimal_value(item['position']['day_profit_loss'])
+                day_total = day_total + pnl if day_total is not None and pnl is not None else None
+                if (not price or not regular.get('timestamp') or quote.get('error')
+                        or quote.get('connection_health') != 'CONNECTED' or not ext or not latest.get('timestamp')):
+                    complete = False
+                elif item['extended_percent'] is not None:
+                    amount = (ext - price) * Decimal(item['position']['quantity'])
+                    item['extended_profit_loss'] = broker.decimal_text(amount)
+                    amounts.append(amount)
+        return {'day_profit_loss_total': broker.decimal_text(day_total),
+                'extended_profit_loss_total': broker.decimal_text(sum(amounts)) if complete and amounts else None,
+                'account': self.runtime.state.account, 'rows': rows, 'orders': self.runtime.state.orders,
                 'history_updated_at': self.history_updated_at,
                 'account_updated_at': self.runtime.state.account_updated_at,
                 'orders_updated_at': self.runtime.state.orders_updated_at,

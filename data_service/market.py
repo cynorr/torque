@@ -517,14 +517,20 @@ class MarketService:
             for tf in PHASES)
         return {'stage': level, 'errors': errors, 'refreshing': bool(refreshing), 'warnings': warnings}
 
-    def quote(self, symbol, now):
+    def quote(self, symbol, now, *, cached_only=False):
         result = self.quotes.output(symbol, now) if self.quotes else {
             'symbol': symbol, 'regular': None, 'extended': {}, 'latest': None,
             'connection_health': 'DISCONNECTED', 'error': None}
         regular = result['regular']
-        if regular and self.window_ready(symbol, '1d', now):
+        history = None
+        if regular and cached_only:
+            if self.broker and (symbol, '1d') in self.sync and self.window_ready(symbol, '1d', now):
+                history = self.charts.cached_daily(symbol, now)
+        elif regular and self.window_ready(symbol, '1d', now):
+            history = self.charts.closed(symbol, '1d')
+        if history:
             day = datetime.fromtimestamp(regular['timestamp'], ET).date()
-            previous = next((b['close'] for b in reversed(self.charts.closed(symbol, '1d')[1])
+            previous = next((b['close'] for b in reversed(history[1])
                              if datetime.fromtimestamp(b['time'], ET).date() < day), None)
             result['regular'] = {**regular, 'prev_close': previous or regular.get('prev_close')}
             if result['latest'] is regular:

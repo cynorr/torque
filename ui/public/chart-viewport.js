@@ -99,7 +99,6 @@ export class ChartViewport {
         }
     }
     get ready() { return this.panel.key === this.key; }
-    get loading() { return this.backfilling; }
     setTarget(target, key) {
         if (key === this.key)
             return;

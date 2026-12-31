@@ -800,17 +800,29 @@ async def test_scan_alpaca_stream_and_local_refresh(app_data):
                 previous = (await response.json())['charts']['15m']
                 assert previous['revision'] == chart['revision']
                 assert previous['bars'][-1]['time'] < chart['bars'][0]['time']
+            # A committed session becomes visible during a fill. Changes outside
+            # the selected symbol/date window must not invalidate a warm chart.
+            versions = app.list_state()['intraday_revisions']
+            with sqlite3.connect(app.scan_history.path) as db:
+                db.execute("INSERT INTO coverage VALUES (?, '5m', '2025-01-02', 'old')", (symbol,))
+                db.execute("INSERT INTO coverage VALUES (?, '1m', '2026-09-28', 'other period')", (symbol,))
+                db.commit()
+                assert app.list_state()['intraday_revisions'] == versions
+                db.execute("INSERT INTO coverage VALUES (?, '5m', '2026-09-28', 'new')", (symbol,))
+            updated = app.list_state()['intraday_revisions']
+            assert {s for s in updated if updated[s] != versions[s]} == {symbol}
+            assert updated[symbol] > chart['revision']
             app.scan_history.splits.unlink()
             view = await app.read_chart({'symbol': [symbol], 'timeframe': ['15m']})
             assert view['charts']['1d']['bars'] and not view['charts']['15m']['bars']
-            assert view['charts']['15m']['revision'] > chart['revision']
+            assert view['charts']['15m']['revision'] > updated[symbol]
             assert '15m' in view['status']['warnings']
     finally:
         await runner.cleanup()
         await app.close()
 
 
-async def test_scan_alpaca_background_only_after_ready(app_data, monkeypatch):
+async def test_scan_prepares_core_then_extra_once_and_retries_failure(app_data, monkeypatch):
     from data_service import alpaca
 
     app, symbol = scan_with_intraday(app_data)
@@ -821,20 +833,27 @@ async def test_scan_alpaca_background_only_after_ready(app_data, monkeypatch):
     pipeline.run = ready
     calls = []
     def ensure(symbols, start, end, tf, **kwargs):
-        calls.append((symbols, start, end, tf))
-        raise ValueError('test failure')
+        calls.append(symbols)
+        if len(calls) == 1:
+            raise ValueError('test failure')
     monkeypatch.setattr(alpaca, 'ROOT', app_data / 'alpaca')
     monkeypatch.setattr(alpaca, 'ensure', ensure)
     try:
         await app.read_chart({'symbol': [symbol], 'timeframe': ['1h']})
         assert not calls
-        await app.prepare_massive()
+        board = app.scan_board()
+        core = {r['symbol'] for r in board if r['status'] == 'focus' or r['candidate']}
+        extra = {r['symbol'] for r in board if r['status'] == 'discover'} - core
+        await app.start_massive()
         await app.scan_history.task
-        active = {r['ticker'] for r in app.scan_board() if r['status'] == 'focus' or r['candidate']}
-        assert calls == [(active,
-                          app.calendar.previous_days(date(2026,9,30), 49)[0], date(2026,9,30), '5m')]
+        assert calls == [core, extra]
         assert app.list_state()['intraday_error']
         assert app.view(symbol, '1h')['charts']['1d']['bars']
+        await app.start_massive()
+        await app.scan_history.task
+        await app.start_massive()
+        assert calls == [core, extra] * 2
+        assert not app.list_state()['intraday_loading'] and not app.list_state()['intraday_error']
     finally:
         await app.close()
 

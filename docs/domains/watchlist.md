@@ -124,7 +124,7 @@ watchdog 6 使用平台 Observer（macOS 为 FSEvents），只建一个递归 wa
 
 ## Scan 日期与准备状态
 
-- Scan 使用截至所选日的完成 Daily，Focus 也用同一来源，无活跃 candle 或 Intraday，最新日仅叠加Longbridge最新报价的一个价格轴标签（含Overnight），历史日隐藏。图表显示所选日期；正常时隐藏独立准备状态，不重复显示 Ready 日期或完成时间。
+- Scan 使用截至所选日的完成 Daily，Focus 也用同一来源，无活跃 candle，分时使用 [Alpaca](alpaca.md)，最新日仅叠加Longbridge最新报价的一个价格轴标签（含Overnight），历史日隐藏。图表显示所选日期；正常时隐藏独立准备状态，不重复显示 Ready 日期或完成时间。
 - 日期下拉仅列已生成日。Refresh 补齐并打开最新可用日。自动完成保留历史选择和展示模式，手动 Refresh 按 [List 每日规则](#每日规则) 清理人工状态并重新分类。配置变更和指定日重算由 CLI 处理。
 - 未就绪或处理中，在名单切换与日期之间显示目标日期和阶段，例如 Downloading daily / Updating splits / Building daily bars / Building features。进行中使用无底色的不定进度线，结束后恢复实线。失败原因胶囊位于日期与 Refresh 左侧的同一行。准备中可看旧日期和切换模式，Refresh 禁用重复操作。
 - 实时报价故障按 [Warning](../shared/ui-primitives.md#warning) 展示；本地日 K 和 Scan 准备状态独立。有效价格轴标签的外观见 [Chart UI](../shared/chart-engine.md#colors-margins-and-reference-lines)。

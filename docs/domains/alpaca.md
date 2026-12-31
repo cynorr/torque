@@ -9,10 +9,12 @@
 
 | 任务 | 读取与截止 | 补数触发 |
 |---|---|---|
-| Scan | 截至所选交易日 T 的 50 个交易日，按 T 复权 | 正式服务的日线 features 就绪后后台补活跃 Discover（候选、人工新增或置顶）∪ Focus，Momentum 与折叠观察资格不触发补数。日线发布不等分时 |
+| Scan | 截至所选交易日 T 的 50 个交易日，按 T 复权 | 正式服务当日 features 就绪后先补活跃 Discover（候选、人工新增或置顶）与 Focus，再分批补其余 Discover（含 Momentum 和折叠观察行）与可选 Research，排除 Excluded 和 Index。日线发布不等分时 |
 | [Review](review.md#数据源与范围) | 只显示每股已发布的 `windows` 范围，复权用最新已发布的拆股记录 | Trades、Focus 按事件更新。新搜索排队，Refresh 延长 Unclassified |
 | Learn Martin、离线分析 | 日内结构用 5m，需要开盘顺序时单独取目标日 1m。预热和观察窗口由分析者指定 | 先读覆盖，再按需 [补数](#独立补数) |
 | [研究命令](research.md#分时取证) | `history --source alpaca` 读共享库，按截面日期复权。显式 `--source sip` 只读对应的冻结切片 | 查询不下载 |
+
+Scan 单个任务依次准备核心和扩展名单，分页由 Alpaca ensure 统一处理。日期与名单不变时复用进行中或已成功的任务。Review 在 Scan 完成后补数，内部优先新搜索。每次提交后，Scan 按所选窗口内各股已覆盖的 5m 交易日数更新版本。共享库内其他股票、窗口外日期或 1m 的写入不作废已预热分时图。日期、拆股文件变化时重新核对整个窗口。
 
 Scan 和 Review 日线、Scan 筛选和排名使用 Massive。Monitor 仍用 Longbridge。每条序列从预热到截止固定一种来源，不拼接、不跨源补洞。选股、切日期、切周期、图表预读和 GET 只查本地。日内未就绪或失败时日线可独立使用。
 

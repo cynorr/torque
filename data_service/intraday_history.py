@@ -36,12 +36,16 @@ def derive_bars(rows, calendar, factors, period):
             yield bar_row(bar)
 
 
+def covered_sessions(db, symbol, start, end):
+    return db.execute("SELECT count(*) FROM coverage WHERE symbol=? AND timeframe='5m' AND day BETWEEN ? AND ?",
+                      (symbol, start, end)).fetchone()[0]
+
+
 def read_intraday(path, symbol, period, calendar, days, factors, revision):
     """Read one consistent Alpaca window and adjust after aggregating raw volume."""
     with closing(connect_readonly(path)) as db:
         db.execute('BEGIN')
-        covered = db.execute("SELECT count(*) FROM coverage WHERE symbol=? AND timeframe='5m' "
-                             "AND day BETWEEN ? AND ?", (symbol, str(days[0]), str(days[-1]))).fetchone()[0]
+        covered = covered_sessions(db, symbol, str(days[0]), str(days[-1]))
         raw = db.execute('SELECT symbol,ts,open,high,low,close,volume,vwap FROM raw_5m '
                          'WHERE symbol=? AND ts>=? AND ts<? ORDER BY ts',
                          (symbol, calendar.session(days[0])[0], calendar.session(days[-1])[1])).fetchall()

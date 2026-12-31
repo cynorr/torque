@@ -223,9 +223,10 @@ class Workbench:
             self.refresh_list_quotes()
             self.run_id = uuid.uuid4().hex
             first = next(iter(self.symbols), '')
-            self.focus = first, ('1d' if mode == 'scan' else
-                                 '5m' if mode == 'monitor' and self.focus[1] == '1d' else self.focus[1])
-            return self.list_state()
+            state = self.list_state()
+            daily_only = mode == 'scan' and ('intraday_revisions' not in state or first.startswith('index:'))
+            self.focus = first, '1d' if daily_only else state.get('default_timeframe', '1h')
+            return state
         finally:
             self.switching = False
 
@@ -243,14 +244,14 @@ class Workbench:
         self.market_task = asyncio.create_task(self.market.run())
 
     async def start_background(self):
+        if not self.mock:
+            self.start_market()
         if self.only is None:
             try:
                 await self.prepare_lists()
             except (OSError, ValueError, sqlite3.Error):
                 self.workspace.error = 'Could not refresh List from local Daily'
                 log.warning('Local List preparation failed; keeping the saved workspace')
-        if not self.mock:
-            self.start_market()
         if self.pipeline and self.pipeline_task is None:
             self.start_massive()
         if self.schwab and self.schwab_task is None:
@@ -281,9 +282,15 @@ class Workbench:
                 and alpaca.main_checkout()
                 and self.workspace.date == state['features']['date'] and self.has_snapshot(self.workspace.date)
                 and not self.snapshot(self.workspace.date)['mock']):
-            symbols = {r['ticker'] for r in self.scan_board(self.workspace.date)
-                       if r['status'] in ('discover', 'focus') and needs_live_data(r)}
-            self.scan_history.prepare(symbols, self.massive_target)
+            holdings = self.holding_symbols()
+            board = self.scan_board(self.workspace.date, holdings=holdings)
+            eligible = [r for r in board if r['status'] in ('discover', 'focus')]
+            core = {r['symbol'] for r in eligible if needs_live_data(r)}
+            extra = {r['symbol'] for r in eligible}
+            research = self.scan_research(board, holdings, charts_only=True, value=self.workspace.date)
+            if research:
+                extra.update(r['symbol'] for r in research['rows'] if r['membership'] != 'excluded')
+            await self.scan_history.prepare(core, extra - core, self.massive_target)
         if self.review:
             await self.run_review(self.review.prepare, self.massive_target)
 
@@ -305,9 +312,8 @@ class Workbench:
         if self.review_task and self.review_task.done():
             self.review_task.result()
             self.review_task = None
-        if (self.review and self.review_task is None and self.pipeline_task.done() and not self.review.error
-                and self.review.target and self.review.more
-                and not (self.scan_history and self.scan_history.task and not self.scan_history.task.done())):
+        if (self.review and self.review_task is None and self.pipeline_task.done() and not self.scan_history.loading
+                and self.review.target and self.review.more and not self.review.error):
             self.review_task = asyncio.create_task(self.run_review(self.review.fill_next))
 
     def scan_published(self, *_):
@@ -551,16 +557,16 @@ class Workbench:
         return [row['symbol'] for row in self.schwab.portfolio_rows(now)
                 if not self.sold_candidate(row)] if self.schwab else []
 
-    def scan_research(self, board, holdings, *, charts_only=False):
-        if self.only is not None or self.scan_mock:
+    def scan_research(self, board, holdings, *, charts_only=False, value=None):
+        value = value or self.selected_date
+        if self.only is not None or self.mock or (self.has_snapshot(value) and self.snapshot(value)['mock']):
             return None
-        value = self.selected_date
         current = value == self.workspace.date
         publication = published_research(RuntimePaths(self.runtime).research_dir, self.calendar, value, current)
-        ready = self.has_snapshot()
+        ready = self.has_snapshot(value)
         if current and not ready:
             board = [dict(state, symbol=ticker + '.US') for ticker, state in self.workspace.data['statuses'].items()]
-        rows = self.snapshot()['rows'] if ready and not charts_only else []
+        rows = self.snapshot(value)['rows'] if ready and not charts_only else []
         version = f'{value}/{self.run_id}/{self.workspace.path.stat().st_mtime_ns}' if current and ready else ''
         return project_research(publication, board, rows, holdings, version, current and ready)
 
@@ -617,7 +623,8 @@ class Workbench:
         research = self.scan_research(board, holding_symbols) if mode == 'scan' else None
         history = self.scan_history if mode == 'scan' and not self.scan_mock else None
         if history:
-            history.refresh()
+            symbols = [row['symbol'] for row in board + (research['rows'] if research else [])]
+            history.refresh(self.selected_date, symbols)
         current_scan = mode == 'scan' and self.selected_date == self.workspace.date and not self.scan_mock
         quote_status = self.market.quote_status() if self.market and (mode == 'monitor' or current_scan) else {}
         if mode == 'monitor' and (warnings := quote_status.get('quote_warnings')):
@@ -627,9 +634,8 @@ class Workbench:
                 'mode': self.market.mode if mode == 'monitor' and self.market else mode, 'app_mode': mode,
                 'run_id': self.run_id, 'history_id': history_id,
                 **({'daily_revision': self.daily.revision} if mode == 'scan' else {}),
-                **({'intraday_revision': history.revision,
-                    'intraday_loading': bool(history.task and not history.task.done()),
-                    'intraday_error': history.error} if history else {}),
+                **({'intraday_revisions': dict(history.versions),
+                    'intraday_loading': history.loading, 'intraday_error': history.error} if history else {}),
                 'editable': self.only is None and (mode == 'monitor' or (self.has_snapshot() and self.selected_date == self.workspace.date)),
                 'workspace_error': self.workspace.error, 'date': self.workspace.date if mode == 'monitor' else self.selected_date,
                 'focus_sections': self.workspace.focus_sections() if mode == 'monitor' or self.selected_date == self.workspace.date else [],
@@ -952,7 +958,7 @@ class Workbench:
         mode = query.get('mode', [self.mode])[0]
         self.check_mode(mode)
         symbol = query['symbol'][0]
-        tf = query.get('timeframe', ['1h' if mode == 'review' else '5m'])[0]
+        tf = query.get('timeframe', ['5m' if mode == 'monitor' else '1h'])[0]
         only = query.get('only') == ['1']
         if symbol not in self.mode_symbols(mode):
             raise ValueError(f'Ticker is outside this {mode.title()} workspace')
@@ -974,7 +980,7 @@ class Workbench:
             reads['1d'] = asyncio.to_thread(self.daily.chart, symbol, value, self.daily.revision)
         if tf != '1d' and self.scan_history and not self.scan_mock:
             history = self.scan_history
-            history.refresh()
-            reads[tf] = asyncio.to_thread(history.chart, symbol, value, tf, history.revision)
+            history.refresh(value, [symbol])
+            reads[tf] = asyncio.to_thread(history.chart, symbol, value, tf, history.versions.get(symbol, 0))
         parts = await asyncio.gather(*reads.values())
         return self.scan_view(symbol, tf, value, dict(zip(reads, parts)))

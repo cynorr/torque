@@ -309,7 +309,10 @@ test('Scan refreshes Alpaca windows independently of Massive Daily', async () =>
         symbol: 'AAON.US', history_id: 'day', charts: { '1d': daily, '5m': intraday, '1h': intraday },
         status: { warnings: { '5m': 'missing' } },
     });
-    history.invalidate('scan', 2, 6);
+    history.invalidate('scan', 2, { 'OTHER.US': 6 });
+    assert.equal(snapshot.charts['1h'], intraday);
+    history.invalidate('scan', 2, { 'AAON.US': 6 });
+    history.receive('scan', { symbol: 'AAON.US', history_id: 'day', charts: { '1h': intraday }, status: {} }, true);
     assert.deepEqual(snapshot.charts, { '1d': daily });
     assert.deepEqual(snapshot.warnings, {});
     history.use('scan', 'older day');
@@ -367,4 +370,27 @@ test('explicit shares volume_mode renders volume histogram and label without aff
     panel.render({ ...snapshot([equityBar]), revision: 3 }, true);
     assert.equal(node('index-vol-volume-title').textContent, 'Dollar Vol');
     assert.equal(panel.volume.data()[0].value, 1500);
+});
+
+test('a slow chart does not block or duplicate independent preloads', async () => {
+    const { ChartHistory } = await import('../public/chart-history.js');
+    const history = new ChartHistory();
+    history.use('scan', 'day');
+    const targets = ['A', 'B', 'C', 'D'].map(symbol => ({ mode: 'scan', historyId: 'day', symbol, timeframe: '1h' }));
+    const slow = Promise.withResolvers(), calls = [];
+    history.read = async ({ symbol }) => {
+        calls.push(symbol);
+        if (symbol === 'A') await slow.promise;
+        return { symbol, history_id: 'day', charts: { '1d': { bars: [] }, '1h': { bars: [] } }, status: {} };
+    };
+    history.warm(targets, () => {});
+    history.warm(targets, () => {});
+    await new Promise(setImmediate);
+    assert.equal(history.has(targets[0]), false);
+    assert.ok(targets.slice(1).every(target => history.has(target)));
+    assert.deepEqual(calls, ['A', 'B', 'C', 'D']);
+    history.stopPreload();
+    slow.resolve();
+    await new Promise(setImmediate);
+    assert.equal(history.has(targets[0]), false);
 });

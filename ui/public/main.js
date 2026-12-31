@@ -24,7 +24,7 @@ const history = new ChartHistory();
 const dailyWindow = new ChartViewport(daily, history, chartWindowChanged);
 const intradayWindow = new ChartViewport(intraday, history, chartWindowChanged);
 const dayLink = linkTradingDay(daily, intraday, () => { if (appMode === 'review')
-    review.clearEvent(); }, (panel, time) => { if (!$('intraday-panel').hidden)
+    review.clearEvent(); }, (panel, time) => { if (activeTimeframe() !== '1d')
     void (panel === daily ? dailyWindow : intradayWindow).seek(time, undefined, dayKey(time)); });
 const additional = new AdditionalInfoDisplay();
 const dailyWarning = warningButton($('daily-warning'), 'Daily data warning');
@@ -32,7 +32,7 @@ const intradayWarning = warningButton($('intraday-warning'), 'Intraday data warn
 const earningsWarning = warningButton($('earnings-warning'), 'Earnings coverage warning');
 let symbol = '', epoch = 0;
 const intradayTimeframes = new Map();
-const scanIntraday = new Set();
+const intradayOverrides = new Set();
 let socket = null;
 let appDisconnected = false, quoteHealth = null;
 let reconnectTimer, lastMessage = 0, reconnectDelay = 1000, currentView = null;
@@ -112,7 +112,6 @@ function applyList(data, preview = false) {
     showConnection();
     if (changed)
         intraday.showPriceDayMarkers(false);
-    layout.setIntraday(appMode !== 'scan' || activeTimeframe() !== '1d');
     $('daily-state').hidden = appMode !== 'monitor';
     $('intraday-state').hidden = appMode === 'review';
     if (modeChanged) {
@@ -248,9 +247,13 @@ function showDailyMdv(value) {
     $('daily-mdv-unit').textContent = unit;
 }
 function activeTimeframe() { return rememberedTimeframe(appMode, symbol); }
+function showIntraday() {
+    const visible = (appMode === 'monitor') !== intradayOverrides.has(timeframeKey());
+    layout.setIntraday(visible && activeTimeframe() !== '1d');
+}
 function rememberedTimeframe(mode, ticker, tab = review.tab) {
     const data = modeLists.get(mode);
-    if (mode === 'scan' && (!scanIntraday.has(ticker) || data?.intraday_revision === undefined))
+    if (mode === 'scan' && (ticker.startsWith('index:') || !data?.intraday_revisions))
         return '1d';
     return intradayTimeframes.get(timeframeKey(mode, ticker, tab)) ?? data?.default_timeframe ?? '1h';
 }
@@ -262,7 +265,7 @@ function listId(data) { return data.history_id ?? data.run_id ?? data.review?.se
 function storeList(mode, data) {
     modeLists.set(mode, data);
     history.use(mode, listId(data));
-    history.invalidate(mode, data.daily_revision, data.review?.chart_revisions ?? data.intraday_revision);
+    history.invalidate(mode, data.daily_revision, data.review?.chart_revisions ?? data.intraday_revisions);
 }
 function entryFor(mode, data) {
     if (mode === 'review' && data.review) {
@@ -328,7 +331,7 @@ function loadEntries(current) {
 }
 function warmCharts() {
     const data = modeLists.get(appMode);
-    if (!data || modePending || document.hidden || appDisconnected || dailyWindow.loading || intradayWindow.loading ||
+    if (!data || modePending || document.hidden || appDisconnected ||
         socket?.readyState !== WebSocket.OPEN)
         return;
     loadEntries(data);
@@ -398,9 +401,9 @@ function renderSelection() {
             const cutoff = snapshot?.charts[timeframe]?.as_of;
             const stamp = cutoff ? dayKey(cutoff) + ' ' + nyTime.format(cutoff * 1000).slice(0, 5) + ' ET' : '';
             $('intraday-state').textContent = stamp ? 'Alpaca · ' + stamp : 'Alpaca';
-            const status = data?.intraday_loading ? 'Preparing Alpaca history' : data?.intraday_error;
-            setWarning(intradayWarning, data?.intraday_error || snapshot?.warnings[timeframe]);
-            $('intraday-empty').textContent = status || snapshot?.warnings[timeframe] || 'Loading';
+            const error = snapshot?.charts[timeframe]?.bars?.length === 0 ? data?.intraday_error : null;
+            setWarning(intradayWarning, error || snapshot?.warnings[timeframe]);
+            $('intraday-empty').textContent = error || (data?.intraday_loading ? 'Preparing Alpaca history' : snapshot?.warnings[timeframe] || 'Loading');
         }
         else {
             const dailyError = snapshot?.warnings['1d'] ?? review.data?.daily_error ?? undefined;
@@ -455,8 +458,7 @@ function select(next, source = selectionSource, key = holdingKey, position) {
     if (next !== symbol || source !== selectionSource || position)
         dayLink.clear();
     symbol = next;
-    if (appMode === 'scan')
-        layout.setIntraday(activeTimeframe() !== '1d');
+    showIntraday();
     if (next)
         modeSelections.set(appMode, { symbol: next, source });
     alerts.changeSymbol();
@@ -684,19 +686,21 @@ document.addEventListener('keydown', event => {
     if (event.ctrlKey || event.altKey || event.shiftKey || event.isComposing ||
         event.target.closest('input,textarea,select,[contenteditable]'))
         return;
-    if (!event.metaKey && event.code === 'KeyI' && appMode === 'scan' && !modePending && symbol &&
-        !symbol.startsWith('index:') && modeLists.get('scan')?.intraday_revision !== undefined) {
+    if (!event.metaKey && event.code === 'KeyI' && !modePending && symbol && activeTimeframe() !== '1d') {
         event.preventDefault();
-        if (event.repeat)
+        if (event.repeat || alerts.preview)
             return;
-        if (!scanIntraday.delete(symbol))
-            scanIntraday.add(symbol);
-        select(symbol);
+        if (intraday.tradeDragging)
+            trade.cancelDrag();
+        const key = timeframeKey();
+        if (!intradayOverrides.delete(key))
+            intradayOverrides.add(key);
+        showIntraday();
         return;
     }
     if (!event.metaKey && event.code === 'KeyD' && appMode === 'monitor') {
         event.preventDefault();
-        if (!event.repeat)
+        if (!event.repeat && !$('intraday-panel').inert)
             intraday.showPriceDayMarkers(true);
         return;
     }
@@ -711,7 +715,7 @@ document.addEventListener('keydown', event => {
         event.preventDefault();
         if (!event.repeat) {
             daily.resetLatest();
-            if (activeTimeframe() !== '1d')
+            if (!$('intraday-panel').inert)
                 resetIntraday();
         }
         return;

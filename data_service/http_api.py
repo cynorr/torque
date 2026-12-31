@@ -78,8 +78,6 @@ def create_app(service, cors_origin=None):
         await ws.prepare(request)
         sockets.add(ws)
         symbol, tf = service.focus
-        if service.mode == 'scan':
-            tf = '1d'
         if service.mode == 'review':
             symbol = ''
         source = 'watchlist'
@@ -209,10 +207,11 @@ def create_app(service, cors_origin=None):
                         if service.mode == 'scan' and service.scan_history and not view['mock'] and tf != '1d':
                             # Send Daily immediately; attach the independent intraday window once ready.
                             history = service.scan_history
-                            key = symbol, tf, request_id, history.revision
-                            if revisions.get(tf) != history.revision:
+                            revision = history.versions.get(symbol, 0)
+                            key = symbol, tf, request_id, revision
+                            if revisions.get(tf) != revision:
                                 part = poll_chart('scan', key, asyncio.to_thread, history.chart,
-                                                  symbol, view['date'], tf, history.revision)
+                                                  symbol, view['date'], tf, revision)
                                 if part is not None:
                                     chart, _, warning = part
                                     view['charts'][tf] = chart

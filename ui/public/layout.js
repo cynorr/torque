@@ -4,10 +4,11 @@ import { listMinimumWidth } from './symbol-row.js';
 const LIST_WIDTH_ALLOWANCE = 16;
 export function initLayout() {
     const root = $('workspace');
+    const intraday = $('intraday-panel');
     const toolbars = Array.from(root.querySelectorAll('.list-heading, .scan-navigation, .holdings-heading'));
     let listRatio = null, watchlistWidth = 0, holdingsWidth = 0;
     function widths() {
-        const count = root.querySelectorAll('.chart-panel:not([hidden])').length;
+        const count = intraday.inert ? 1 : 2;
         const style = getComputedStyle(root);
         const chartMin = parseFloat(style.getPropertyValue('--chart-panel-min-width'));
         const gap = parseFloat(style.getPropertyValue('--panel-gap'));
@@ -22,7 +23,9 @@ export function initLayout() {
     function paint() {
         const { count, minimum, available, list, gap, gutters } = widths();
         root.style.minWidth = `${minimum + gutters}px`;
-        root.style.gridTemplateColumns = [...Array(count).fill((available - list) / count), list].map(value => `${value}px`).join(` ${gap}px `);
+        // Keep the intraday canvas at its two-panel size under the expanded Daily chart.
+        const chart = (available - list - (2 - count) * gap) / 2;
+        root.style.gridTemplateColumns = `${chart}px ${gap}px ${chart}px ${gap}px ${list}px`;
     }
     function resized(initial, delta) {
         listRatio = Math.max(initial.listMin, Math.min(initial.list - delta, initial.available - initial.chartMin * initial.count)) / initial.available;
@@ -50,9 +53,9 @@ export function initLayout() {
     new ResizeObserver(() => paint()).observe(root);
     paint();
     return { setIntraday(visible) {
-            if ($('intraday-panel').hidden === !visible)
+            if (intraday.inert === !visible)
                 return;
-            $('intraday-panel').hidden = $('chart-gap').hidden = !visible;
+            intraday.inert = $('chart-gap').hidden = !visible;
             paint();
         }, setMode(mode) {
             if (root.dataset.mode === mode)

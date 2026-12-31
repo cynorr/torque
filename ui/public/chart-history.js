@@ -1,9 +1,9 @@
 import { CHART_WINDOW_BARS } from './chart-settings.js';
 export class ChartHistory {
     modes = new Map();
-    preload;
-    preloadKey = '';
-    queue = [];
+    preload = new AbortController();
+    reading = new Set();
+    queue = new Map();
     use(mode, id) {
         if (this.modes.get(mode)?.id !== id)
             this.modes.set(mode, { id, symbols: new Map() });
@@ -42,15 +42,16 @@ export class ChartHistory {
         }
     }
     invalidate(mode, daily, intraday) {
-        const symbols = this.modes.get(mode)?.symbols;
-        if (!symbols)
+        const bucket = this.modes.get(mode);
+        if (!bucket)
             return;
-        for (const [symbol, snapshot] of symbols) {
+        bucket.intraday = intraday;
+        for (const [symbol, snapshot] of bucket.symbols) {
             if (symbol.startsWith('index:'))
                 continue;
             if (daily !== undefined && snapshot.charts['1d']?.revision !== daily)
                 delete snapshot.charts['1d'];
-            const revision = typeof intraday === 'number' ? intraday : intraday?.[symbol];
+            const revision = intraday?.[symbol];
             if (revision === undefined)
                 continue;
             for (const [period, chart] of Object.entries(snapshot.charts)) {
@@ -69,6 +70,9 @@ export class ChartHistory {
         const daily = view.charts['1d'];
         const acceptsSummary = daily && (!snapshot.charts['1d'] || snapshot.charts['1d'].revision <= daily.revision);
         for (const [period, chart] of Object.entries(view.charts)) {
+            // A preload may finish after the list has already published a newer window.
+            if (period !== '1d' && chart.revision < (bucket.intraday?.[view.symbol] ?? 0))
+                continue;
             const previous = snapshot.charts[period];
             if (previous && (previous.revision > chart.revision || preload && previous.revision === chart.revision))
                 continue;
@@ -92,46 +96,42 @@ export class ChartHistory {
         return !!snapshot?.charts[target.timeframe] && (target.only || !!snapshot.charts['1d']);
     }
     stopPreload() {
-        this.preload?.abort();
-        this.preload = undefined;
-        this.preloadKey = '';
-        this.queue = [];
+        this.preload.abort();
+        this.preload = new AbortController();
+        this.reading.clear();
+        this.queue.clear();
     }
     warm(targets, changed) {
-        const pending = targets.filter(target => !this.has(target));
-        const key = pending.map(({ mode, historyId, symbol, timeframe, only }) => [mode, historyId, symbol, timeframe, only].join('/')).join(',');
-        if (key === this.preloadKey)
-            return;
-        this.preloadKey = key;
-        this.queue = pending;
-        if (this.preload || !pending.length)
-            return;
-        const controller = new AbortController();
-        this.preload = controller;
-        void this.readQueue(controller, changed);
-    }
-    async readQueue(controller, changed) {
-        const { signal } = controller;
-        try {
-            while (!signal.aborted) {
-                const target = this.queue.shift();
-                if (!target)
-                    break;
-                if (this.has(target))
-                    continue;
-                try {
-                    const view = await this.read(target, signal);
-                    if (!signal.aborted && view && this.receive(target.mode, view, true))
-                        changed(target);
-                }
-                catch {
-                    // Visible selections obtain data or an error from their own stream request.
-                }
-            }
+        this.queue.clear();
+        for (const target of targets) {
+            if (this.has(target))
+                continue;
+            const { mode, historyId, symbol, timeframe } = target;
+            const key = [mode, historyId, symbol, timeframe].join('/');
+            if (!this.reading.has(key))
+                this.queue.set(key, target);
         }
-        finally {
-            if (this.preload === controller)
-                this.preload = undefined;
+        // Leave connections free for the selected chart and user actions.
+        while (this.reading.size < 3 && this.queue.size)
+            void this.readQueue(this.preload.signal, changed);
+    }
+    async readQueue(signal, changed) {
+        for (const [key, target] of this.queue) {
+            this.queue.delete(key);
+            if (this.has(target))
+                continue;
+            this.reading.add(key);
+            try {
+                const view = await this.read(target, signal);
+                if (!signal.aborted && view && this.receive(target.mode, view, true))
+                    changed(target);
+            }
+            catch {
+                // Visible selections receive errors from their own stream.
+            }
+            if (signal.aborted)
+                return;
+            this.reading.delete(key);
         }
     }
     async read(target, signal, page = 0, at) {

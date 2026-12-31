@@ -22,7 +22,7 @@ def in_pool(row):
 
 
 def needs_live_data(row):
-    """A folded scan result alone grants no quote or intraday download scope."""
+    """A folded scan result alone grants no live quote or priority download."""
     return (row.get('candidate') or row.get('status') == 'focus' or row.get('pinned')
             or row.get('manual_discover_date') or 'triage' not in row)
 

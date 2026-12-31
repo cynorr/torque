@@ -2,13 +2,15 @@
 import asyncio
 import logging
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime
 from functools import lru_cache
 from threading import Event
 
 from . import alpaca
 from .calendar import ET
-from .intraday_history import read_intraday
+from .intraday_history import covered_sessions, read_intraday
+from .storage import connect_readonly
 
 log = logging.getLogger(__name__)
 
@@ -18,7 +20,11 @@ class ScanIntraday:
         self.path = paths.alpaca_db
         self.splits = paths.splits_file
         self.calendar = calendar
-        self.task = self.error = self.signature = None
+        self.signature = None
+        self.checked = set()
+        self.versions = {}
+        self.coverage = {}
+        self.task = self.target = self.error = None
         self.stop = Event()
         self.revision = 0
         self.chart = lru_cache(maxsize=12)(self._chart)
@@ -27,49 +33,78 @@ class ScanIntraday:
     def start(self, end):
         return self.calendar.previous_days(end, 49)[0]
 
-    def refresh(self):
-        # The CLI can also commit new coverage while the app is open.
-        files = (self.path, self.path.with_name(self.path.name + '-wal'), self.splits)
-        if self.task and not self.task.done():
-            return
-        signature = []
-        for path in files:
+    def refresh(self, value, symbols):
+        # Coverage is append-only and committed with the bars. A WAL change (even
+        # from Review or the CLI) only warrants checking the selected 50 sessions.
+        def stamp(path):
             try:
-                stat = path.stat()
-                signature.append(stat.st_mtime_ns if stat.st_size else 0)
+                return path.stat().st_mtime_ns
             except OSError:
-                signature.append(0)
-        if signature != self.signature:
+                return None
+
+        signature = value, stamp(self.splits), stamp(self.path), stamp(self.path.with_name(self.path.name + '-wal'))
+        if self.signature != signature:
+            if not self.signature or self.signature[:2] != signature[:2]:
+                self.coverage.clear()
+                self.versions.clear()
             self.signature = signature
             self.revision += 1
-
-    def prepare(self, symbols, end):
-        if not symbols or self.task and not self.task.done():
+            self.checked.clear()
+        missing = set(symbols) - self.checked
+        if not missing:
             return
-        self.task = asyncio.create_task(self._prepare(symbols, end))
+        counts = {}
+        if signature[2] is not None:
+            start = str(self.start(date.fromisoformat(value)))
+            try:
+                with closing(connect_readonly(self.path, timeout=0)) as db:
+                    counts = {s: covered_sessions(db, s, start, value) for s in missing}
+            except sqlite3.Error:
+                # A new store may still be opening. Retry on the next list update.
+                return
+        for symbol in missing:
+            count = counts.get(symbol, 0)
+            if self.coverage.get(symbol) != count:
+                self.coverage[symbol] = count
+                self.versions[symbol] = self.revision
+        self.checked.update(missing)
 
-    async def _prepare(self, symbols, end):
-        self.error = None
-        try:
-            await asyncio.to_thread(alpaca.ensure, symbols, self.start(end), end, '5m', stop=self.stop)
-        except Exception as exc:
-            log.warning('Alpaca Scan preparation failed: %s', exc)
-            self.error = 'Alpaca download failed'
-        finally:
-            self.signature = None
+    @property
+    def loading(self):
+        return self.task is not None and not self.task.done()
+
+    async def prepare(self, core, extra, end):
+        # Review refresh also runs the Daily pipeline. Reuse the same Scan work.
+        target = end, core | extra
+        if target == self.target and (self.loading or not self.error):
+            return
+        if self.loading:
+            await self.task
+        self.target, self.error = target, None
+        self.task = asyncio.create_task(self._prepare(core, extra, end))
+
+    async def _prepare(self, core, extra, end):
+        for symbols in (core, extra):
+            if not symbols or self.stop.is_set():
+                continue
+            try:
+                await asyncio.to_thread(alpaca.ensure, symbols, self.start(end), end, '5m', stop=self.stop)
+            except Exception:
+                log.exception('Alpaca Scan preparation failed')
+                self.error = 'Alpaca download failed'
 
     def _chart(self, symbol, value, period, revision):
         empty = {'revision': revision, 'active': None, 'indicator_preview': {}, 'bars': [], 'indicators': {}}
         try:
             if not self.path.is_file():
-                return empty, None, self.error or 'No Alpaca history'
+                return empty, None, 'No Alpaca history'
             end = date.fromisoformat(value)
             start = self.start(end)
-            factors = self.events(start, end, revision).get(symbol.removesuffix('.US'), ())
+            factors = self.events(start, end, self.splits.stat().st_mtime_ns).get(symbol.removesuffix('.US'), ())
             days = self.calendar.days(start, end)
             chart, covered, count = read_intraday(self.path, symbol, period, self.calendar, days, factors, revision)
             if not count:
-                return empty, None, self.error or 'No Alpaca history'
+                return empty, None, 'No Alpaca history'
             expected = sum(len(self.calendar.grid(day, '5m')) for day in days)
             warning = None
             if covered < len(days) or count < expected:

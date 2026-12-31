@@ -46,6 +46,8 @@ button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px
     grid-template-columns: repeat(2, minmax(var(--chart-panel-min-width), 1fr) var(--panel-gap)) minmax(0, max-content);
     padding: 10px;
 }
+.workspace:has(#intraday-panel[inert]) #daily-panel { grid-area: 1 / 1 / 2 / 4; }
+#intraday-panel[inert] { grid-area: 1 / 3; min-width: var(--chart-panel-min-width); justify-self: stretch; visibility: hidden; }
 .workspace[data-mode="monitor"] { --chart-panel-min-width: 540px; }
 .chart-panel, .watchlist { min-width: 0; position: relative; display: flex; flex-direction: column; }
 .chart-panel, :is([data-mode="scan"], [data-mode="review"]) .watchlist, [data-mode="monitor"] .list-card {

@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .calendar import ET, PHASES, TradingCalendar
+from .calendar import ET, NATIVE_PERIODS, TradingCalendar
 
 log = logging.getLogger(__name__)
 
@@ -95,10 +95,10 @@ class BarStore:
             );
         ''')
         # Remove obsolete provider windows before they can participate in cache or batch recovery.
-        periods = ', '.join('?' for _ in PHASES)
+        periods = ', '.join('?' for _ in NATIVE_PERIODS)
         with self.db:
-            self.db.execute(f'DELETE FROM bars WHERE timeframe NOT IN ({periods})', PHASES)
-            self.db.execute(f'DELETE FROM batches WHERE timeframe NOT IN ({periods})', PHASES)
+            self.db.execute(f'DELETE FROM bars WHERE timeframe NOT IN ({periods})', NATIVE_PERIODS)
+            self.db.execute(f'DELETE FROM batches WHERE timeframe NOT IN ({periods})', NATIVE_PERIODS)
         self.revisions: dict[tuple[str, str], int] = {}
 
     def check(self, symbol: str) -> None:
@@ -108,7 +108,7 @@ class BarStore:
     def upsert(self, bars: list[Bar], now: int, batch: dict | None = None, *, replace=False) -> None:
         for bar in bars:
             self.check(bar.symbol)
-            if bar.timeframe not in PHASES:
+            if bar.timeframe not in NATIVE_PERIODS:
                 raise ValueError('Only official periods may be persisted')
             bar.validate(self.calendar, now)
         keys = {(b.symbol, b.timeframe) for b in bars}

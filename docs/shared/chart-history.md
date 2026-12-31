@@ -8,7 +8,7 @@
 ## Data boundaries
 
 - Chart history follows the mode and data context. Python computes indicators from the complete series before selecting any visible window.
-- Monitor Daily, 5m, 15m and 30m use SDK candles and authoritative closed-history overlay. The backend derives 1h from the same 30m window using the [Longbridge data rules](../domains/longbridge.md#整点-1h).
+- Monitor Daily, [opening-hour 1m](../domains/longbridge.md#开盘-1m), 5m, 15m and 30m use SDK candles and authoritative closed-history overlay. The backend derives 1h from the same 30m window using the [Longbridge data rules](../domains/longbridge.md#整点-1h).
 - Insufficient SMA65 history leaves the line absent. Longbridge cache freshness and source boundaries follow [longbridge.md](../domains/longbridge.md).
 - Regular Scan rows and Review share completed Massive Daily bars. [Index](../domains/longbridge.md#定位与范围) has its own Longbridge revision and only shows Daily in Scan. Review loads the same symbol history as Scan on the latest published day, plus its published Alpaca SIP Regular Intraday history for the selected period. Coverage and event markers follow [Review](../domains/review.md).
 

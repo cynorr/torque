@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 import time
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .calendar import ET, PHASES, INTRADAY, TradingCalendar
+from .calendar import ET, PHASES, NATIVE_PERIODS, MONITOR_INTRADAY, TradingCalendar
 from .chart_cache import ChartCache
 from .longbridge.history import BarDownloader, HistoryValidator, parse_candle, sdk_timestamp
 from .longbridge.realtime import RealtimeFeed
@@ -58,8 +59,11 @@ class MarketService:
         self.session = self.calendar.window_session(self.started_at)
         self.focus = (self.symbols[0] if self.symbols else '', '5m')
         self.sync = {(symbol, tf): self.cached_state(symbol, tf) for symbol in self.symbols for tf in PHASES}
-        self.check_windows()
+        self.minute_ranks = {}
+        self.minute_boundary = None
+        self.spreads = None
         self.workspace = None
+        self.check_windows()
         self.workspace_subset = None
         self.retired_tasks = set()
 
@@ -177,7 +181,7 @@ class MarketService:
 
     def select(self, symbol, timeframe, source='watchlist'):
         self.store.check(symbol)
-        if timeframe not in INTRADAY:
+        if timeframe not in MONITOR_INTRADAY:
             raise ValueError('Invalid intraday timeframe')
         self.focus = (symbol, timeframe)
 
@@ -187,8 +191,24 @@ class MarketService:
         if self.intraday:
             self.intraday.recover()
 
+    @staticmethod
+    def _minute_needs_seed(target, now, cutoff):
+        # count=5 can span four missing closed bars plus the forming bar.
+        return target is not None and now - max(cutoff - 3600, target + 60) >= 5 * 60
+
     def recover(self):
         self.reset_realtime()
+        now = int(self.now())
+        cutoff = self.calendar.minute_cutoff(now)
+        for (symbol, tf), state in self.sync.items():
+            if tf != '1m':
+                continue
+            if now >= cutoff:
+                state.pending = False
+                state.due = cutoff + 60
+            elif self._minute_needs_seed(state.target, now, cutoff):
+                state.refresh = state.pending = True
+                state.due = 0
         if self.quotes:
             self.quotes.recover()
         self.check_windows()
@@ -204,8 +224,11 @@ class MarketService:
         self._schedule(int(self.now()))
 
     def refresh_windows(self):
-        for state in self.sync.values():
-            state.pending = state.refresh = True
+        for (_, tf), state in self.sync.items():
+            state.pending = tf != '1m'
+            state.error = None
+            state.refresh = True
+            state.target = None
             state.complete = False
             state.due = state.attempt = 0
             state.limit = 4
@@ -213,6 +236,9 @@ class MarketService:
     def window_ready(self, symbol, tf, now=None):
         now = int(self.now()) if now is None else now
         tf = '30m' if tf == '1h' else tf
+        if tf == '1m':
+            cutoff = self.calendar.minute_cutoff(now)
+            return self.store.latest(symbol, tf) == self.calendar.latest_closed(tf, min(now, cutoff))
         if self.broker is None:
             return self.validator.check(symbol, tf, now)['complete']
         return self.session[0] == self.calendar.window_session(now)[0] and self.sync[symbol, tf].complete
@@ -226,10 +252,12 @@ class MarketService:
     def apply_candles(self, symbol, tf, items, *, initial=False):
         self.store.check(symbol)
         now = int(self.now())
+        cutoff = self.calendar.minute_cutoff(now) if tf == '1m' else None
         day = datetime.fromtimestamp(now, ET).date()
         rows, anomalies = [], []
         for item in items:
-            if datetime.fromtimestamp(sdk_timestamp(item.timestamp), ET).date() != day:
+            ts = sdk_timestamp(item.timestamp)
+            if (cutoff is not None and ts >= cutoff) or datetime.fromtimestamp(ts, ET).date() != day:
                 continue
             bar = parse_candle(item, symbol, tf, self.calendar, now, closed=False)
             rows.append(bar_row(bar))
@@ -237,13 +265,13 @@ class MarketService:
                 anomalies.append(ohlc_comparison(bar, self.calendar, now, 'Intraday',
                     {key: str(getattr(item, key)) for key in ('open', 'high', 'low', 'close', 'volume')}))
         append_ohlc_log(self.store.path.parent / 'invalid_ohlc.jsonl', anomalies)
-        if rows and self.charts.apply_candles(symbol, tf, rows, replace=initial) and self.intraday:
+        if rows and self.charts.apply_candles(symbol, tf, rows, replace=initial) and tf != '1m' and self.intraday:
             self.intraday.update(symbol, now)
         return bool(rows)
 
     def candle_priority(self, key):
         symbol, tf = key
-        order = ('5m', '15m', '1d', '30m')
+        order = ('5m', '15m', '1d', '30m', '1m')
         selected = symbol == self.focus[0] and tf in self._focus_periods()
         return (0 if selected else 1 if tf in ('5m', '15m') else 2,
                 self.symbols.index(symbol), order.index(tf))
@@ -256,15 +284,35 @@ class MarketService:
         symbol, tf = key
         state = self.sync[key]
         selected = symbol == self.focus[0]
-        order = ('5m', '1d', *PHASES[2:])
+        order = ('5m', '1d', *PHASES[2:], '1m')
         if not state.refresh:
-            return (-2 if selected else -1, 0)
+            rank = (0,) if selected else self.minute_ranks.get(symbol, (4,))
+            # Pair the opening leaders through the first 15m close (requests start at +2s).
+            if tf in ('5m', '1m') and rank[0] <= 2 and state.due <= self.cutoff - 45 * 60 + 2:
+                return (-4, rank, tf == '1m')
+            if tf == '1m':
+                return (-1, rank)
+            return (-3 if selected else -2, order.index(tf))
         if selected and tf in self._focus_periods():
             return (0, order.index(tf))
         return (1 if tf in ('5m', '1d') else 2, self.symbols.index(symbol), order.index(tf))
 
     async def _execute(self, key):
         state = self.sync[key]
+        if key[1] == '1m':
+            try:
+                batch = await self.downloader.fetch(*key, count=1000 if state.refresh else 5,
+                                                    background=state.background)
+                if batch:
+                    state.refresh = False
+                    state.complete = True
+                    state.target = self.store.latest(*key)
+                    target = self.calendar.latest_closed('1m', min(int(self.now()), self.cutoff))
+                    state.error = None if state.target == target else 'Missing latest closed 1m bar'
+            except Exception as exc:
+                state.error = str(exc)
+            state.pending = False
+            return
         count = 1000 if state.refresh else 2
         state.refresh = False
         state.loading = count == 1000
@@ -298,6 +346,66 @@ class MarketService:
         finally:
             state.loading = False
 
+    def _minute_ranks(self, now):
+        # Account rows also include pending entries and sold names restored to Focus.
+        account_only = set(self.holdings_symbols)
+        if self.intraday:
+            account_only.difference_update(self.intraday.focus)
+            account_only.update(self.intraday.holdings)
+        candidates = set(self.symbols).difference(account_only, self.index_symbols)
+        spreads = self.spreads(now, candidates) if self.spreads else {}
+        pins = {ticker + '.US': i for i, ticker in enumerate(self.workspace.data['pinned'])} if self.workspace else {}
+        ranks = {}
+        for i, symbol in enumerate(self.symbols):
+            spread = spreads.get(symbol)
+            playing = self.intraday and self.intraday.values.get(symbol, {}).get('rank', [0])[0] > 0
+            base = 1 if symbol in pins else 2 if playing else 3
+            group = base
+            if symbol in account_only:
+                group = 6
+            elif spreads and symbol in candidates:
+                if spread is None:
+                    group = 4
+                elif spread > 0.5:
+                    group = 5
+            ranks[symbol] = group, base, pins.get(symbol, i)
+        return ranks
+
+    def _schedule_minutes(self, now):
+        # One slot per symbol. A new boundary supersedes unsent work, never an in-flight request.
+        active = now < self.cutoff
+        if isinstance(self.quotes, RealtimeFeed):
+            self.quotes.set_periods(NATIVE_PERIODS if active else PHASES)
+        if not self.broker or now >= self.cutoff + 60:
+            return
+        boundary = now - now % 60
+        opened = self.cutoff - 3600
+        due = boundary + 2
+        for symbol in self.symbols:
+            key = symbol, '1m'
+            state = self.sync.get(key)
+            if state is None:
+                if not active:
+                    continue
+                state = self.sync[key] = self.cached_state(*key)
+                if self._minute_needs_seed(state.target, now, self.cutoff):
+                    state.refresh = state.pending = True
+            if state.task or state.due >= boundary:
+                continue
+            if state.refresh:
+                if state.error and boundary < opened and boundary - state.due < 300:
+                    continue
+                state.pending = active
+                state.due = boundary
+                continue
+            if boundary <= opened or state.target == boundary - 60:
+                continue
+            if self.minute_boundary != boundary:
+                self.minute_boundary = boundary
+                self.minute_ranks = self._minute_ranks(now)
+            state.pending = True
+            state.due = due
+
     def _schedule(self, now):
         session = self.calendar.window_session(now)
         if session[0] != self.session[0]:
@@ -307,11 +415,14 @@ class MarketService:
             if self.intraday:
                 self.intraday.reset()
             self.refresh_windows()
+            self.minute_ranks.clear()
         else:
             self.session = session
+        self.cutoff = self.calendar.minute_cutoff(now)
+        self._schedule_minutes(now)
         targets = {tf: self.calendar.latest_closed(tf, now) for tf in PHASES}
         for (symbol, tf), state in self.sync.items():
-            if state.pending or state.task is not None or state.target == targets[tf]:
+            if tf == '1m' or state.pending or state.task is not None or state.target == targets[tf]:
                 continue
             state.pending = True
             state.due = self.calendar.bar_end(targets[tf], tf) + 2
@@ -319,6 +430,11 @@ class MarketService:
             state.refresh = state.target is None or len(self.calendar.expected(tf, state.target + 1, targets[tf], now)) > 1
 
     async def scheduler(self, initial_only=False):
+        usage = getattr(self.broker, 'usage', None)
+
+        def account(symbol):
+            return usage.data.get(symbol, {}).get('account') if usage else None
+
         previous_time = self.now()
         try:
             while True:
@@ -334,21 +450,27 @@ class MarketService:
                     self._schedule(int(now))
                 if self.intraday:
                     self.intraday.tick(now)
-                running = sum(s.task is not None for s in self.sync.values())
-                background = sum(s.task is not None and s.background for s in self.sync.values())
-                for key in sorted(self.sync, key=self.priority):
+                running, background = Counter(), Counter()
+                ready = []
+                for key, state in self.sync.items():
+                    if state.task is not None:
+                        owner = account(key[0])
+                        running[owner] += 1
+                        background[owner] += int(state.background)
+                    elif key[1] == '1m' and now >= self.cutoff + 60:
+                        state.pending = False
+                    elif state.pending and state.due <= now:
+                        ready.append(key)
+                for key in sorted(ready, key=self.priority):
                     state = self.sync[key]
-                    if running >= 5:
-                        break
-                    if not state.pending or state.task is not None or state.due > now:
-                        continue
+                    owner = account(key[0])
                     bg = state.refresh and self.priority(key)[0] > 0
-                    if bg and background >= 3:
+                    if running[owner] >= 5 or (bg and background[owner] >= 3):
                         continue
                     state.background = bg
                     state.task = asyncio.create_task(self._execute(key))
-                    running += 1
-                    background += int(bg)
+                    running[owner] += 1
+                    background[owner] += int(bg)
                 if initial_only and not running and all(not s.pending or s.alert for s in self.sync.values()):
                     return
                 await asyncio.sleep(0.1)
@@ -384,7 +506,7 @@ class MarketService:
                 if batch and batch.get('rejected'):
                     errors.extend(f"{tf} history: {row['ts']}: {row['error']}" for row in batch['rejected'])
             if self.quotes:
-                errors.extend(f'{tf} live: {error}' for (s, tf), error in self.quotes.candle_errors.items() if s == symbol)
+                errors.extend(f'{tf} live: {error}' for (s, tf), error in self.quotes.candle_errors.items() if s == symbol and tf != '1m')
                 if self.quotes.connection_health == 'CONNECTED':
                     for tf in PHASES:
                         if (symbol, tf) in self.quotes.candle_errors:
@@ -411,7 +533,7 @@ class MarketService:
 
     def view(self, symbol, tf, revisions=None, source='watchlist', *, only=False):
         self.store.check(symbol)
-        if tf != '1d' and tf not in INTRADAY:
+        if tf != '1d' and tf not in MONITOR_INTRADAY:
             raise ValueError('Invalid chart timeframe')
         now = int(self.now())
         charts = {}
@@ -419,6 +541,14 @@ class MarketService:
             charts[period] = self.charts.chart(symbol, period, now,
                 known_revision=None if revisions is None else revisions.get(period))
         status = self.status(symbol, now)
+        if tf == '1m':
+            state = self.sync.get((symbol, tf))
+            if now >= self.calendar.minute_cutoff(now):
+                status['warnings'][tf] = 'Opening hour only'
+            elif self.quotes and (symbol, tf) in self.quotes.candle_errors:
+                status['warnings'][tf] = 'Live candles unavailable'
+            elif state and state.error and not state.complete:
+                status['warnings'][tf] = 'History update failed'
         return {'symbol': symbol, 'timeframe': tf, 'server_time': now, 'run_id': self.run_id, 'mode': self.mode, 'app_mode': 'monitor',
                 'charts': charts, 'quote': self.quote(symbol, now), 'status': status,
                 **({'summary': self.charts.summary(symbol, now)} if '1d' in charts else {})}
@@ -445,7 +575,7 @@ class MarketService:
                     'quote_health': self.quotes.connection_health if self.quotes else 'DISCONNECTED',
                     'quote_push_count': self.quotes.push_count if self.quotes else 0,
                     'pending': sum(s.pending for s in self.sync.values()),
-                    'errors': {'/'.join(key): s.error for key, s in self.sync.items() if s.alert}}
+                    'errors': {'/'.join(key): s.error for key, s in self.sync.items() if s.alert or (key[1] == '1m' and s.error)}}
         if path == '/v1/universe':
             return [asdict(ticker) for ticker in self.tickers]
         if path == '/v1/quotes':
@@ -461,7 +591,7 @@ class MarketService:
             if symbol is None:
                 raise ValueError('symbol is required')
             tf = query.get('timeframe', ['5m'])[0]
-            periods = ('1d', *INTRADAY)
+            periods = ('1d', *MONITOR_INTRADAY)
             if tf not in periods:
                 raise ValueError('timeframe must be ' + ', '.join(periods))
             return {'symbol': symbol, 'timeframe': tf, 'adjust_type': 'ForwardAdjust',

@@ -32,15 +32,25 @@ class RealtimeFeed:
         self.ctx = None
         self.subscribed, self.quote_subscribed, self.candle_subscribed = set(), set(), set()
         self.extra_symbols = []
+        self.periods = PHASES
         self.candle_refresh, self.initializing = set(), {}
         self.changed = asyncio.Event()
 
+    def set_periods(self, periods):
+        if self.periods == periods:
+            return
+        self.periods = periods
+        self.candle_refresh = {key for key in self.candle_refresh if key[1] in periods}
+        self.candle_errors = {key: error for key, error in self.candle_errors.items() if key[1] in periods}
+        if self.ctx is not None:
+            self.changed.set()
+
     def recover(self):
-        self.candle_refresh.update((symbol, tf) for symbol in self.symbols for tf in PHASES)
+        self.candle_refresh.update((symbol, tf) for symbol in self.symbols for tf in self.periods)
         self.changed.set()
 
     def change_candle_account(self, symbol):
-        self.candle_refresh.update((symbol, tf) for tf in PHASES)
+        self.candle_refresh.update((symbol, tf) for tf in self.periods)
         self.changed.set()
 
     @property
@@ -122,15 +132,15 @@ class RealtimeFeed:
     async def update_candles(self):
         if self.on_candle is None:
             return
-        wanted = {(symbol, tf) for symbol in self.symbols for tf in PHASES}
-        order = ('5m', '1d', *PHASES[2:])
+        wanted = {(symbol, tf) for symbol in self.symbols for tf in self.periods}
+        order = ('5m', '1d', *self.periods[2:])
         priority = self.candle_priority or (lambda key: (order.index(key[1]), key[0]))
         pending = wanted - self.candle_subscribed | (wanted & self.candle_refresh)
         while pending:
             key = min(pending, key=priority)
             pending.remove(key)
             symbol, tf = key
-            if symbol not in self.symbols:
+            if symbol not in self.symbols or tf not in self.periods:
                 continue
             try:
                 if key in self.candle_subscribed or key in self.candle_errors:
@@ -158,7 +168,7 @@ class RealtimeFeed:
     async def update_subscriptions(self, *, candles=True):
         self.changed.clear()
         for symbol, tf in sorted(self.candle_subscribed):
-            if symbol not in self.symbols:
+            if symbol not in self.symbols or tf not in self.periods:
                 await self.broker.unsubscribe_candles(symbol, tf)
                 self.candle_subscribed.discard((symbol, tf))
         removed = self.subscribed - set(self.symbols)

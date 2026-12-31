@@ -31,6 +31,13 @@ class ChartCache:
         key, now = (symbol, tf), int(self.now())
         previous = self.live.get(key, {})
         incoming = {row['time']: row for row in rows}
+        if not replace and len(incoming) == 1:
+            ts, row = next(iter(incoming.items()))
+            if self.calendar.bar_end(ts, tf) > now:
+                if previous.get(ts) == row:
+                    return False
+                self.live.setdefault(key, {})[ts] = row
+                return True
         updated = incoming if replace else previous | incoming
         if updated == previous:
             return False
@@ -54,6 +61,8 @@ class ChartCache:
 
     def closed(self, symbol, tf):
         key, now = (symbol, tf), int(self.now())
+        if tf == '1m':
+            now = min(now, self.calendar.minute_cutoff(now))
         target = self.calendar.latest_closed(tf, now)
         source = self.closed(symbol, '30m') if tf == '1h' else None
         dependency = ((source[0], target) if source is not None else
@@ -89,6 +98,8 @@ class ChartCache:
                     yield aggregate_bar(start, parts)
 
     def forming(self, symbol, tf, now):
+        if tf == '1m' and now >= self.calendar.minute_cutoff(now):
+            return None
         start = self.calendar.active_start(tf, now)
         row = self._forming_hour(symbol, start, now) if tf == '1h' else self.live.get((symbol, tf), {}).get(start)
         return {**row, 'provisional': True} if row is not None else None

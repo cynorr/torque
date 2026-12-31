@@ -240,6 +240,8 @@ class Workbench:
         broker = self.broker_factory({ticker.symbol for ticker in tickers})
         self.market = MarketService(tickers, self.runtime, broker, self.calendar, bars_path=self.bars_path,
                                    alerts=self.alerts, intraday=self.only is None)
+        self.market.workspace = self.workspace
+        self.market.spreads = self.monitor_spreads
         self.workspace_changed()
         self.market_task = asyncio.create_task(self.market.run())
 
@@ -602,11 +604,15 @@ class Workbench:
             return result
         result['default_timeframe'] = '5m' if now < session[0] + 3600 else '15m'
         if self.schwab:
-            stream = stream_snapshot(self.schwab)
-            if now - stamp(stream.get('last_message_at')) <= 40:
-                quotes = stream_spreads(stream, (row['symbol'] for row in board), self.calendar, now, sample=now)
-                result['spreads'] = {s: float(q['spread_pct']) for s, q in quotes.items() if 'spread_pct' in q}
+            result['spreads'] = self.monitor_spreads(now, (row['symbol'] for row in board))
         return result
+
+    def monitor_spreads(self, now, symbols):
+        stream = stream_snapshot(self.schwab)
+        if now - stamp(stream.get('last_message_at')) > 40:
+            return {}
+        quotes = stream_spreads(stream, symbols, self.calendar, now, sample=now)
+        return {s: float(q['spread_pct']) for s, q in quotes.items() if 'spread_pct' in q}
 
     def list_state(self, mode=None):
         mode = mode or self.mode

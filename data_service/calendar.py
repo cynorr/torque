@@ -11,6 +11,8 @@ UTC = timezone.utc
 PERIODS = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '1d': 0}
 PHASES = ('1d', '5m', '15m', '30m')
 INTRADAY = (*PHASES[1:], '1h')
+MONITOR_INTRADAY = ('1m', *INTRADAY)
+NATIVE_PERIODS = (*PHASES, '1m')
 
 
 def timestamp(value: datetime) -> int:
@@ -98,6 +100,11 @@ class TradingCalendar:
             return day.isoformat(), 'pre' if now < session[0] else 'regular'
         previous = self.days(day - timedelta(days=15), day)[-1]
         return previous.isoformat(), 'regular'
+
+    @lru_cache(maxsize=128)
+    def minute_cutoff(self, now: int) -> int:
+        day, _ = self.window_session(now)
+        return self.session(date.fromisoformat(day))[0] + 3600
 
     def active_start(self, timeframe: str, now: int) -> int | None:
         day = datetime.fromtimestamp(now, ET).date()

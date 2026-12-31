@@ -394,3 +394,18 @@ test('a slow chart does not block or duplicate independent preloads', async () =
     await new Promise(setImmediate);
     assert.equal(history.has(targets[0]), false);
 });
+
+test('Monitor keeps updating the live minute during a history warning', async () => {
+    const { ChartHistory } = await import('../public/chart-history.js');
+    const history = new ChartHistory();
+    history.use('monitor', 'day');
+    const receive = chart => history.receive('monitor', {
+        symbol: 'XYZ.US', history_id: 'day', charts: { '1m': chart },
+        status: { warnings: { '1m': 'History update failed' } },
+    });
+    receive({ revision: 1, bars: [], active: { close: 10 } });
+    const updated = receive({ revision: 1, active: { close: 11 } });
+    assert.equal(updated.charts['1m'].active.close, 11);
+    assert.equal(updated.warnings['1m'], 'History update failed');
+    assert.equal(receive({ revision: 1, active: null }).charts['1m'].active, null);
+});

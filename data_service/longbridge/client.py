@@ -14,7 +14,7 @@ from ..config import redact, credential_section
 from ..paths import RuntimePaths
 from .usage import SymbolUsage
 
-SDK_PERIODS = {'1d': Period.Day, '5m': Period.Min_5, '15m': Period.Min_15,
+SDK_PERIODS = {'1m': Period.Min_1, '1d': Period.Day, '5m': Period.Min_5, '15m': Period.Min_15,
                '30m': Period.Min_30}
 log = logging.getLogger(__name__)
 

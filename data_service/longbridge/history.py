@@ -76,9 +76,10 @@ class BarDownloader:
         as_of = int(self.now())
         if self.calendar.window_session(as_of)[0] != session[0]:
             return None
-        bars, rejected, forming = self._parse(raw, symbol, timeframe, as_of)
-        target = self.calendar.latest_closed(timeframe, as_of)
-        if not any(bar.ts == target for bar in bars):
+        cutoff = min(as_of, self.calendar.minute_cutoff(as_of)) if timeframe == '1m' else as_of
+        bars, rejected, forming = self._parse(raw, symbol, timeframe, cutoff)
+        target = self.calendar.latest_closed(timeframe, cutoff)
+        if not bars or (timeframe != '1m' and bars[-1].ts != target):
             details = '; '.join(f"{item['ts']}: {item['error']}" for item in rejected)
             raise ValueError(f'Missing latest closed {timeframe} bar: {target}' + (f'; {details}' if details else ''))
         if rejected:

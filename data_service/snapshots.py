@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 import time
 
-from .calendar import ET, PHASES
+from .calendar import ET, NATIVE_PERIODS
 from .storage import atomic_json
 
 log = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ def market_snapshot(market, now, *, schwab=None, instance_id=None):
             value['error'] = True
         symbols[symbol] = {'quote': value}
     for symbol in market.symbols:
-        active = {tf: bar for tf in PHASES if (bar := market.charts.forming(symbol, tf, now))}
+        active = {tf: bar for tf in NATIVE_PERIODS if (bar := market.charts.forming(symbol, tf, now))}
         if active:
             symbols[symbol]['active'] = active
         reference = market.charts.cached_trade_reference(symbol, now, active.get('1d'))

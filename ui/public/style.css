@@ -148,6 +148,7 @@ button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px
 .alert-line-delete:hover { background: #f1f3f5; }
 .period-row { display: flex; align-items: center; gap: 5px; }
 #intraday-warning { position: relative; z-index: 1; }
+.workspace:not([data-mode="monitor"]) [data-tf="1m"] { display: none; }
 .timeframes { display: flex; align-items: center; background: #eef0f4; border-radius: 999px; padding: 1px 3px; gap: 1px; }
 .timeframes button { padding: 4px 6px; border-radius: 999px; font-size: var(--font-small); line-height: 13px; white-space: nowrap; }
 .timeframes button.active { background: #242c38; color: white; box-shadow: 0 1px 4px #0002; }

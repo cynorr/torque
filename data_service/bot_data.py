@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import time
 
-from .calendar import ET, PHASES, TradingCalendar
+from .calendar import ET, NATIVE_PERIODS, TradingCalendar
 from .paths import RuntimePaths
 from .research_list import published_research
 from .storage import Bar, connect_readonly
@@ -100,7 +100,7 @@ def stream_spreads(stream, symbols, calendar, now, sample):
 
 def closed_bars(path, symbols, timeframe, start, cutoff, calendar):
     """One bounded SQLite read. Missing slots remain explicit, including an absent store."""
-    if timeframe not in PHASES or start > cutoff:
+    if timeframe not in NATIVE_PERIODS or start > cutoff:
         raise ValueError('Invalid bar window')
     grid = calendar.expected(timeframe, start, cutoff, cutoff)
     result = {s: {'bars': [], 'invalid': []} for s in symbols}

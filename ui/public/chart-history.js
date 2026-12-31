@@ -79,7 +79,7 @@ export class ChartHistory {
             const warning = view.status.warnings?.[period];
             if (chart.bars !== undefined)
                 snapshot.charts[period] = chart;
-            else if (previous?.revision === chart.revision && !warning)
+            else if (previous?.revision === chart.revision && (mode === 'monitor' || !warning))
                 snapshot.charts[period] = { ...previous, ...chart };
             if (warning)
                 snapshot.warnings[period] = warning;

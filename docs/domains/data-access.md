@@ -34,7 +34,7 @@ for symbol, row in d['rows'].items():
 | 人工 Section 和标签外观 | `preferences.json` → `tags[]` 按 `id` 取 `name`，`unclassified` 为未分类 | [Tag 与分组](filters.md#tag-与-section) |
 | 最新价、高低、量比、Monitor 参考值和开放 K 线 | `snapshots/market.json` → `symbols[symbol]` | [行情字段](#行情快照) |
 | Entry、持仓、挂单、止损、当天卖出 | `snapshots/holdings.json` → `rows[]`，按 `symbol` 取整行 | [Holdings 字段](#holdings-快照) |
-| Monitor 已闭合 K 线 | `longbridge/bars.sqlite3` → `bars`，`1d / 5m / 15m / 30m` | [Longbridge](longbridge.md#统一读取与下游计算) |
+| Monitor 已闭合 K 线 | `longbridge/bars.sqlite3` → `bars`，`1d / 1m / 5m / 15m / 30m` | [Longbridge](longbridge.md#统一读取与下游计算) |
 | Scan 和 Review 历史日线 | `massive/daily.sqlite3` → `bars` 的 `1d`，完成日取 `metadata` 表中 `key='completed_date'` 的 `value` | [完成日](../shared/data-contracts.md#来源与完成状态) |
 | Alpaca 离线 SIP 原始分时 | `alpaca/bars.sqlite3` → `raw_5m`、`raw_1m`、`coverage` | [读取和补数](alpaca.md) |
 | Review 复盘状态 | `review/review.sqlite3` → `trade_markers`、`searches`、`metadata`、`windows` | [复盘](review.md#准备与存储) |
@@ -103,7 +103,7 @@ ORDER BY ts DESC LIMIT 1;
 每个 `symbols[symbol]` 只提供已有数据。关注范围由 [Longbridge](longbridge.md#定位与范围) 决定，仅有报价的股票不补 K 线。
 
 - `quote.regular` 取常规时段的 `last_price`、`open`、`high`、`low`、`prev_close`、`cumulative_volume` 和 `timestamp`。`quote.latest` 可来自扩展时段，结合 `trade_session` 区分。分时段报价见 `quote.extended`。`timestamp` 为 Unix 秒。`prev_close` 直接取报价源，Monitor 另可按已就绪日线确定昨收。
-- `active` 按 `1d / 5m / 15m / 30m` 保存当前开放根。没有形成中的根就省略相应周期。
+- `active` 按 `1d / 1m / 5m / 15m / 30m` 保存当前开放根。没有形成中的根就省略相应周期。Monitor 的 [1m](longbridge.md#开盘-1m) 只在开盘首小时更新。
 - `intraday` 复用后端的 Regular 盘中状态。`trade_reference` 取现成日线缓存，可仅含 EMA。没有可用值时省略整个对象。字段见[指标索引](#指标索引)。
 
 ### 双边报价

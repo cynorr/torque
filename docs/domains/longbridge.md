@@ -1,7 +1,7 @@
 # Longbridge 行情与调度
 
 - **Backend** `data_service/longbridge/client.py` · `data_service/longbridge/realtime.py` · `data_service/longbridge/history.py` · `data_service/market.py` · `data_service/chart_cache.py`
-- **Verify** `tests/test_sync.py` · `tests/test_charts.py` · `tests/test_scan_quotes.py`
+- **Verify** `tests/test_opening_minute.py` · `tests/test_sync.py` · `tests/test_charts.py` · `tests/test_scan_quotes.py`
 - **Shared** [data-contracts](../shared/data-contracts.md)
 
 ## 目标与前置条件
@@ -57,7 +57,7 @@ Quote / Trade是同一连接中的不同消息类型。Trade是逐笔成交，�
 
 candle包含timestamp、open/high/low/close、volume、turnover、trade_session；volume/turnover为该根截至当前收到行情的累计值。SDK datetime通过统一解析转换为Unix秒。同一账号增加分钟周期主要增加初始化请求、SDK本地计算与应用callback，不为每个周期新增连接或持续Trade网络流；各周期仍各有初始化及官方closed查询成本。
 
-官方查询、SDK订阅与SQLite历史只使用 `1d / 5m / 15m / 30m`。SDK初始化只使用属于当前美东日期的全部有效candle，保留当天已结束根与开放根；此前的NoAdjust行不进入显示或数据库。历史库采用ForwardAdjust，当前日SDK原始值与其直接连接显示，不二次复权。SDK `is_confirmed`不决定SQLite提交。
+官方查询、SDK订阅与SQLite历史使用 `1d / 1m / 5m / 15m / 30m`。SDK初始化只使用属于当前美东日期的全部有效candle，保留当天已结束根与开放根；此前的NoAdjust行不进入显示或数据库。历史库采用ForwardAdjust，当前日SDK原始值与其直接连接显示，不二次复权。SDK `is_confirmed`不决定SQLite提交。
 
 官方参考：[Overnight配置](https://open.longbridge.com/docs/qa/broker#q7-enable-overnight-quote-in-openapi-sdk)、[批量订阅](https://open.longbridge.com/docs/quote/subscribe/subscribe)、[报价快照](https://open.longbridge.com/docs/quote/pull/quote)、[逐笔成交推送](https://open.longbridge.com/docs/quote/push/trade)、[最近K线](https://open.longbridge.com/docs/quote/pull/candlestick)、[Python SDK](https://longbridge.github.io/openapi/python/reference_all/)、[SDK 5.0.0 初始化/合并/恢复源码](https://github.com/longbridge/openapi/blob/v5.0.0/rust/src/quote/core.rs)。
 
@@ -81,6 +81,14 @@ SDK推送、Quote或官方历史提交后立即调用既有盘中计算；秒级
 
 下游不区分数据来源，修正按现有规则重新计算数值、Badge与判断；In Play位置仍遵循既有5m稳定排序要求。手动价格线继续仅由Regular Quote判断，不用历史close替代最新价；已Triggered状态不撤销。新增、已知恢复后仍按既有规则静默建立首状态，不回放断线期间穿越；历史修正自身不另建通知或补报机制。
 
+### 开盘 1m
+
+Monitor 完整行情范围按 XNYS 开盘后 60 分钟采集原生 1m。盘前沿用 SDK 注册和官方前复权 1000 根初始化，保留前几日常规时段数据供均线计算。1m 独立于下文四个常驻周期的就绪和重试逻辑，不参与量比、排名或报警判断。
+
+- 每分钟边界先显示 SDK 已结束根，+2 秒起分账号修正，含第 5、10、15 分钟。每次取最近 5 根，容纳开放根及最多 4 根已结束数据。缺目标仍提交同批有效闭合根，保留真实缺口。盘前初始化失败每 5 分钟重试，初始化警告只显示在 1m 图。增量失败不密集重试或自动升级全量，下一分钟替换未发任务。同日重启或已知恢复时，超过增量覆盖范围才重新初始化。
+- 每轮按 Monitor 双边报价和 In Play 排名排序。当前选中优先，其后为价差合格的 Pinned、In Play、其他 Focus 和 Index，再到价差未知、超过 0.5% 的 Focus，最后是余仓和未回归 Focus 的账户行。活动 Entry 与已回归 Focus 的清仓股按候选排序。所有候选都缺有效价差时沿用原分组优先级。选中可即时改变，价差只影响顺序。至首个 15m 闭合（含），前三组逐股先 5m 后 1m，其他 1m 排在常驻周期增量之后。此后全部 1m 都让位于常驻周期增量。
+- 截至开盘后第 60 分钟退订 1m，已送达的迟到 SDK 包和最后一次官方修正均按根的起点过滤，保留 10:29，排除 10:30。此后仅回看缓存，重启、唤醒、新增或选图均不补订。不保证稀疏成交、断线或失败时凑齐 60 根。
+
 ### 整点 1h
 
 - Monitor 的 `1h` 由 `ChartCache` 从合并后的 `30m` 在内存生成。按 XNYS 的纽约时间切分 Regular。首根 `09:30–10:00`，之后 `10:00–11:00`、`11:00–12:00`，以此类推，到实际收盘为止。各根使用实际时段的成交量和成交额。
@@ -92,9 +100,9 @@ SDK推送、Quote或官方历史提交后立即调用既有盘中计算；秒级
 
 [Monitor 行情库](data-access.md#按任务查文件) 使用[共用 Bar 表](../shared/data-contracts.md#唯一共用表结构)。`batches`保存最新成功请求日期、时间、数量和rejected诊断。每个symbol/周期独立恢复：`session[0]`判断本交易日整窗是否准备过，数据库该周期的`MAX(ts)`表示已权威确认的最新closed起点；`as_of`仅记录请求时间。不引入另一份水位、逐根来源标记或全局“今天已拉取”开关。SDK暂定行不参与判断历史是否已修复。
 
-全量count1000响应先校验、确认最新应closed目标有效且存在，再用一次SQLite提交删除并替换该symbol/周期整份旧窗口；失败保留旧值。正常增量count2覆盖/追加closed行，仅应用于同一交易日已成功初始化的窗口。盘中自然增长超过1000根无需处理；下一次全量成功后直接用新响应替换，不裁剪、分页或管理旧历史。
+常驻周期全量count1000响应先校验、确认最新应closed目标有效且存在，再用一次SQLite提交删除并替换该symbol/周期整份旧窗口；失败保留旧值。正常增量count2覆盖/追加closed行，仅应用于同一交易日已成功初始化的窗口。盘中自然增长超过1000根无需处理；下一次全量成功后直接用新响应替换，不裁剪、分页或管理旧历史。
 
-Regular时间网格由XNYS决定，包含DST、提前收盘与尾根。OHLC须正数且有限，volume须非负整数，turnover可为空；仅OHLC上下界矛盾保留官方值，追加`invalid_ohlc.jsonl`，不修正、不告警、不重试。非法时间戳、非Regular、非法价格/volume及同响应重复timestamp均拒绝；重复timestamp不任选一条。保留有效行并在当前batch记录rejected；最新closed目标缺失则整次请求失败。窗口内部允许短历史和缺口，不造零根、不用其他周期补K线。字段统一见 [Bar契约](../shared/data-contracts.md)。
+Regular时间网格由XNYS决定，包含DST、提前收盘与尾根。OHLC须正数且有限，volume须非负整数，turnover可为空；仅OHLC上下界矛盾保留官方值，追加`invalid_ohlc.jsonl`，不修正、不告警、不重试。非法时间戳、非Regular、非法价格/volume及同响应重复timestamp均拒绝；重复timestamp不任选一条。保留有效行并在当前batch记录rejected；常驻周期最新closed目标缺失则整次请求失败。窗口内部允许短历史和缺口，不造零根、不用其他周期补K线。字段统一见 [Bar契约](../shared/data-contracts.md)。
 
 ## 初始化、分级与恢复
 
@@ -117,15 +125,15 @@ SDK自动短重连会恢复底层Quote/Trade订阅，不保证补回断线逐笔
 
 首次连接等待显示 `CONNECTING`。确认断线后，重试过程保持 `DISCONNECTED`，直到已有的 Quote 连接与快照检查通过。
 
-无缓存时每个symbol全量初始化为四次官方历史查询加四次SDK起点请求，另有批量订阅/快照及SDK证券信息、连接请求。同日重启重新取得SDK起点，跳过closed目标未变化的历史请求；已知恢复也只补实际缺少的历史。本地candle删除不计入网络10次/秒额度。
+无缓存时每个symbol的常驻周期全量初始化为四次官方历史查询加四次SDK起点请求，另有批量订阅/快照及SDK证券信息、连接请求。同日重启重新取得SDK起点，跳过closed目标未变化的历史请求；已知恢复也只补实际缺少的历史。本地candle删除不计入网络10次/秒额度。
 
 ## 闭合刷新、失败与状态
 
-调度器检查原生周期的实际closed目标，每个周期在自身闭合后2秒请求。正常补一根使用count2；同日重启或恢复时，目标相同则跳过，缺多根则count1000。请求可跨盘前→Regular完成，同一交易日照常提交；跨交易日响应丢弃并重新排队。
+调度器检查常驻周期的实际closed目标，每个周期在自身闭合后2秒请求。正常补一根使用count2；同日重启或恢复时，目标相同则跳过，缺多根则count1000。请求可跨盘前→Regular完成，同一交易日照常提交；跨交易日响应丢弃并重新排队。
 
 各账号的实际网络请求预算独立，统一由 [多账号文档](longbridge-accounts.md) 定义，保留选中股票与SDK请求额度。同一历史任务不重复在途；优先处理closed修正，其次初始化。限制见 [官方文档](https://open.longbridge.cn/zh-CN/docs)。
 
-历史失败首次最多重试三次，间隔2/5/10秒；耗尽显示错误，下一实际5m收盘后2秒启动最多三次的新轮次。当前其他有效数据继续使用。SDK周期订阅失败独立记录，并由既有30秒循环重试；Quote成功不清除candle错误。个别无法订阅symbol从失败批量中单独隔离，不挡住有效成员。
+常驻周期历史失败首次最多重试三次，间隔2/5/10秒；耗尽显示错误，下一实际5m收盘后2秒启动最多三次的新轮次。当前其他有效数据继续使用。SDK周期订阅失败独立记录，并由既有30秒循环重试；Quote成功不清除candle错误。个别无法订阅symbol从失败批量中单独隔离，不挡住有效成员。
 
 Daily+5m官方窗口成功后为basic，四个官方窗口都成功后为full。Ready仅描述权威历史初始化进度。正常增量及同日刷新不撤销已成功状态；全量等待显示Refreshing，已有图表/数值持续可用。新交易日重新确认官方窗口。历史拒绝行、SDK错误和耗尽失败另行显示。图表选择、GET及诊断只读，不触发下载。
 
@@ -139,7 +147,7 @@ SDK在桶中途初始化时，盘中股数可能和最终官方 closed 有差异
 
 `service.sync[(symbol, timeframe)]` 是唯一历史任务记录；启动及成员加入从同日成功batch与`store.latest`恢复complete和权威closed目标，scheduler只补实际缺少的闭合边界。水位仅查SQLite，不读含SDK暂定行的ChartCache。新交易日由现有scheduler零点后整窗准备，Regular开盘不重建订阅；没有9:25额外刷新或解锁监听。恢复复用同一检查，同日成功在途结果不重复排队，跨日新要求不能被旧结果抹掉。reconcile复用调度器，任务完成或本轮耗尽即退出；GET不改变任务。
 
-`downloader.fetch`请求前后只核对交易日，允许跨盘前/Regular；校验最新closed目标及每根结构后提交。`store.upsert(replace=True)`在一次SQLite事务内替换单symbol/周期旧窗口，增量按主键覆盖。bars只含官方closed；batches记录成功请求日期、时间、数量与拒绝行。数据库采用WAL/NORMAL，不裁剪行数或管理旧历史。
+`downloader.fetch`请求前后只核对交易日，允许跨盘前/Regular；按周期校验闭合范围及每根结构后提交。`store.upsert(replace=True)`在一次SQLite事务内替换单symbol/周期旧窗口，增量按主键覆盖。bars只含官方closed；batches记录成功请求日期、时间、数量与拒绝行。数据库采用WAL/NORMAL，不裁剪行数或管理旧历史。
 
 图表 `status` 提供 `stage`、`refreshing`、诊断用 `errors` 与按原始周期的简短 `warnings`。名单行只投影成员、展示所需报价和名单字段。列表消息携带 `quote_health` 和按 symbol 的 `quote_warnings`，最新 Scan 与 Monitor 使用同一份报价状态。K 线检查由所选图表和显式诊断接口读取。前端在 `warnings.ts` 共用胶囊与详情交互。附加资料在现有消息中提供缓存过期状态，当前 Scan 财报覆盖在列表消息中提供。Schwab 快照投影读取既有刷新失败状态，订单接口契约由 [Schwab](orders.md#风控与写入契约) 维护。显示规则见 [Warning](../shared/ui-primitives.md#warning)。
 

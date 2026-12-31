@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 from types import SimpleNamespace
 
-from data_service.calendar import ET, PHASES, TradingCalendar
+from data_service.calendar import ET, PHASES, NATIVE_PERIODS, TradingCalendar
 
 
 class SessionClock:
@@ -165,7 +165,7 @@ class SimulatedQuotes:
                      'source':'simulation', **{key: float(raw[key]) for key in ('open', 'high', 'low')}}
             self.raw[symbol], self.values[symbol] = raw, value
             day = datetime.fromtimestamp(now, ET).date()
-            for tf in PHASES:
+            for tf in (NATIVE_PERIODS if now < self.market.calendar.minute_cutoff(now) else PHASES):
                 ts = self.market.calendar.active_start(tf, now)
                 if ts is None:
                     continue

@@ -40,7 +40,7 @@ let selectionSource: SelectionSource = 'watchlist', holdingKey = '';
 const watchlist = new Watchlist(next => select(next, 'watchlist', ''), applyList, toggleAutoPause, layout.setWatchlistWidth);
 let appMode: AppMode = 'monitor', scanDate = '', modePending = false;
 const modes: AppMode[] = ['scan', 'monitor', 'review'];
-const intradayPeriods = ['1h', '30m', '15m', '5m'];
+const intradayPeriods = ['1h', '30m', '15m', '5m', '1m'];
 type Entry = { symbol: string; source: SelectionSource };
 const modeLists = new Map<AppMode, ListState>();
 const modeSelections = new Map<AppMode, Entry>();
@@ -299,7 +299,7 @@ function warmCharts() {
         if (entry && timeframe) targets.push(chartTarget(mode, list, entry.symbol, timeframe));
     }
     if (symbol && dailyWindow.ready && intradayWindow.ready && activeTimeframe() !== '1d') {
-        for (const timeframe of intradayPeriods) if (timeframe !== activeTimeframe())
+        for (const timeframe of intradayPeriods) if (timeframe !== activeTimeframe() && (timeframe !== '1m' || appMode === 'monitor'))
             targets.push(chartTarget(appMode, data, symbol, timeframe, true));
     }
     for (const [ticker, timeframe] of periods) if (ticker !== symbol)
@@ -331,7 +331,9 @@ function renderSelection() {
         else showSummary(snapshot?.summary);
     }
     if (intradayWindow.ready && timeframe !== '1d') intradaySymbol = symbol;
-    if (appMode !== 'monitor' && symbol && timeframe !== '1d') {
+    if (appMode === 'monitor') {
+        $('intraday-empty').textContent = (timeframe === '1m' && snapshot?.warnings[timeframe]) || 'Loading';
+    } else if (symbol && timeframe !== '1d') {
         if (intradayWindow.ready && !intradayWindow.comparing)
             $('intraday-panel').querySelector<HTMLElement>('.last-price')!.textContent = money(snapshot?.charts[timeframe]?.bars?.at(-1)?.close);
         if (appMode === 'scan') {

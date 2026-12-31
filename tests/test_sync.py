@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from data_service.longbridge.client import LongbridgeClient, RateLimiter
-from data_service.calendar import PHASES
+from data_service.calendar import NATIVE_PERIODS, PHASES
 from data_service.config import Ticker
 from data_service.longbridge.history import BarDownloader
 from data_service.market import MarketService
@@ -189,15 +189,15 @@ def test_opening_does_not_reset_stream_or_loaded_windows(tmp_path, cal):
 
 
 @pytest.mark.parametrize('restart, pending, refresh', [
-    ('2026-09-18T10:04:59', (), ()),
-    ('2026-09-18T10:05:02', ('5m',), ()),
-    ('2026-09-18T10:20:02', ('5m', '15m'), ('5m',)),
+    ('2026-09-18T10:04:59', ('1m',), ()),
+    ('2026-09-18T10:05:02', ('1m', '5m'), ()),
+    ('2026-09-18T10:20:02', ('1m', '5m', '15m'), ('1m', '5m')),
     ('2026-09-18T10:30:02', ('5m', '15m', '30m'), ('5m', '15m')),
 ])
 def test_restart_restores_each_official_window_and_only_schedules_missing_boundaries(tmp_path, cal, restart, pending, refresh):
     initial = at('2026-09-18T10:01')
     service = MarketService([Ticker('PAYS.US', 'PAYS', 'focus')], tmp_path, object(), cal, lambda: initial)
-    for tf in PHASES:
+    for tf in NATIVE_PERIODS:
         install_batch(service.store, cal, initial, tf=tf)
     service.store.close()
     service = MarketService([Ticker('PAYS.US', 'PAYS', 'focus')], tmp_path, object(), cal, lambda: at(restart))
@@ -219,13 +219,13 @@ def test_midnight_preload_runs_without_unlock_and_no_extra_preopen_refresh(tmp_p
     now = [at('2026-09-17T23:59:59')]
     service = MarketService([Ticker('PAYS.US', 'PAYS', 'focus')], tmp_path, object(), cal, lambda: now[0])
     try:
-        for tf in PHASES:
+        for tf in NATIVE_PERIODS:
             install_batch(service.store, cal, now[0], tf=tf)
             service.sync['PAYS.US', tf] = service.cached_state('PAYS.US', tf)
         now[0] = at('2026-09-18T00:00:00')
         service._schedule(now[0])
         assert all(state.pending and state.refresh and not state.complete for state in service.sync.values())
-        for tf in PHASES:
+        for tf in NATIVE_PERIODS:
             install_batch(service.store, cal, now[0], tf=tf)
             service.sync['PAYS.US', tf] = service.cached_state('PAYS.US', tf)
         now[0] = at('2026-09-18T09:25')

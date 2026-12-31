@@ -33,17 +33,17 @@
 
 | 显示 | 来源与口径 |
 | --- | --- |
-| Net Liq | Schwab positions.marketValue；纯 Entry 使用母单股数 × 入场触发价，不计入持仓 Total |
+| Net Liq | Schwab positions.marketValue；纯 Entry 显示母单股数 × 入场触发价，纯 Sold Today 显示当天累计平仓金额，二者均不计入持仓 Total |
 | P/L | 多头用 longOpenProfitLoss，空头用 shortOpenProfitLoss |
 | P/L % | 持仓浮盈 / (averagePrice × abs(quantity)) × 100；仅依赖当前 Positions |
 | P/L Day | Schwab currentDayProfitLoss |
 | 顶部账户总值 | Schwab currentBalances.liquidationValue |
 | Days | 当前 FIFO 最老未清批次的买入日期；旧批卖完后转下一批 |
-| Sold | 本轮累计平仓数量 / 本轮累计开仓数量 × 100 |
+| Sold | 余仓显示本轮累计平仓数量 / 本轮累计开仓数量 × 100，纯 Sold Today 显示最后平仓时间 |
 | Chg% / Ext | 共用 Longbridge Quote 与完成 Daily 修正基准 |
 | ADR / CumVol / LocalVol | 共用 Intraday State，沿用 Regular 显隐 |
 
-主行顺序为 Symbol、Sold、Net Liq、Days、P/L %、P/L、Chg%、Ext、P/L Day、ADR、CumVol、LocalVol。Sold 不显示列名，使用与历史日期一致的11px Muted灰色，保留列头区域的排序操作。金额取整数，P/L%与Chg%一位小数，成交价两位小数。Sold 为整数百分比，零留空，非零但四舍五入为零显示 <1%。主行、展开明细、账户值和 Total 的缺失数值留空。Ext 复用 [名单字段格式](../shared/ui-primitives.md#行与格式)，ADR 与量比共用 [盘中字段显示规则](intraday.md#intraday-state-ui)。排序只影响余仓，Entries 固定前部，纯 Sold Today 固定灰色尾部。
+主行顺序为 Symbol、Sold、Net Liq、Days、P/L %、P/L、Chg%、Ext、P/L Day、ADR、CumVol、LocalVol。Sold 不显示列名，使用与历史日期一致的 11px 字号，保留列头区域的排序操作。金额取整数，P/L%与Chg%一位小数，成交价两位小数。余仓 Sold 为整数百分比，零留空，非零但四舍五入为零显示 <1%。本轮今天有平仓的百分比为蓝色，其余为 Muted 灰色。主行、展开明细、账户值和 Total 的缺失数值留空。Ext 复用 [名单字段格式](../shared/ui-primitives.md#行与格式)，ADR 与量比共用 [盘中字段显示规则](intraday.md#intraday-state-ui)。排序只影响余仓，Entries 固定前部，纯 Sold Today 固定灰色尾部。
 
 Total Net Liq / P/L / P/L Day 仅汇总当前券商余仓；P/L Day Total 不合并已清仓交易，保持券商当前持仓口径。主行盈亏、账户净值和行情不等待历史整理成功；FIFO、Days、Sold 或明细成本不可用时只影响相应派生字段。账户、订单和历史分别保留自己的成功时间，不把视图生成时间当刷新时间。
 
@@ -85,6 +85,8 @@ Positions 数量为多头股数减空头股数。从绝对股数倒序处理本�
 
 主行最多显示一个自然宽度的标记，Entry/NEW 使用小号 `symbol-flag`。有活动卖空入场单或空头余仓时显示 `Short`，优先于其他标记。有活动买单时，有余仓显示 `Add`，无余仓显示 `Entry`。有余仓且无活动买单时，纽约当天有已确认买入成交则显示 `NEW`。其余留空。日期独立于 Days 起点。纯 Entry 的 ticker 常态使用中性灰，强色价格底使用共用文字规则。完全清仓的尾行使用清仓灰色。
 
+成交短时强调仅由前端维护。复用 [Fills](trade-feedback.md#当天成交日志-fills) 的纽约当天实际分笔，首次加载和重连只建立基准，超过 30 秒的旧成交不补播。按股票分别强调开仓标记（当前的 NEW、Add 或 Short）和平仓字段（百分比或时间）。新增成交量或整单完成时重新计时，缺字段时等待有效值，不补造百分比。默认蓝底白字、蓝框蓝字各 4 秒，由 `schwab-holdings.ts` 的 `FILL_EMPHASIS` 统一配置。
+
 ## 展开明细与 Sold Today
 
 空头明细使用 Short 和 Cover，回补盈亏按对应 FIFO 卖空金额减回补金额计算。下拉每条记录单行，显示当前轮次的逐笔 Buy/Sold、当天更早结束轮次的 Buy/Sold，以及真实 Entry/Stop。不把历史已结束旧轮次铺入当前持仓，不再生成一条虚构的平均成本 Buy。
@@ -94,13 +96,15 @@ Positions 数量为多头股数减空头股数。从绝对股数倒序处理本�
 - Entry：入场单行显示股数、计划入场价和名义金额。保护 Stop 紧跟母单单独成行。母子单组由可撤母单提供一个圆形 ×，取消联动由券商处理。
 - Stop：每张真实活动 SELL STOP 或 BUY_TO_COVER STOP 显示股数、止损价和名义金额。P/L % 与 P/L 按多头止损价减成本基准、空头成本基准减止损价估算，分别除以成本基准和乘以该 Stop 的股数。保护 Stop 用母单计划入场价，独立 Stop 用券商当前持仓均价。缺成本或价格时盈亏留空。独立 Stop 按 `cancelable` 显示圆形 ×。
 
-Buy、Sold、Short、Cover、Entry、Stop 明细均使用透明背景，共用平级树线表达同一 symbol 的归属，横竖线统一为 1 px。已成交 Buy/Sold 或 Short/Cover 按时间排列，使用 Muted 灰实线。通往活动 Entry/Stop 的竖线从上一条分叉点开始用浅灰虚线，首条明细从主行下沿开始。活动订单的横线同样用虚线，线段 2 px，间隔 1 px。树干对齐主行 ticker 首字母中心，由 `--holding-tree-x` 控制。文字位于树干右侧 20px，分支连向圆点，树干在最后一条明细的分叉点结束。圆点含义和尺寸见 [持仓图标](#持仓图标)。
+明细常态使用透明背景，共用平级树线表达同一 symbol 的归属，横竖线统一为 1 px。已成交 Buy/Sold 或 Short/Cover 按时间排列，使用 Muted 灰实线。通往活动 Entry/Stop 的竖线从上一条分叉点开始用浅灰虚线，首条明细从主行下沿开始。活动订单的横线同样用虚线，线段 2 px，间隔 1 px。树干对齐主行 ticker 首字母中心，由 `--holding-tree-x` 控制。文字位于树干右侧 20px，分支连向圆点，树干在最后一条明细的分叉点结束。圆点含义和尺寸见 [持仓图标](#持仓图标)。
+
+点击 Buy、Sold、Short、Cover 明细选中股票，突出该行并在 Monitor 双图预览[成交线](orders.md#trade-图形)。单选，再点、收起明细、切股或 Esc 清除预览。
 
 明细类型使用 12px，位于 Symbol 单元格。数量与主行 Sold 百分比右对齐，使用 11px。金额、Days、P/L%、P/L 对齐主行同名列，价格位于 Chg% 列。历史日期在 P/L Day 列右对齐，使用 11px Muted 灰色。取消按钮在价格右侧，Regular 使用 P/L Day 列，扩展时段使用 Ext 列。
 
 Sold Today 的显示范围沿用当前订单中完全成交股票 SELL 或 BUY_TO_COVER 的最后 execution 纽约日期；有余仓时卖出位于同一 Holding 下拉，无余仓且无活动开仓单时灰色尾行。当天清仓再买回仍只显示一条当前 symbol 主行，其旧轮次明细保留在下拉，Sold 统计新轮次。纽约跨日移除昨日纯清仓行。
 
-灰色尾行 Net Liq 为 0。P/L 汇总纽约当天各轮平仓的 FIFO 税费前已实现盈亏，P/L % 用合计盈亏除以对应开仓总金额。P/L Day 按当天净卖出金额减去隔夜净股数乘昨收计算，空头隔夜股数为负，当日往返无需昨收。成交数量对不上时三项留空，成本未知仅影响前两项，隔夜仓缺当日有效昨收时 P/L Day 留空。盘中指标沿用同一显示阈值。
+灰色尾行按最后平仓分笔时间倒序，同一时间按 ticker 排序。Sold 显示纽约 24 小时制 HH:mm，Net Liq 累计当天各轮卖出与回补的正数成交金额。P/L 汇总纽约当天各轮平仓的 FIFO 税费前已实现盈亏，P/L % 用合计盈亏除以对应开仓总金额。P/L Day 按当天净卖出金额减去隔夜净股数乘昨收计算，空头隔夜股数为负，当日往返无需昨收。成交数量对不上时三项留空，成本未知仅影响前两项，隔夜仓缺当日有效昨收时 P/L Day 留空。盘中指标沿用同一显示阈值。
 
 ### 当天清仓与 Focus
 

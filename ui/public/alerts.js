@@ -92,8 +92,6 @@ export class AlertChart {
             }, true);
     }
     rows() {
-        if (this.panel.tradeDragging)
-            return [];
         const symbol = this.controller.symbol(this.panel);
         return symbol ? this.controller.value?.alerts.filter(alert => alert.symbol === symbol) ?? [] : [];
     }
@@ -207,7 +205,7 @@ export class AlertChart {
         this.controller.redraw();
     }
     cancel() { if (this.drag)
-        this.controller.preview = undefined; this.drag = undefined; this.hovered = ''; this.suppressed = false; this.controller.redraw(); }
+        this.controller.preview = undefined; this.drag = undefined; this.hovered = ''; this.controls.hidden = true; this.suppressed = false; this.controller.redraw(); }
 }
 export class AlertController {
     displayedSymbol;
@@ -224,7 +222,7 @@ export class AlertController {
         this.changed = changed;
         this.layers = panels.map(panel => new AlertChart(panel, this));
         document.addEventListener('keydown', event => {
-            if (!this.active() || event.target.closest('input,textarea,select,[contenteditable]'))
+            if (this.editing || !this.active() || event.target.closest('input,textarea,select,[contenteditable]'))
                 return;
             if (event.key === 'Escape') {
                 this.layers.forEach(layer => layer.cancel());
@@ -240,7 +238,19 @@ export class AlertController {
         }, true);
     }
     active() { return this.mode() !== 'review'; }
-    symbol(panel) { return this.active() ? this.displayedSymbol(panel) : ''; }
+    editing = false;
+    setTradeEditing(editing) {
+        if (this.editing === editing)
+            return;
+        this.editing = editing;
+        if (editing) {
+            this.selected = '';
+            this.layers.forEach(layer => layer.cancel());
+        }
+        else
+            this.redraw();
+    }
+    symbol(panel) { return !this.editing && this.active() ? this.displayedSymbol(panel) : ''; }
     update(value) {
         this.value = value;
         if (!value.alerts.some(alert => alert.id === this.selected))

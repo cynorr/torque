@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { quantityScale, quantityStep, suggestedBuy, tradeRequest, TradeError, TradeController } from '../public/trade.js';
+import { AlertController } from '../public/alerts.js';
 import { horizontalLines } from '../public/price-lines.js';
 import { orderedAccountRows } from '../public/schwab-holdings.js';
 import { openPercent, editableStop } from '../public/schwab-data.js';
@@ -779,4 +780,50 @@ test('Q comparison hides Schwab quotes and restores intraday last-price slot wit
     controller.render();
     assert.equal(node('trade-quotes').hidden, false);
     assert.equal(node('intraday-last-price').hidden, true);
+});
+
+test('stop executions and selected fills share read-only lines outside editing and autoscale', async () => {
+    const {controller, state, panels, node, drag, key, writes} = await ticket();
+    const fills = [
+        {order:{order_id:'s',symbol:'XYZ',order_type:'STOP',instruction:'SELL'},price:88.25},
+        {order:{order_id:'b',symbol:'XYZ',order_type:'STOP',instruction:'BUY'},price:100},
+        {order:{order_id:'c',symbol:'XYZ',order_type:'MARKET',instruction:'SELL'},price:99},
+    ];
+    state.rows[0].trades = [{order_id:'s',side:'SELL',price:'88.25'},{order_id:'b',side:'BUY',price:'100'}];
+    const editing = [];
+    controller.onEditing = active => editing.push(active);
+    controller.update(state,fills);
+    for (const panel of panels) {
+        assert.deepEqual(panel.tradePrices,[80]);
+        assert.equal(panel.axes.length,1);
+        assert.equal(panel.primitives[0].hitTest(0,300-88.25*2),null);
+        assert.deepEqual(tradeDashes(panel),[[],[]]);
+    }
+    controller.previewFill('s');
+    assert.equal(tradeDashes(panels[0]).length,2);
+    controller.previewFill('b');
+    assert.equal(tradeDashes(panels[1]).length,3);
+    node('reduce').onclick();
+    assert.equal(editing.at(-1),true);
+    assert.equal(tradeDashes(panels[0]).length,panels[0].tradePrices.length);
+    key('Escape');
+    assert.equal(editing.at(-1),false);
+    drag(panels[0],80,0);
+    assert.equal(editing.at(-1),true);
+    assert.equal(panels[1].scale.autoScale,true);
+    assert.deepEqual(writes,[]);
+});
+
+test('trade editing clears alert selection and suppresses chart gestures until exit', async () => {
+    const {controller, node, key, panels, writes} = await ticket();
+    const alerts = new AlertController([], ()=>'XYZ.US', ()=>'monitor', ()=>{});
+    controller.onEditing = editing => alerts.setTradeEditing(editing);
+    alerts.choose('alert-1');
+    node('long').onclick();
+    assert.equal(alerts.selected,'');
+    for (const panel of panels) assert.equal(alerts.symbol(panel),'');
+    key('Backspace');
+    key('Escape');
+    for (const panel of panels) assert.equal(alerts.symbol(panel),'XYZ.US');
+    assert.deepEqual(writes,[]);
 });

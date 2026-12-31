@@ -69,6 +69,15 @@ def test_sold_and_holding_share_one_symbol_without_cost_matching_or_duplicate_fi
     assert portfolio([], [sell], '2026-10-27') == []
 
 
+def test_sold_tail_uses_latest_execution_across_orders_then_ticker():
+    rows = portfolio([position()], [
+        order('1', 'BBB', day='2026-10-26T15:00:38Z'), order('2', 'AAA'),
+        order('3', 'BBB'), order('4', 'CCC', side='BUY_TO_COVER', day='2026-10-26T15:00:38Z'),
+    ], '2026-10-26')
+    assert [item['ticker'] for item in rows] == ['XYZ', 'BBB', 'CCC', 'AAA']
+    assert rows[1]['sold_today']['amount'] == '220'
+
+
 def test_sold_today_keeps_original_filled_and_new_york_date_scope():
     assert portfolio([], [order(status='CANCELED')], '2026-10-26') == []
     assert portfolio([], [order(day='2026-10-27T01:00:00Z')], '2026-10-26')[0]['kind'] == 'sold'

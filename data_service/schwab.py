@@ -86,6 +86,7 @@ def symbol_key(symbol):
 def portfolio(positions, orders, day):
     """Show signed positions, active orders and fully filled exits on the last execution day."""
     rows = {}
+    last_exit = {}
     def row(symbol):
         return rows.setdefault(symbol, {'symbol': symbol_key(symbol), 'ticker': symbol,
                                        'position': None, 'orders': [], 'sold_today': None})
@@ -111,6 +112,7 @@ def portfolio(positions, orders, day):
         if last.astimezone(ET).date().isoformat() != day or quantity is None:
             continue
         item = row(symbol)
+        last_exit[symbol] = max(last_exit.get(symbol, last), last)
         sold = item['sold_today'] or {'quantity': Decimal(0), 'amount': Decimal(0), 'executions': []}
         sold['quantity'] += quantity
         sold['amount'] += sum(Decimal(f['quantity']) * Decimal(f['price']) for f in fills)
@@ -125,7 +127,11 @@ def portfolio(positions, orders, day):
             sold['average_price'] = broker.decimal_text(sold['amount'] / sold['quantity'])
             sold['quantity'], sold['amount'] = broker.decimal_text(sold['quantity']), broker.decimal_text(sold['amount'])
         result.append(item)
-    return sorted(result, key=lambda r: ({'entry': 0, 'holding': 1, 'order': 2, 'sold': 3}[r['kind']], r['ticker']))
+    def sort_key(item):
+        kind, ticker = item['kind'], item['ticker']
+        return ({'entry': 0, 'holding': 1, 'order': 2, 'sold': 3}[kind],
+                -last_exit[ticker].timestamp() if kind == 'sold' else 0, ticker)
+    return sorted(result, key=sort_key)
 
 
 def sold_performance(row, day, previous):

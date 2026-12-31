@@ -1,8 +1,8 @@
 {
   "status": "OK",
   "start_date": "2024-07-12",
-  "end_date": "2026-12-29",
-  "resultsCount": 3950,
+  "end_date": "2026-12-30",
+  "resultsCount": 3954,
   "results": [
     {
       "id": "E69d6ca86b3758d1626b2a0fd5b12cefe0ac75be322fe36b805b5597178356118",
@@ -16376,7 +16376,7 @@
       "historical_adjustment_factor": 238.095238
     },
     {
-      "id": "Eddddd6dec896dca093b95f4526cc5afeb762587883b6863d92914a0c1d8c8008",
+      "id": "E308f13316ea4bc6a0e142cd9d19dd4a9927c5885576f92242eb719c21feb6b1b",
       "execution_date": "2025-10-27",
       "split_from": 10.0,
       "split_to": 1.0,
@@ -18797,7 +18797,7 @@
       "historical_adjustment_factor": 160.0
     },
     {
-      "id": "E1961d40baa5fe68e38dbb1b476fc877e6d24466738448f10316c260a4898b1ed",
+      "id": "E4287f60ce435eb25d8c0452cdbc448c5485d65a0b11b13aeb255b46173178eaa",
       "execution_date": "2025-12-23",
       "split_from": 1.0,
       "split_to": 3.0,
@@ -19103,7 +19103,7 @@
       "historical_adjustment_factor": 6.0
     },
     {
-      "id": "Ed26e8dac7dc7cf22ea7996fd78592034173187e7452c0b49109838f6408815a1",
+      "id": "Ed2efadc793f49a38bff002616b5acf9e8117c8b35c270ab7c545269c6aa26928",
       "execution_date": "2026-01-02",
       "split_from": 30.0,
       "split_to": 1.0,
@@ -23837,7 +23837,7 @@
       "historical_adjustment_factor": 25.0
     },
     {
-      "id": "Ef42e81b29689efc7e0db8f11354194b26fa825d40d3a87fcd00ee0b24384a7cf",
+      "id": "E4727fb74a1d41d26ca96d167dcf5dd266792fe2b24a38cd60dd8147f1931e312",
       "execution_date": "2026-04-30",
       "split_from": 10.0,
       "split_to": 1.0,
@@ -30911,7 +30911,7 @@
       "historical_adjustment_factor": 12.0
     },
     {
-      "id": "Eeeaa212cd35361bed79d83b9054466eba202d6eff0fa5f7cd114fc86e89f2932",
+      "id": "E5070d9270235ff864a5e5a75b62e1cea705beed2fef511187385d98e8052cfe9",
       "execution_date": "2026-09-30",
       "split_from": 1.0,
       "split_to": 3.0,
@@ -35553,6 +35553,42 @@
       "ticker": "XRPI",
       "adjustment_type": "reverse_split",
       "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E646e31c4e57a33a51fd3c896683a9fd290f13b6366794423da271c874a1755e1",
+      "execution_date": "2026-12-30",
+      "split_from": 10.0,
+      "split_to": 1.0,
+      "ticker": "LGHL",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 10.0
+    },
+    {
+      "id": "E64ea63c2a81adce51b092d36ac273bb5eb762e4e1ba70b24ef9ca6786003eab8",
+      "execution_date": "2026-12-30",
+      "split_from": 40.0,
+      "split_to": 1.0,
+      "ticker": "ONCY",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 40.0
+    },
+    {
+      "id": "Ef4bb7a0b990f70e33a262170775d892883774ce22815efa840aaac27cdc28dc7",
+      "execution_date": "2026-12-30",
+      "split_from": 6.0,
+      "split_to": 1.0,
+      "ticker": "RENX",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 6.0
+    },
+    {
+      "id": "Ee0bea3428746154ce29469eaba6bac662bb6f89419744c82a60d1295fdcbce1e",
+      "execution_date": "2026-12-30",
+      "split_from": 20.0,
+      "split_to": 1.0,
+      "ticker": "SLBT",
+      "adjustment_type": "reverse_split",
+      "historical_adjustment_factor": 20.0
     }
   ]
 }

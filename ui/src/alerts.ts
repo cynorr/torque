@@ -73,7 +73,6 @@ export class AlertChart {
         }, true);
     }
     rows() {
-        if (this.panel.tradeDragging) return [];
         const symbol = this.controller.symbol(this.panel);
         return symbol ? this.controller.value?.alerts.filter(alert => alert.symbol === symbol) ?? [] : [];
     }
@@ -162,7 +161,7 @@ export class AlertChart {
         if (drag.moved) void this.controller.mutate({ action: 'rearm', id: drag.alert.id, generation: drag.alert.generation, price: drag.price });
         this.controller.redraw();
     }
-    cancel() { if (this.drag) this.controller.preview = undefined; this.drag = undefined; this.hovered = ''; this.suppressed = false; this.controller.redraw(); }
+    cancel() { if (this.drag) this.controller.preview = undefined; this.drag = undefined; this.hovered = ''; this.controls.hidden = true; this.suppressed = false; this.controller.redraw(); }
 }
 
 export class AlertController {
@@ -175,7 +174,7 @@ export class AlertController {
                 private changed: (value: AlertState) => void) {
         this.layers = panels.map(panel => new AlertChart(panel, this));
         document.addEventListener('keydown', event => {
-            if (!this.active() || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
+            if (this.editing || !this.active() || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
             if (event.key === 'Escape') { this.layers.forEach(layer => layer.cancel()); this.choose(''); }
             if (event.key === 'Backspace' && this.mode() !== 'scan' && this.selected &&
                 !(event.target as HTMLElement).closest('#symbols')) {
@@ -185,7 +184,16 @@ export class AlertController {
         }, true);
     }
     active() { return this.mode() !== 'review'; }
-    symbol(panel: Panel) { return this.active() ? this.displayedSymbol(panel) : ''; }
+    private editing = false;
+    setTradeEditing(editing: boolean) {
+        if (this.editing === editing) return;
+        this.editing = editing;
+        if (editing) {
+            this.selected = '';
+            this.layers.forEach(layer => layer.cancel());
+        } else this.redraw();
+    }
+    symbol(panel: Panel) { return !this.editing && this.active() ? this.displayedSymbol(panel) : ''; }
     update(value: AlertState) {
         this.value = value;
         if (!value.alerts.some(alert => alert.id === this.selected)) this.selected = '';

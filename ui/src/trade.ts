@@ -1,10 +1,12 @@
 import type { Panel } from './chart.js';
 import { $, dayKey, type Row, type View } from './types.js';
-import { SPREAD_WARNING_PERCENT, numeric, editableStop, activeOrders, flattenOrders, pendingBreakout, type SchwabState, type Order } from './schwab-data.js';
+import { SPREAD_WARNING_PERCENT, isExit, numeric, editableStop, activeOrders, flattenOrders, pendingBreakout, type SchwabState, type Order } from './schwab-data.js';
 import { palette } from './palette.js';
-import { TradeLines, type TradeLine } from './trade-lines.js';
+import { TradeLines, type FillLine, type TradeLine } from './trade-lines.js';
 import { warningCapsule } from './warnings.js';
-import type { TradeNotice } from './trade-feedback.js';
+import type { TodayFill, TradeNotice } from './trade-feedback.js';
+
+const tradeColor = (side: string | null) => side === 'BUY' || side === 'BUY_TO_COVER' ? palette.blue : palette.red;
 
 export function quantityStep(price: number) {
     const target = Math.max(1, 500 / price), magnitude = 10 ** Math.floor(Math.log10(target));
@@ -112,7 +114,23 @@ export class TradeController {
     private mode: OrderMode | null = null;
     private lines: TradeLines[];
     private activeLine?: TradeLine;
-    onLineSelect?: () => void;
+    onEditing?: (editing: boolean) => void;
+    private fills: TodayFill[] = [];
+    private previewId = '';
+    previewFill(orderId: string) { this.previewId = orderId; this.render(); }
+    private fillLines(): FillLine[] {
+        const row = this.row();
+        if (!row) return [];
+        const lines: FillLine[] = [];
+        const preview = row.trades?.find(t => t.order_id === this.previewId);
+        for (const { order, price } of this.fills) {
+            if (order.symbol !== row.ticker || order.order_type !== 'STOP' || !isExit(order) || order.order_id === preview?.order_id) continue;
+            lines.push({ price, color: tradeColor(order.instruction), preview: false });
+        }
+        if (preview && Number(preview.price) > 0) lines.unshift({ price: Number(preview.price),
+            color: tradeColor(preview.side), preview: true });
+        return lines;
+    }
     private rulerScale = quantityScale(0, 1);
     constructor(private panels: Panel[], private appMode: () => string, private notify?: (notice: TradeNotice) => void) {
         const intraday = panels.find(panel => !panel.daily)!;
@@ -127,7 +145,6 @@ export class TradeController {
         this.lines = panels.map(panel => {
             panel.onTradeCandle = row => this.snap(row);
             return new TradeLines(panel, (line, price) => this.changeLine(line, price), line => {
-                this.onLineSelect?.();
                 if (line.order) this.selectOrder(line.order);
                 this.activeLine = line;
                 this.render();
@@ -295,7 +312,8 @@ export class TradeController {
             }
         }
     }
-    update(state: SchwabState | null) {
+    update(state: SchwabState | null, fills: TodayFill[] = []) {
+        this.fills = fills;
         const position = this.position(), child = this.selected().entry?.child.order_id;
         this.state = state;
         if (!state || this.position() !== position || (this.selectedOrder && (
@@ -511,10 +529,11 @@ export class TradeController {
         $('intraday-last-price').hidden = showQuotes;
         const ticket = $('trade-ticket');
         ticket.hidden = !visible;
-        if (!visible) { this.activeLine = undefined; $('trade-feedback').hidden = true; this.lines.forEach(layer => layer.update([])); return; }
+        if (!visible) { this.onEditing?.(false); this.activeLine = undefined; $('trade-feedback').hidden = true; this.lines.forEach(layer => layer.update([])); return; }
         const orders = this.orders();
         const { entry, stop: pending } = this.selected(orders);
         const active = this.mode != null || !!entry, entering = this.entering(), positionStop = this.mode === 'stop';
+        this.onEditing?.(active);
         const breakout = entering && this.bracket, reduce = this.mode === 'reduce';
         const position = this.position(), held = this.held(), managing = positionStop || reduce;
         const short = entry ? entry.parent.instruction === 'SELL_SHORT' : entering ? this.mode === 'short' : position < 0;
@@ -645,7 +664,7 @@ export class TradeController {
             const editing = entry ? order === entry.parent || order.order_id != null && order.order_id === entry.child.order_id : order === pending;
             const price = Number(editing ? this.orderPrice(order) : order.stop_price);
             const replacing = this.replacements.has(key);
-            values.push({ key, price, color: order.instruction === 'BUY' || order.instruction === 'BUY_TO_COVER' ? palette.blue : palette.red,
+            values.push({ key, price, color: tradeColor(order.instruction),
                 editable: (entryLines.has(key) || this.canSendStop(order)) && !this.busy && !replacing,
                 draft: price !== Number(order.stop_price) && !replacing && !(editing && entryReplacing), order });
         }
@@ -656,6 +675,7 @@ export class TradeController {
             if ((breakout || (positionStop && !pending && !chooseStop)) && stop != null && stop > 0) values.push({ key: 'stop', price: stop, color: short ? palette.blue : palette.red, editable: !this.busy, draft: true });
         }
         this.activeLine = values.find(line => line.editable && line.key === this.activeLine?.key);
-        this.lines.forEach(layer => layer.update(values, this.activeLine?.key));
+        const history = active ? [] : this.fillLines();
+        this.lines.forEach(layer => layer.update(values, this.activeLine?.key, history));
     }
 }

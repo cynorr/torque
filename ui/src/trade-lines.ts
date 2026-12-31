@@ -1,19 +1,57 @@
-import type { IPriceLine, ISeriesPrimitive, PrimitiveHoveredItem, SeriesAttachedParameter } from 'lightweight-charts';
+import type { IPrimitivePaneRenderer, IPriceLine, ISeriesPrimitive, PrimitiveHoveredItem, SeriesAttachedParameter } from 'lightweight-charts';
 import type { Panel } from './chart.js';
 import type { Order } from './schwab-data.js';
 import { $ } from './types.js';
 import { horizontalLines, nearPriceLine, panePoint, priceAtPointer } from './price-lines.js';
 
 export type TradeLine = { key: string; price: number; color: string; editable: boolean; order?: Order; draft?: boolean };
+export type FillLine = { price: number; color: string; preview: boolean };
 export class TradeLines implements ISeriesPrimitive {
     private lines = new Map<string, { axis: IPriceLine; value: TradeLine }>();
     private drag: { key: string; pointer: number; original: number; y: number; price: number; moved: boolean } | null = null;
     private suppressed = false;
     private selected = '';
     requestUpdate = () => {};
-    private renderer = horizontalLines(() => [...this.lines.values()].map(({ value }) => ({
-        y: this.coordinate(value), color: value.color, dash: value.draft ? 'trade' : undefined, selected: value.key === this.selected,
-    })));
+    private history: FillLine[] = [];
+    private axisRenderer: IPrimitivePaneRenderer = { draw: target => {
+        if (!this.history.length) return;
+        target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+            const { fontSize, fontFamily } = this.panel.chart.options().layout;
+            const height = fontSize + 6;
+            ctx.save();
+            ctx.font = `${fontSize}px ${fontFamily}`;
+            ctx.textBaseline = 'middle';
+            const occupied = this.panel.tradePrices.map(price => this.panel.candles.priceToCoordinate(price)).filter(y => y != null);
+            for (const line of this.history) {
+                const y = this.coordinate(line);
+                if (y == null || y < 0 || y > mediaSize.height) continue;
+                if (occupied.some(other => Math.abs(y - other) < height)) continue;
+                occupied.push(y);
+                const label = line.price.toFixed(this.panel.precision);
+                const width = Math.min(mediaSize.width, Math.ceil(ctx.measureText(label).width) + 16);
+                ctx.save();
+                ctx.translate(0, Math.round(y - height / 2));
+                ctx.beginPath(); ctx.roundRect(0, 0, width, height, [0, 2, 2, 0]); ctx.clip();
+                ctx.fillStyle = line.color; ctx.fillRect(0, 0, width, height);
+                ctx.strokeStyle = 'rgba(0,0,0,.16)'; ctx.lineWidth = 2;
+                ctx.beginPath();
+                for (let x = -height; x < width; x += 7) { ctx.moveTo(x, height); ctx.lineTo(x + height, 0); }
+                ctx.stroke();
+                ctx.fillStyle = '#fff'; ctx.fillText(label, 10, height / 2, width - 12);
+                ctx.restore();
+            }
+            ctx.restore();
+        });
+    } };
+    // Above the scale ticks, below native working-order labels.
+    private axisView = { zOrder: () => 'normal' as const, renderer: () => this.axisRenderer };
+    priceAxisPaneViews() { return [this.axisView]; }
+    private renderer = horizontalLines(() => [
+        ...this.history.map(line => ({ y: this.coordinate(line), color: line.preview ? line.color : line.color + '99' })),
+        ...[...this.lines.values()].map(({ value }) => ({
+            y: this.coordinate(value), color: value.color, dash: value.draft ? 'trade' as const : undefined, selected: value.key === this.selected,
+        })),
+    ]);
     private view = { zOrder: () => 'bottom' as const, renderer: () => this.renderer };
     constructor(private panel: Panel, private change: (line: TradeLine, price: string) => void,
                 private select: (line: TradeLine) => void, private dragging: (active: boolean) => void) {
@@ -60,7 +98,7 @@ export class TradeLines implements ISeriesPrimitive {
     attached(parameter: SeriesAttachedParameter) { this.requestUpdate = parameter.requestUpdate; }
     detached() { this.requestUpdate = () => {}; }
     paneViews() { return [this.view]; }
-    private coordinate(line: TradeLine) { return this.panel.candles.priceToCoordinate(line.price); }
+    private coordinate(line: { price: number }) { return this.panel.candles.priceToCoordinate(line.price); }
     private hits(y: number) {
         if (this.panel.dailyView?.isPreviewing) return [];
         return [...this.lines.values()].map(item => item.value).reverse().filter(line => line.editable && nearPriceLine(this.coordinate(line), y));
@@ -70,7 +108,8 @@ export class TradeLines implements ISeriesPrimitive {
         return line ? { externalId: 'trade-' + line.key, zOrder: 'bottom', cursorStyle: 'ns-resize', distance: Math.abs(y - this.coordinate(line)!) } : null;
     }
     private stop(event: PointerEvent) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
-    update(values: TradeLine[], selected = '') {
+    update(values: TradeLine[], selected = '', history: FillLine[] = []) {
+        this.history = this.panel.comparing ? [] : history;
         if (this.panel.comparing) values = [];
         this.selected = selected;
         if (this.drag && this.drag.key !== selected) this.endDrag(false);

@@ -1,17 +1,73 @@
-import { $, money } from './types.js';
+import { $, dayKey, nyTime, money } from './types.js';
 import { adjacentSymbol, detailLabel, detailToggle, extendedPercentText, listCells, listHeader, listMinimumWidth, revealSymbolRow, setListColumns, symbolRow, updateSymbolRow, EXT_LIST_MIN_WIDTH, INTRADAY_LIST_COLUMNS } from './symbol-row.js';
 import { attentionState, autoAlertButton } from './attention.js';
 import { compareRank } from './intraday-state.js';
-import { numeric, openPercent, entryAmount, holdingTag, holdingDetails } from './schwab-data.js';
+import { isExit, numeric, openPercent, entryAmount, holdingTag, holdingDetails } from './schwab-data.js';
 import { warningCapsule } from './warnings.js';
 import { beginKeyboardNavigation } from './list-controls.js';
 import { post } from './api.js';
+const FILL_EMPHASIS = { filledMs: 4000, outlinedMs: 4000 };
+const MAX_FILL_AGE_MS = 30_000;
+const lastExit = (row) => row.sold_today?.executions.reduce((last, e) => Math.max(last, Date.parse(e.time)), 0) ?? 0;
+export function soldText(row) {
+    if (row.kind === 'sold') {
+        const time = lastExit(row);
+        return time ? nyTime.format(time).slice(0, 5) : '';
+    }
+    const sold = numeric(row.sold_percent);
+    return !sold ? '' : sold < .5 ? '<1%' : Math.round(sold) + '%';
+}
+export class FillEmphasis {
+    seen = new Map();
+    baseline = true;
+    recent = new Map();
+    day = '';
+    reconnect() { this.baseline = true; this.recent.clear(); }
+    update(fills, now) {
+        const day = dayKey(now / 1000);
+        if (day !== this.day) {
+            this.day = day;
+            this.seen.clear();
+            this.recent.clear();
+        }
+        for (const { order, legs, qty } of fills) {
+            const id = order.order_id, time = Date.parse(legs[0].time);
+            if (!id || !order.symbol || time < now - MAX_FILL_AGE_MS || dayKey(time / 1000) !== day)
+                continue;
+            const previous = this.seen.get(id), filled = order.status === 'FILLED';
+            if (previous && qty <= previous.qty && (!filled || previous.filled))
+                continue;
+            this.seen.set(id, { qty, filled });
+            if (!this.baseline)
+                this.recent.set(order.symbol + (isExit(order) ? ':exit' : ':open'), { expires: time + MAX_FILL_AGE_MS });
+        }
+        this.baseline = false;
+    }
+    stage(key, visible, now) {
+        const event = this.recent.get(key);
+        if (!event)
+            return;
+        // Positions and FIFO fields can arrive after the execution.
+        if (event.start == null && visible && now <= event.expires)
+            event.start = now;
+        if (event.start != null) {
+            const middle = event.start + FILL_EMPHASIS.filledMs, end = middle + FILL_EMPHASIS.outlinedMs;
+            if (now < end)
+                return { name: now < middle ? 'filled' : 'outlined', next: now < middle ? middle : end };
+        }
+        else if (now <= event.expires)
+            return;
+        this.recent.delete(key);
+    }
+}
 export function orderedAccountRows(rows, sort, intraday) {
     const kind = { entry: 0, holding: 1, order: 2, sold: 3 };
     const value = (r) => sort === 'symbol' ? r.ticker : sort === 'percent' ? openPercent(r.position) : sort === 'holding_days' ? r.days_over_year ? Infinity : r.holding_days : numeric(sort in r ? r[sort] : r.position?.[sort]);
     return [...rows].sort((a, b) => {
         if (kind[a.kind] !== kind[b.kind])
             return kind[a.kind] - kind[b.kind];
+        if (a.kind === 'sold')
+            return lastExit(b) - lastExit(a) || a.ticker.localeCompare(b.ticker);
         if (a.kind !== 'holding')
             return 0;
         if (!sort)
@@ -53,6 +109,10 @@ export class SchwabHoldings {
     width;
     toggleAutoPause;
     selected = '';
+    emphasis = new FillEmphasis();
+    emphasisTimer;
+    preview = '';
+    onPreview;
     quoteWarnings = {};
     attention = attentionState();
     data = null;
@@ -102,6 +162,8 @@ export class SchwabHoldings {
         this.total.symbol.textContent = 'Total';
         this.total.day_profit_loss.title = 'Schwab current-position day P/L; excludes realized sales';
         document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && this.preview)
+                this.setPreview('');
             if (!this.active() || this.collapsed || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
                 event.isComposing || event.target.closest('input,textarea,select,button:not(.ticker),[contenteditable]'))
                 return;
@@ -136,7 +198,9 @@ export class SchwabHoldings {
             revealSymbolRow(this.nodes.get(row.symbol)?.row);
         }
     }
-    update(data, regular, states) {
+    update(data, regular, states, fills) {
+        if (fills && data?.orders_updated_at)
+            this.emphasis.update(fills, Date.now());
         this.data = data;
         this.regular = regular;
         this.states = states ?? { enabled: false, symbols: {} };
@@ -265,12 +329,19 @@ export class SchwabHoldings {
         tag.hidden = true;
         cells.symbol.prepend(toggle);
         cells.symbol.append(tag);
+        cells.sold_percent.append(document.createElement('span'));
         cells.actions.classList.add('row-actions');
         cells.actions.append(autoAlertButton(item.symbol, this.toggleAutoPause));
         row.onclick = () => this.selectRow(item.symbol);
         const entry = { row, cells };
         this.nodes.set(item.symbol, entry);
         return entry;
+    }
+    setPreview(key, orderId = '') {
+        this.details.get(this.preview)?.row.setAttribute('aria-pressed', 'false');
+        this.preview = key;
+        this.details.get(key)?.row.setAttribute('aria-pressed', 'true');
+        this.onPreview?.(orderId);
     }
     detailRow(symbol, value, closed) {
         const key = symbol + '/' + value.key;
@@ -284,6 +355,26 @@ export class SchwabHoldings {
             entry = { row, cells };
             this.details.set(key, entry);
             detailLabel(cells.symbol, '');
+            const orderId = value.tradeId;
+            if (orderId && value.price != null && value.price > 0) {
+                row.tabIndex = 0;
+                row.setAttribute('role', 'button');
+                row.setAttribute('aria-pressed', 'false');
+                row.onclick = () => {
+                    if (this.selected !== symbol)
+                        this.selectRow(symbol);
+                    if (this.preview === key)
+                        this.setPreview('');
+                    else
+                        this.setPreview(key, orderId);
+                };
+                row.onkeydown = event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        row.click();
+                    }
+                };
+            }
             for (const [part, field] of Object.entries(detailFields))
                 cells[field].dataset.part = part;
             const cancel = document.createElement('button');
@@ -327,6 +418,9 @@ export class SchwabHoldings {
         return row;
     }
     render() {
+        clearTimeout(this.emphasisTimer);
+        if (this.preview && (!this.data || this.collapsed || !this.preview.startsWith(this.selected + '/')))
+            this.setPreview('');
         $('schwab-holdings').hidden = !this.data;
         this.tick();
         if (!this.data) {
@@ -352,6 +446,22 @@ export class SchwabHoldings {
                 cell.removeAttribute('aria-sort');
         });
         const desired = [], keep = new Set(), detailKeys = new Set();
+        const now = Date.now();
+        let next = Infinity;
+        const emphasize = (node, key, visible) => {
+            const stage = this.emphasis.stage(key, visible, now);
+            if (stage && visible) {
+                if (node.dataset.fill !== stage.name)
+                    node.dataset.fill = stage.name;
+                if (node.dataset.label !== node.textContent)
+                    node.dataset.label = node.textContent;
+                next = Math.min(next, stage.next);
+            }
+            else if (node.dataset.fill) {
+                delete node.dataset.fill;
+                delete node.dataset.label;
+            }
+        };
         for (const item of this.ordered()) {
             keep.add(item.symbol);
             const { row, cells } = this.mainRow(item), detail = holdingDetails(item);
@@ -363,9 +473,9 @@ export class SchwabHoldings {
             if (tag.textContent !== nextTag)
                 tag.textContent = nextTag;
             tag.hidden = !nextTag;
-            const p = item.position, value = p ? numeric(p.market_value) : item.kind === 'entry' ? entryAmount(item) : item.kind === 'sold' ? 0 : null;
+            const p = item.position, value = p ? numeric(p.market_value) : item.kind === 'entry' ? entryAmount(item) : item.kind === 'sold' ? numeric(item.sold_today?.amount) : null;
             cells.market_value.textContent = integer(value);
-            cells.market_value.title = item.kind === 'entry' ? 'Entry value' : 'Schwab account snapshot';
+            cells.market_value.title = item.kind === 'entry' ? 'Entry value' : item.kind === 'sold' ? 'Today’s closing value' : 'Schwab account snapshot';
             const closed = item.kind === 'sold' ? item.sold_today : null;
             const values = {
                 percent: closed ? numeric(closed.pnl_percent) : openPercent(p),
@@ -383,8 +493,14 @@ export class SchwabHoldings {
                     field === 'day_profit_loss' ? 'Today’s realized change from previous close or entry' : 'Today’s realized FIFO P/L';
             }
             cells.holding_days.textContent = item.days_over_year ? '>1y' : item.holding_days == null ? '' : String(item.holding_days);
-            const sold = numeric(item.sold_percent);
-            cells.sold_percent.textContent = sold == null || sold === 0 ? '' : sold < .5 ? '<1%' : Math.round(sold) + '%';
+            const sold = cells.sold_percent.querySelector('span');
+            const text = soldText(item);
+            if (sold.textContent !== text)
+                sold.textContent = text;
+            sold.classList.toggle('sold-today', !!p && !!item.sold_today);
+            sold.title = closed ? 'Last exit (ET)' : '';
+            emphasize(tag, item.ticker + ':open', !!p && !!nextTag);
+            emphasize(sold, item.ticker + ':exit', !!sold.textContent);
             const monitored = monitorsIntraday(item);
             const state = this.regular && (monitored || closed) ? this.states.symbols[item.symbol] : undefined;
             updateSymbolRow(row, monitored ? item.symbol : '', item.symbol === this.selected, state, this.attention, this.quoteWarnings[item.symbol]);
@@ -397,6 +513,10 @@ export class SchwabHoldings {
                 }
             }
         }
+        if (next < Infinity)
+            this.emphasisTimer = window.setTimeout(() => this.render(), Math.max(0, next - Date.now()));
+        if (this.preview && !detailKeys.has(this.preview))
+            this.setPreview('');
         for (const key of this.nodes.keys())
             if (!keep.has(key)) {
                 this.nodes.delete(key);

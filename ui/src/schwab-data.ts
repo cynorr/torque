@@ -36,7 +36,7 @@ export function flattenOrders(orders: Order[]) {
 const active = new Set(['WORKING', 'AWAITING_STOP_CONDITION', 'AWAITING_PARENT_ORDER', 'AWAITING_RELEASE_TIME', 'PENDING_ACTIVATION', 'QUEUED', 'PENDING_REPLACE', 'PENDING_CANCEL', 'PARTIALLY_FILLED', 'ACCEPTED', 'PENDING_ACKNOWLEDGEMENT']);
 export const activeOrders = (row: AccountRow) => flattenOrders(row.orders).filter(order => order.status != null && active.has(order.status) && order.symbol === row.ticker);
 const isEntry = (order: Order) => order.instruction === 'BUY' || order.instruction === 'SELL_SHORT';
-const isExit = (order: Order) => order.instruction === 'SELL' || order.instruction === 'BUY_TO_COVER';
+export const isExit = (order: Order) => order.instruction === 'SELL' || order.instruction === 'BUY_TO_COVER';
 export const entryOrders = (row: AccountRow) => activeOrders(row).filter(isEntry);
 const replaceable = new Set(['WORKING', 'AWAITING_STOP_CONDITION', 'QUEUED', 'ACCEPTED', 'PENDING_ACTIVATION', 'AWAITING_RELEASE_TIME']);
 export function editableStop(order: Order, editable = order.editable) {
@@ -68,7 +68,7 @@ export function holdingTag(row: AccountRow) {
     if (entryOrders(row).length) return row.position ? 'Add' : 'Entry';
     return row.position && row.is_new ? 'NEW' : '';
 }
-export type HoldingDetail = { key: string; kind: 'Buy' | 'Short' | 'Cover' | 'Sold' | 'Stop' | 'Entry'; date: string | null; days: number | null; qty: number; price: number | null; amount: number | null; pnlPercent: number | null; pnl: number | null; cancelId: string | null };
+export type HoldingDetail = { key: string; tradeId?: string; kind: 'Buy' | 'Short' | 'Cover' | 'Sold' | 'Stop' | 'Entry'; date: string | null; days: number | null; qty: number; price: number | null; amount: number | null; pnlPercent: number | null; pnl: number | null; cancelId: string | null };
 export function holdingDetails(row: AccountRow): HoldingDetail[] {
     const result: HoldingDetail[] = [];
     const addStop = (order: Order, cost: number | null, cancelId: string | null) => {
@@ -82,7 +82,7 @@ export function holdingDetails(row: AccountRow): HoldingDetail[] {
     for (const trade of row.trades ?? []) {
         const sold = trade.side === 'SELL' || trade.side === 'BUY_TO_COVER';
         const kind = { BUY: 'Buy', SELL: 'Sold', SELL_SHORT: 'Short', BUY_TO_COVER: 'Cover' } as const;
-        result.push({ key: 'trade-' + trade.order_id, kind: kind[trade.side], date: trade.date,
+        result.push({ tradeId: trade.order_id, key: 'trade-' + trade.order_id, kind: kind[trade.side], date: trade.date,
             days: sold ? trade.holding_days : null, qty: Number(trade.quantity), price: numeric(trade.price),
             amount: numeric(trade.amount), pnlPercent: sold ? numeric(trade.pnl_percent) : null,
             pnl: sold ? numeric(trade.pnl) : null, cancelId: null });

@@ -34,6 +34,8 @@ export function tradeHealth(state: SchwabState | null, connected: boolean, now: 
     return 'Live';
 }
 
+export type TodayFill = ReturnType<typeof todayFills>[number];
+
 function span(text: string, className = '') {
     const node = document.createElement('span');
     node.textContent = text;
@@ -46,7 +48,7 @@ function side(instruction?: string | null) {
     return span(name, name === 'Buy' || name === 'Cover' ? 'fill-buy' : 'fill-sell');
 }
 
-function fillRow({ order, legs, qty, amount, price }: ReturnType<typeof todayFills>[number]) {
+function fillRow({ order, legs, qty, amount, price }: TodayFill) {
     const multi = legs.length > 1;
     const row = document.createElement(multi ? 'details' : 'div');
     row.dataset.order = order.order_id ?? '';
@@ -72,6 +74,7 @@ const finalStates = new Set(['Canceled', 'Rejected', 'Expired', 'Filled']);
 export class TradeFeedback {
     private state: SchwabState | null = null;
     private day = '';
+    today: TodayFill[] = [];
     private fills = '';
     private cards = new Map<string, { node: HTMLElement; timer: number; notice: TradeNotice }>();
 
@@ -119,7 +122,7 @@ export class TradeFeedback {
         this.day = dayKey(Date.now() / 1000);
         const updated = this.state?.orders_updated_at;
         const ready = updated && dayKey(Date.parse(updated) / 1000) === this.day;
-        const rows = todayFills(this.state?.orders ?? [], this.day);
+        const rows = this.today = todayFills(this.state?.orders ?? [], this.day);
         const signature = ready ? JSON.stringify(rows.map(r => [r.order.order_id, r.legs])) : 'loading';
         if (signature === this.fills) return;
         this.fills = signature;

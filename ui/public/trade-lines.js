@@ -10,9 +10,57 @@ export class TradeLines {
     suppressed = false;
     selected = '';
     requestUpdate = () => { };
-    renderer = horizontalLines(() => [...this.lines.values()].map(({ value }) => ({
-        y: this.coordinate(value), color: value.color, dash: value.draft ? 'trade' : undefined, selected: value.key === this.selected,
-    })));
+    history = [];
+    axisRenderer = { draw: target => {
+            if (!this.history.length)
+                return;
+            target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+                const { fontSize, fontFamily } = this.panel.chart.options().layout;
+                const height = fontSize + 6;
+                ctx.save();
+                ctx.font = `${fontSize}px ${fontFamily}`;
+                ctx.textBaseline = 'middle';
+                const occupied = this.panel.tradePrices.map(price => this.panel.candles.priceToCoordinate(price)).filter(y => y != null);
+                for (const line of this.history) {
+                    const y = this.coordinate(line);
+                    if (y == null || y < 0 || y > mediaSize.height)
+                        continue;
+                    if (occupied.some(other => Math.abs(y - other) < height))
+                        continue;
+                    occupied.push(y);
+                    const label = line.price.toFixed(this.panel.precision);
+                    const width = Math.min(mediaSize.width, Math.ceil(ctx.measureText(label).width) + 16);
+                    ctx.save();
+                    ctx.translate(0, Math.round(y - height / 2));
+                    ctx.beginPath();
+                    ctx.roundRect(0, 0, width, height, [0, 2, 2, 0]);
+                    ctx.clip();
+                    ctx.fillStyle = line.color;
+                    ctx.fillRect(0, 0, width, height);
+                    ctx.strokeStyle = 'rgba(0,0,0,.16)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    for (let x = -height; x < width; x += 7) {
+                        ctx.moveTo(x, height);
+                        ctx.lineTo(x + height, 0);
+                    }
+                    ctx.stroke();
+                    ctx.fillStyle = '#fff';
+                    ctx.fillText(label, 10, height / 2, width - 12);
+                    ctx.restore();
+                }
+                ctx.restore();
+            });
+        } };
+    // Above the scale ticks, below native working-order labels.
+    axisView = { zOrder: () => 'normal', renderer: () => this.axisRenderer };
+    priceAxisPaneViews() { return [this.axisView]; }
+    renderer = horizontalLines(() => [
+        ...this.history.map(line => ({ y: this.coordinate(line), color: line.preview ? line.color : line.color + '99' })),
+        ...[...this.lines.values()].map(({ value }) => ({
+            y: this.coordinate(value), color: value.color, dash: value.draft ? 'trade' : undefined, selected: value.key === this.selected,
+        })),
+    ]);
     view = { zOrder: () => 'bottom', renderer: () => this.renderer };
     constructor(panel, change, select, dragging) {
         this.panel = panel;
@@ -88,7 +136,8 @@ export class TradeLines {
         return line ? { externalId: 'trade-' + line.key, zOrder: 'bottom', cursorStyle: 'ns-resize', distance: Math.abs(y - this.coordinate(line)) } : null;
     }
     stop(event) { event.preventDefault(); event.stopImmediatePropagation(); this.suppressed = true; }
-    update(values, selected = '') {
+    update(values, selected = '', history = []) {
+        this.history = this.panel.comparing ? [] : history;
         if (this.panel.comparing)
             values = [];
         this.selected = selected;

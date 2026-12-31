@@ -63,6 +63,7 @@ const finalStates = new Set(['Canceled', 'Rejected', 'Expired', 'Filled']);
 export class TradeFeedback {
     state = null;
     day = '';
+    today = [];
     fills = '';
     cards = new Map();
     constructor() {
@@ -111,7 +112,7 @@ export class TradeFeedback {
         this.day = dayKey(Date.now() / 1000);
         const updated = this.state?.orders_updated_at;
         const ready = updated && dayKey(Date.parse(updated) / 1000) === this.day;
-        const rows = todayFills(this.state?.orders ?? [], this.day);
+        const rows = this.today = todayFills(this.state?.orders ?? [], this.day);
         const signature = ready ? JSON.stringify(rows.map(r => [r.order.order_id, r.legs])) : 'loading';
         if (signature === this.fills)
             return;

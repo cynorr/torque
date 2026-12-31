@@ -77,7 +77,8 @@ const alerts = new AlertController([daily, intraday], panel => {
     watchlist.render();
     schwab.render();
 });
-trade.onLineSelect = () => alerts.choose('');
+trade.onEditing = active => alerts.setTradeEditing(active);
+schwab.onPreview = id => trade.previewFill(id);
 function toggleAutoPause(next) { void alerts.toggleAutoPause(next); }
 function showConnection() {
     warningCapsule($('connection-warning'), appDisconnected ? 'App disconnected' :
@@ -152,10 +153,10 @@ function applyList(data, preview = false) {
         schwab.selected = '';
         ++epoch;
     }
-    trade.update(preview ? null : data.schwab ?? null);
     feedback.update(preview ? null : data.schwab ?? null, streamReady());
+    trade.update(preview ? null : data.schwab ?? null, feedback.today);
     watchlist.quoteWarnings = schwab.quoteWarnings = appDisconnected ? {} : data.quote_warnings ?? {};
-    schwab.update(data.schwab ?? null, data.current_regular_session === true, data.intraday);
+    schwab.update(data.schwab ?? null, data.current_regular_session === true, data.intraday, preview ? undefined : feedback.today);
     if (reviewState) {
         $('workspace-error').textContent = '';
         $('simulation').hidden = true;
@@ -550,6 +551,7 @@ function connect() {
     current.onclose = () => {
         if (socket !== current)
             return;
+        schwab.emphasis.reconnect();
         history.stopPreload();
         for (const mode of modes)
             if (mode !== appMode)

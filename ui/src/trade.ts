@@ -1,6 +1,7 @@
 import type { Panel } from './chart.js';
 import { $, dayKey, type Row, type View } from './types.js';
-import { SPREAD_WARNING_PERCENT, isExit, numeric, editableStop, activeOrders, flattenOrders, pendingBreakout, type SchwabState, type Order } from './schwab-data.js';
+import { colorProfit, formatted } from './schwab-holdings.js';
+import { stopPnl, SPREAD_WARNING_PERCENT, isExit, numeric, editableStop, activeOrders, flattenOrders, pendingBreakout, type SchwabState, type Order } from './schwab-data.js';
 import { palette } from './palette.js';
 import { TradeLines, type FillLine, type TradeLine } from './trade-lines.js';
 import { warningCapsule } from './warnings.js';
@@ -619,6 +620,13 @@ export class TradeController {
         $('trade-risk').textContent = active && distance != null && qty != null ? `Risk ${(distance / reference! * 100).toFixed(2)}% · ${Math.round(distance * qty).toLocaleString('en-US')}` : '';
         $('trade-exit').textContent = entering && !this.bracket ? 'Market' : managing && !chooseStop && reference != null
             ? `${short ? 'Cover' : 'Sell'} · ${reduce ? 'Market' : reference.toFixed(2)}` : '';
+        const preview = positionStop && held && !chooseStop && qty != null && stop != null && stop > 0
+            ? stopPnl(stop, numeric(this.row()?.position?.average_price), qty, short) : null;
+        const percent = document.getElementById('trade-pnl-percent')!, amount = document.getElementById('trade-pnl')!;
+        percent.textContent = formatted(preview?.pnlPercent ?? null, true, 2);
+        amount.textContent = formatted(preview?.pnl ?? null);
+        colorProfit(percent, percent.textContent);
+        colorProfit(amount, amount.textContent);
         const invalidStop = (positionStop || breakout || entry) && !this.stopValid(String(stop ?? ''), short);
         const invalidTrigger = (breakout || entry) && !this.stopValid(String(reference ?? ''), !short);
         const health = snapshot.health;

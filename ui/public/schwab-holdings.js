@@ -104,16 +104,16 @@ const detailFields = {
     pnl: 'open_profit_loss', price: 'change_percent',
 };
 const integer = (value) => value?.toLocaleString('en-US', { maximumFractionDigits: 0 }) ?? '';
-export function formatted(value, percent = false) {
+export function formatted(value, percent = false, percentDigits = 1) {
     if (value == null)
         return '';
     if (!percent && Math.abs(value) < 0.5)
         return '0';
-    const digits = percent ? 1 : 0;
+    const digits = percent ? percentDigits : 0;
     const text = value.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
     return (value > 0 ? '+' : '') + text + (percent ? '%' : '');
 }
-function colorProfit(cell, text) {
+export function colorProfit(cell, text) {
     cell.classList.toggle('positive', text.startsWith('+'));
     cell.classList.toggle('negative', text.startsWith('-'));
 }

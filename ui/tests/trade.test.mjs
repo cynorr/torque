@@ -647,11 +647,16 @@ test('short BE, ATR, EMA and cover use signed positions and independent Stop tim
     node('stop').onclick();
     assert.deepEqual(panels[0].tradePrices,[101.6]);
     assert.equal(node('trade-exit').textContent,'Cover · 101.60');
+    assert.equal(node('trade-pnl-percent').textContent,'+1.36%');
+    assert.equal(node('trade-pnl').textContent,'+32');
+    assert.ok(node('trade-pnl').classList.contains('positive'));
     node('ema20').onclick();
     assert.equal(node('close30').attributes['aria-pressed'],'true');
     node('be').onclick();
     assert.equal(node('gtc').attributes['aria-pressed'],'true');
     assert.deepEqual(panels[0].tradePrices,[103]);
+    assert.equal(node('trade-pnl').textContent,'0');
+    assert.equal(node('trade-pnl-percent').textContent,'0.00%');
     assert.deepEqual(writes,[]);
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes[0].body,{symbol:'XYZ',qty:23,price:'103.00',timing:'gtc',position:-23});
@@ -662,13 +667,20 @@ test('short BE, ATR, EMA and cover use signed positions and independent Stop tim
 });
 
 test('multiple Stops require choosing a specific line, never consolidate implicitly', async () => {
-    const {node,controller,state,writes,panels,drag} = await ticket();
+    const {node,controller,state,writes,panels,pointer} = await ticket();
     const orders=[{...state.orders[0],quantity:'10'},{...state.orders[0],order_id:'stop-2',quantity:'13',stop_price:'82'}];
     controller.update({...state,orders,rows:[{...state.rows[0],orders,position:{quantity:'23',average_price:'91'}}]});
     node('stop').onclick();
     assert.equal(node('be').disabled,true);
     assert.equal(node('trade-submit').disabled,true);
-    drag(panels[0],82,0); node('be').onclick();
+    assert.equal(node('trade-pnl').textContent,'');
+    pointer(panels[0],'pointerdown',136);
+    pointer(panels[0],'pointermove',126);
+    assert.equal(node('trade-pnl-percent').textContent,'-4.40%');
+    assert.equal(node('trade-pnl').textContent,'-52');
+    pointer(panels[0],'pointerup',126);
+    assert.ok(node('trade-pnl').classList.contains('negative'));
+    node('be').onclick();
     assert.deepEqual(panels[1].tradePrices,[80,91]);
     node('trade-submit').onclick(); await settle();
     assert.deepEqual(writes,[{path:'/v1/trade/orders/stop-2/stop',method:'PUT',body:{new_stop:'91.00',qty:13,timing:'gtc'}}]);

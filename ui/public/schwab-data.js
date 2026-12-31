@@ -56,16 +56,20 @@ export function holdingTag(row) {
         return row.position ? 'Add' : 'Entry';
     return row.position && row.is_new ? 'NEW' : '';
 }
+export function stopPnl(price, cost, qty, short) {
+    if (price == null || cost == null || cost <= 0)
+        return { pnlPercent: null, pnl: null };
+    const difference = short ? cost - price : price - cost;
+    return { pnlPercent: difference / cost * 100, pnl: qty * difference };
+}
 export function holdingDetails(row) {
     const result = [];
     const addStop = (order, cost, cancelId) => {
         const qty = numeric(order.quantity), price = numeric(order.stop_price);
         if (qty == null)
             return;
-        const difference = price != null && cost != null && cost > 0 ? (price - cost) * (order.instruction === 'BUY_TO_COVER' ? -1 : 1) : null;
         result.push({ key: 'stop-' + order.order_id, kind: 'Stop', date: null, days: null, qty, price,
-            amount: price != null ? qty * price : null, pnlPercent: difference != null ? difference / cost * 100 : null,
-            pnl: difference != null ? qty * difference : null, cancelId });
+            amount: price != null ? qty * price : null, ...stopPnl(price, cost, qty, order.instruction === 'BUY_TO_COVER'), cancelId });
     };
     for (const trade of row.trades ?? []) {
         const sold = trade.side === 'SELL' || trade.side === 'BUY_TO_COVER';

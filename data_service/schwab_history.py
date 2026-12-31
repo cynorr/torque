@@ -100,7 +100,7 @@ def order_fills(orders):
         if not oid or oid in seen:
             continue
         seen.add(oid)
-        if (order.get('asset_type') not in HOLDINGS_ASSET_TYPES or order['status'] != 'FILLED'
+        if (not order['supported_asset'] or order['status'] != 'FILLED'
                 or order['instruction'] not in ('BUY', 'SELL', 'SELL_SHORT', 'BUY_TO_COVER') or not order['symbol']):
             continue
         for execution in order['executions']:

@@ -205,7 +205,7 @@ export class TradeController {
                 this.reset(this.mode === mode ? null : mode);
                 if (this.mode === 'stop') {
                     const stops = this.positionStops();
-                    if (stops.length === 1 && this.canSendStop(stops[0]))
+                    if (stops.length === 1 && editableStop(stops[0]))
                         this.selectOrder(stops[0]);
                     if (!stops.length) {
                         this.level = 'atr';
@@ -527,11 +527,7 @@ export class TradeController {
     }
     selected(orders = this.orders()) {
         const order = this.selectedOrder ? orders.find(order => order.order_id === this.selectedOrder) : undefined;
-        return { entry: order ? pendingBreakout(order) : null, stop: order && this.canSendStop(order) ? order : undefined };
-    }
-    canSendStop(order) {
-        const protective = order.parent_order_id != null && order.session === 'NORMAL' && order.asset_type === 'EQUITY';
-        return editableStop(order, protective || order.editable);
+        return { entry: order ? pendingBreakout(order) : null, stop: order && editableStop(order) ? order : undefined };
     }
     orderPrice(order) { return this.previews.get(order.order_id ?? '') ?? order.stop_price ?? ''; }
     replacingEntry(entry) {
@@ -791,7 +787,7 @@ export class TradeController {
                 const price = Number(editing ? this.orderPrice(order) : order.stop_price);
                 const replacing = this.replacements.has(key);
                 values.push({ key, price, color: tradeColor(order.instruction),
-                    editable: (entryLines.has(key) || this.canSendStop(order)) && !this.busy && !replacing,
+                    editable: (entryLines.has(key) || editableStop(order)) && !this.busy && !replacing,
                     draft: price !== Number(order.stop_price) && !replacing && !(editing && entryReplacing), order });
             }
         if (marketBuy || marketSell) {

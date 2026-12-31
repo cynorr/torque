@@ -25,7 +25,7 @@ ACTIVE = {'WORKING', 'AWAITING_STOP_CONDITION', 'AWAITING_PARENT_ORDER',
           'PARTIALLY_FILLED', 'ACCEPTED', 'PENDING_ACKNOWLEDGEMENT'}
 
 
-ENTRY = ('BUY', 'SELL_SHORT')
+ENTRY = broker.ENTRY
 EXIT = ('SELL', 'BUY_TO_COVER')
 Timing = Literal['gtc', 'close30']
 
@@ -78,7 +78,7 @@ def position_stops(orders, symbol, short=False):
     entries = {o['order_id'] for o in flat if o['instruction'] in ENTRY and o['status'] in ACTIVE}
     return [o for o in flat if o['symbol'] == symbol and o['instruction'] == ('BUY_TO_COVER' if short else 'SELL')
             and o['order_type'] == 'STOP' and o['strategy_type'] == 'SINGLE'
-            and o.get('session') == 'NORMAL' and o['status'] in ACTIVE
+            and o['supported_asset'] and o.get('session') == 'NORMAL' and o['status'] in ACTIVE
             and o['status'] != 'AWAITING_PARENT_ORDER' and o['parent_order_id'] not in entries]
 
 
@@ -103,7 +103,7 @@ def portfolio(positions, orders, day):
             continue
         if oid is not None:
             seen.add(oid)
-        if (asset_type := order.get('asset_type')) is not None and asset_type not in broker.HOLDINGS_ASSET_TYPES:
+        if not order['supported_asset']:
             continue
         if order['status'] in ACTIVE:
             row(symbol)['orders'].append(order)
@@ -181,7 +181,7 @@ def day_orders(runtime, day):
     seen = set()
     for order in broker.flatten_orders(state.orders):
         oid = order['order_id']
-        if order['asset_type'] not in broker.HOLDINGS_ASSET_TYPES or (oid and oid in seen):
+        if not order['supported_asset'] or (oid and oid in seen):
             continue
         seen.add(oid)
         if order['executions'] or broker.positive(order['filled_quantity']) or order['status'] == 'FILLED':
@@ -479,11 +479,6 @@ class SchwabService:
         return {'duration': 'DAY', 'release_time': (
             datetime.fromtimestamp(release, timezone.utc).isoformat().replace('+00:00', 'Z') if now < release else None)}
 
-    def released_child(self, order_id):
-        return any(o['instruction'] in ENTRY and o['strategy_type'] == 'TRIGGER' and o['status'] == 'FILLED'
-                   and any(child['order_id'] == order_id for child in o['child_orders'])
-                   for o in broker.flatten_orders(self.runtime.state.orders))
-
     async def cancel_orders(self, orders, completed, *, entry_child_id=None):
         for order in orders:
             if not order['order_id'] or not order['cancelable']:
@@ -539,7 +534,7 @@ class SchwabService:
                                                               'duration', 'release_time'))):
                         raise broker.conflict('Stop changed. Check Schwab.')
                     replacement = await gateway.replace_equity_stop(
-                        oid, price, int(remaining), short=short, released_child=self.released_child(oid), source_order=raw)
+                        oid, price, int(remaining), short=short, released_child=stop['released_child'], source_order=raw)
                     resized = True
                 else:
                     raise broker.conflict('Adjust the individual Stops before reducing')
@@ -589,7 +584,7 @@ class SchwabService:
         if stops:
             oid = stops[0]['order_id']
             return await self.runtime.trading.replace_equity_stop(
-                oid, price, int(qty), released_child=self.released_child(oid), **settings)
+                oid, price, int(qty), released_child=stops[0]['released_child'], **settings)
         return await self.runtime.trading.place_stop(data.symbol, int(qty), price, short=short, **settings)
 
     async def pending_breakout(self, parent_id):
@@ -697,8 +692,8 @@ class SchwabService:
             raw = await self.runtime.rest.order(order_id)
             order = broker.map_order(raw)
             held, stops = await self.account_orders(order['symbol'])
-            if (order['order_id'] != order_id or order['status'] not in broker.STOP_REPLACE_STATUSES
-                    or not any(o['order_id'] == order_id for o in stops)):
+            stop = next((o for o in stops if o['order_id'] == order_id), None)
+            if not stop or order['order_id'] != order_id or order['status'] not in broker.STOP_REPLACE_STATUSES:
                 raise broker.conflict('Stop no longer belongs to this position')
             qty = data.qty if data.qty is not None else broker.positive(order['quantity'])
             reserved = sum(Decimal(o['quantity']) for o in stops if o['order_id'] != order_id)
@@ -706,7 +701,7 @@ class SchwabService:
                 raise broker.conflict('Stop quantity exceeds unreserved holding')
             await self.validate_stop(order['symbol'], data.new_stop, held < 0)
             return await gateway.replace_equity_stop(
-                order_id, data.new_stop, data.qty, short=held < 0, released_child=self.released_child(order_id),
+                order_id, data.new_stop, data.qty, short=held < 0, released_child=stop['released_child'],
                 source_order=raw, **self.stop_timing(order['symbol'], data.timing))
         if operation == 'cancel':
             return await gateway.cancel_order(order_id)

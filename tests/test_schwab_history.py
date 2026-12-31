@@ -105,7 +105,7 @@ def test_transaction_scope_discards_no_order_id_options_short_and_invalid_record
 
 
 def test_day_boundary_gives_orders_today_and_transactions_exclusive_ownership_tomorrow():
-    orders = [{'order_id': '1', 'parent_order_id': None, 'symbol': 'XYZ', 'asset_type': 'EQUITY',
+    orders = [{'order_id': '1', 'parent_order_id': None, 'symbol': 'XYZ', 'supported_asset': True,
                'status': 'FILLED', 'instruction': 'BUY', 'child_orders': [],
                'executions': [{'time': '2026-11-18T15:00:00Z', 'quantity': '100', 'price': '12'}]}]
     history = [fill(1, 'BUY', 100, 11)]

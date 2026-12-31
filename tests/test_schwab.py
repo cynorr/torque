@@ -22,7 +22,7 @@ from data_service.workbench import Workbench
 from data_service.workspace import Workspace
 from test_scan_integration import app_data, mock_data, FakeBroker
 from test_list_rules import real_data, saved_real_workspace
-from test_schwab_backend import Broker, MemoryStore as AuthStore
+from test_schwab_backend import Broker, MemoryStore as AuthStore, raw_order
 
 
 class TradeTestBroker(FakeBroker):
@@ -40,7 +40,7 @@ def order(oid='1', symbol='XYZ', side='SELL', status='FILLED', day='2026-10-26T1
            'instruction': side, 'status': status, 'order_type': 'STOP', 'strategy_type': 'SINGLE',
            'quantity': '10', 'filled_quantity': '10', 'stop_price': '9', 'editable': True,
            'cancelable': False, 'executions': [{'quantity': '10', 'price': '11', 'time': day}], 'child_orders': []}
-    return {**row, **changes}
+    return {**row, 'supported_asset': True, **changes}
 
 
 def position(symbol='XYZ'):
@@ -82,7 +82,10 @@ def test_sold_tail_uses_latest_execution_across_orders_then_ticker():
 def test_sold_today_keeps_original_filled_and_new_york_date_scope():
     assert portfolio([], [order(status='CANCELED')], '2026-10-26') == []
     assert portfolio([], [order(day='2026-10-27T01:00:00Z')], '2026-10-26')[0]['kind'] == 'sold'
-    assert portfolio([], [order(asset_type='OPTION')], '2026-10-26') == []
+    for asset in ('OPTION', None):
+        raw = raw_order()
+        raw['orderLegCollection'][0]['instrument']['assetType'] = asset
+        assert portfolio([], [broker.map_order(raw)], '2026-10-26') == []
     rows = portfolio([], [order(status='WORKING', side='BUY', executions=[])], '2026-10-26')
     assert rows[0]['kind'] == 'entry'
 

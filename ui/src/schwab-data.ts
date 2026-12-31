@@ -6,6 +6,7 @@ export type Order = {
     instruction: string | null; order_type: string | null; strategy_type: string | null; status: string | null;
     quantity: string | null; filled_quantity?: string | null; stop_price: string | null;
     duration: string | null; session: string | null; entered_at: string | null; release_time: string | null;
+    supported_asset: boolean; released_child: boolean;
     editable: boolean | null; cancelable: boolean | null; executions: Execution[]; child_orders: Order[];
 };
 export type Position = { symbol: string; asset_type: string; quantity: string; average_price: string | null; market_value: string | null; open_profit_loss: string | null; day_profit_loss: string | null; day_profit_loss_percent: string | null };
@@ -40,17 +41,19 @@ const isEntry = (order: Order) => order.instruction === 'BUY' || order.instructi
 export const isExit = (order: Order) => order.instruction === 'SELL' || order.instruction === 'BUY_TO_COVER';
 export const entryOrders = (row: AccountRow) => activeOrders(row).filter(isEntry);
 const replaceable = new Set(['WORKING', 'AWAITING_STOP_CONDITION', 'QUEUED', 'ACCEPTED', 'PENDING_ACTIVATION', 'AWAITING_RELEASE_TIME']);
-export function editableStop(order: Order, editable = order.editable) {
-    return !!order.order_id && (editable === true || ['PENDING_ACTIVATION', 'AWAITING_RELEASE_TIME'].includes(order.status ?? '')) && !Number(order.filled_quantity) && isExit(order) && order.order_type === 'STOP' && order.strategy_type === 'SINGLE' && !order.child_orders.length && replaceable.has(order.status ?? '');
+const standardStop = (order: Order) => order.supported_asset && order.session === 'NORMAL' && order.order_type === 'STOP';
+export function editableStop(order: Order) {
+    return !!order.order_id && standardStop(order) && isExit(order) && order.strategy_type === 'SINGLE' &&
+        !order.child_orders.length && !Number(order.filled_quantity) && replaceable.has(order.status ?? '') &&
+        (order.editable === true || order.released_child || ['PENDING_ACTIVATION', 'AWAITING_RELEASE_TIME'].includes(order.status ?? ''));
 }
 export function pendingBreakout(parent: Order) {
     const children = parent.child_orders.filter(order => active.has(order.status ?? ''));
     const [child] = children, qty = numeric(parent.quantity);
-    const equityStop = (order: Order) => order.order_type === 'STOP' && order.asset_type === 'EQUITY' &&
-        order.session === 'NORMAL' && (numeric(order.stop_price) ?? 0) > 0;
-    if (parent.order_id && !Number(parent.filled_quantity) && equityStop(parent) && isEntry(parent) && parent.strategy_type === 'TRIGGER' &&
+    const pricedStop = (order: Order) => standardStop(order) && (numeric(order.stop_price) ?? 0) > 0;
+    if (parent.order_id && !Number(parent.filled_quantity) && pricedStop(parent) && isEntry(parent) && parent.strategy_type === 'TRIGGER' &&
         replaceable.has(parent.status ?? '') && qty != null && qty > 0 &&
-        Number.isSafeInteger(qty) && children.length === 1 && equityStop(child) && child.instruction === (parent.instruction === 'BUY' ? 'SELL' : 'BUY_TO_COVER') &&
+        Number.isSafeInteger(qty) && children.length === 1 && pricedStop(child) && child.instruction === (parent.instruction === 'BUY' ? 'SELL' : 'BUY_TO_COVER') &&
         child.strategy_type === 'SINGLE' && child.status === 'AWAITING_PARENT_ORDER' && !child.child_orders.length &&
         child.symbol === parent.symbol && numeric(child.quantity) === qty) return { parent, child };
     return null;

@@ -665,6 +665,7 @@ class SchwabStream:
 
 
 # 06 Runtime Cache ------------------------------------------------------------
+ENTRY = ("BUY", "SELL_SHORT")
 HOLDINGS_ASSET_TYPES = ("EQUITY", "ETF", "COLLECTIVE_INVESTMENT")
 
 ACCOUNT_FIELDS = {
@@ -712,12 +713,16 @@ def map_account(raw: dict, updated_at: str) -> tuple[dict, list]:
     return mapped, positions
 
 
-def map_order(raw: dict, parent_id: str | None = None) -> dict:
+def map_order(raw: dict, parent_id: str | None = None, released_child: bool = False) -> dict:
     legs = raw.get("orderLegCollection", [])
     leg = legs[0] if legs else {}
     order_id = str(raw["orderId"]) if raw.get("orderId") is not None else None
+    asset_type = leg.get("instrument", {}).get("assetType")
+    supported = asset_type in HOLDINGS_ASSET_TYPES
+    releases_children = (leg.get("instruction") in ENTRY and raw.get("orderStrategyType") == "TRIGGER"
+                         and raw.get("status") == "FILLED")
     executions = []
-    if leg.get("instrument", {}).get("assetType") in HOLDINGS_ASSET_TYPES:
+    if supported:
         for activity in raw.get("orderActivityCollection", []):
             if (
                 activity.get("activityType") != "EXECUTION"
@@ -742,7 +747,9 @@ def map_order(raw: dict, parent_id: str | None = None) -> dict:
         "parent_order_id": parent_id,
         "symbol": leg.get("instrument", {}).get("symbol"),
         "instruction": leg.get("instruction"),
-        "asset_type": leg.get("instrument", {}).get("assetType"),
+        "asset_type": asset_type,
+        "supported_asset": supported,
+        "released_child": released_child,
         "editable": raw.get("editable"),
         "order_type": raw.get("orderType"),
         "strategy_type": raw.get("orderStrategyType"),
@@ -757,7 +764,7 @@ def map_order(raw: dict, parent_id: str | None = None) -> dict:
         "entered_at": raw.get("enteredTime"),
         "executions": executions,
         "child_orders": [
-            map_order(child, order_id) for child in raw.get("childOrderStrategies", [])
+            map_order(child, order_id, releases_children) for child in raw.get("childOrderStrategies", [])
         ],
     }
 
@@ -850,7 +857,12 @@ class Runtime:
         else:
             orders = await self.rest.orders()
             previous, before = self.state.orders_updated_at, self.state.orders
-            self.state.orders = [map_order(order) for order in orders]
+            mapped = [map_order(order) for order in orders]
+            # A released child can also appear as a standalone copy in the same response.
+            released = {o["order_id"] for o in flatten_orders(mapped) if o["released_child"] and o["order_id"]}
+            for order in mapped:
+                order["released_child"] = order["order_id"] in released
+            self.state.orders = mapped
             self.state.orders_updated_at = utc_now()
             self.check_recent_fills(previous, before)
         self.events.publish("snapshot_updated", self.snapshot())
@@ -1009,7 +1021,7 @@ class Runtime:
         except (KeyError, TypeError, ValueError):
             return
         order = next((o for o in flatten_orders(self.state.orders) if o["order_id"] == order_id), None)
-        if order and order["asset_type"] not in HOLDINGS_ASSET_TYPES:
+        if order and not order["supported_asset"]:
             return
         symbol = order["symbol"] if order else find_nested(payload, "Symbol")
         self.notify_fill(order_id, symbol, datetime.fromtimestamp(occurred, UTC).isoformat().replace("+00:00", "Z"))
@@ -1459,15 +1471,8 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     async def single_order(order_id: str):
         order_id = order_id_value(order_id)
         raw = await runtime.rest.order(order_id)
-        parent = next(
-            (
-                o["parent_order_id"]
-                for o in flatten_orders(runtime.state.orders)
-                if o["order_id"] == order_id
-            ),
-            None,
-        )
-        return map_order(raw, parent)
+        known = next((o for o in flatten_orders(runtime.state.orders) if o["order_id"] == order_id), None)
+        return map_order(raw, known["parent_order_id"], known["released_child"]) if known else map_order(raw)
 
     @app.put("/api/v1/orders/{order_id}/stop")
     async def replace_stop(order_id: str, request: ReplaceRequest):

@@ -18,8 +18,16 @@ test('native P/L percentage does not use the chart price; sold rows stay at the 
     assert.equal(openPercent({quantity:'10', average_price:null, open_profit_loss:'10'}), null);
     const rows = [{ticker:'ZZZ',symbol:'ZZZ.US',kind:'sold'}, {ticker:'AAA',symbol:'AAA.US',kind:'holding'}, {ticker:'BBB',symbol:'BBB.US',kind:'entry'}];
     assert.deepEqual(orderedAccountRows(rows, 'symbol', {enabled:false,symbols:{}}).map(r => r.kind), ['entry','holding','sold']);
-    assert.equal(editableStop({order_id:'1',editable:true,instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',child_orders:[],status:'AWAITING_PARENT_ORDER'}), false);
-    for (const editable of [true,false]) assert.equal(editableStop({order_id:'1',editable,instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',child_orders:[],status:'PENDING_ACTIVATION'}),true);
+});
+test('only supported NORMAL stops get edit exceptions, and a parent ID alone is insufficient', () => {
+    const stop = {order_id:'1',parent_order_id:'2',supported_asset:true,session:'NORMAL',editable:false,
+        instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',child_orders:[],status:'WORKING'};
+    assert.equal(editableStop(stop),false);
+    assert.equal(editableStop({...stop,released_child:true}),true);
+    assert.equal(editableStop({...stop,editable:true,status:'AWAITING_PARENT_ORDER'}),false);
+    for (const editable of [true,false]) assert.equal(editableStop({...stop,editable,status:'PENDING_ACTIVATION'}),true);
+    assert.equal(editableStop({...stop,editable:true,supported_asset:false}),false);
+    assert.equal(editableStop({...stop,released_child:true,session:'SEAMLESS'}),false);
 });
 test('quantity slots start at one and end at the exact maximum', () => {
     for (const [max,step,expected] of [[30,10,[1,10,20,30]], [23,5,[1,5,10,15,20,23]], [3,1,[1,2,3]], [1,5,[1]]]) {
@@ -102,7 +110,7 @@ async function ticket() {
                 removePriceLine(axis) { axes.splice(axes.indexOf(axis),1); }},
         };
     });
-    const stop = {symbol:'XYZ',order_id:'stop-1',stop_price:'80',quantity:'23',editable:true,instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',child_orders:[],status:'WORKING'};
+    const stop = {symbol:'XYZ',order_id:'stop-1',supported_asset:true,session:'NORMAL',stop_price:'80',quantity:'23',editable:true,instruction:'SELL',order_type:'STOP',strategy_type:'SINGLE',child_orders:[],status:'WORKING'};
     const state = {rows:[{symbol:'XYZ.US',ticker:'XYZ',position:{quantity:'23'},orders:[stop]}],orders:[stop],health:{account_initialized:true,orders_initialized:true,auth_status:'valid',schwab_rest:'connected',schwab_stream:'connected'},limits:{buy_amount:'45000',loss:'2000',stop_ratio:'.15'}};
     const notices = [];
     const controller = new TradeController(panels, ()=>'monitor', notice => notices.push(notice));
@@ -406,7 +414,7 @@ test('clicking an existing Stop loads its quantity and supports a quantity-only 
 });
 test('dragging an existing stop switches Send to one explicit replacement without a new order', async () => {
     const {node,panels,drag,writes,controller,state}=await ticket();
-    const protection={...state.orders[0],parent_order_id:'parent',session:'NORMAL',asset_type:'EQUITY',editable:false};
+    const protection={...state.orders[0],parent_order_id:'parent',released_child:true,editable:false};
     controller.update({...state,orders:[protection],rows:[{...state.rows[0],orders:[protection]}]});
     node('long').onclick(); drag(panels[0],80,-10);
     assert.equal(writes.length,0);
@@ -425,7 +433,7 @@ test('dragging an existing stop switches Send to one explicit replacement withou
 test('either line of a pending Buy Stop can be edited and Send keeps only the changed legs', async () => {
     const {node,panels,drag,writes,controller,state}=await ticket();
     const child={...state.orders[0],order_id:'child',parent_order_id:'parent',stop_price:'90',
-        status:'AWAITING_PARENT_ORDER',session:'NORMAL',asset_type:'EQUITY',editable:false};
+        status:'AWAITING_PARENT_ORDER',editable:false};
     const replaced={...child,order_id:'old-child',status:'REPLACED',stop_price:'86'};
     const parent={...child,order_id:'parent',parent_order_id:null,stop_price:'106',child_orders:[replaced,child],
         instruction:'BUY',strategy_type:'TRIGGER',status:'WORKING'};
@@ -691,7 +699,7 @@ test('switching symbols, stale positions and unknown writes cannot replay market
 test('pending short leg edits use buy_stop for cover and preserve the selected parent', async () => {
     const {node,controller,state,writes,panels,drag} = await ticket();
     const child={...state.orders[0],order_id:'child',parent_order_id:'parent',stop_price:'103',instruction:'BUY_TO_COVER',
-        status:'AWAITING_PARENT_ORDER',session:'NORMAL',asset_type:'EQUITY',editable:false};
+        status:'AWAITING_PARENT_ORDER',editable:false};
     const parent={...child,order_id:'parent',parent_order_id:null,stop_price:'95',child_orders:[child],
         instruction:'SELL_SHORT',strategy_type:'TRIGGER',status:'WORKING'};
     controller.update({...state,orders:[parent],rows:[{...state.rows[0],position:null,orders:[parent]}]});
@@ -705,14 +713,11 @@ test('pending short leg edits use buy_stop for cover and preserve the selected p
 
 test('Fills uses NY executions, includes canceled partials and counts nested orders once', () => {
     const fill = (time, price, quantity) => ({time,price,quantity});
-    const child = {order_id:'2',asset_type:'EQUITY',instruction:'SELL',status:'CANCELED',child_orders:[],executions:[
+    const child = {order_id:'2',supported_asset:true,instruction:'SELL',status:'CANCELED',child_orders:[],executions:[
         fill('2026-10-28T03:59:00Z','11','1'),fill('2026-10-28T04:00:00Z','15','3')]};
     const parent = {...child,order_id:'1',instruction:'BUY',status:'FILLED',child_orders:[child],executions:[
         fill('2026-10-27T04:00:00Z','10','3'),fill('2026-10-27T04:01:00Z','12','1')]};
-    for (const asset_type of ['ETF','COLLECTIVE_INVESTMENT']) {
-        assert.equal(todayFills([{...child,asset_type}],'2026-10-27').length,1);
-    }
-    assert.equal(todayFills([{...child,asset_type:'OPTION'}],'2026-10-27').length,0);
+    assert.equal(todayFills([{...child,supported_asset:false}],'2026-10-27').length,0);
     const rows = todayFills([child,parent],'2026-10-27');
     assert.deepEqual(rows.map(r=>[r.order.order_id,r.qty,r.price,r.amount]),[['2',1,11,11],['1',4,10.5,42]]);
     assert.equal(rows[1].legs[0].price,'12');

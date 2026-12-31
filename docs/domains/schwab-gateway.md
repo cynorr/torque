@@ -566,6 +566,8 @@ MAX_BREAKOUT_OFFSET_RATIO
 
 - Symbol 有效。
 - 交易资产为股票或 ETF。报价 assetMainType 和原订单腿 assetType 均接受 EQUITY、ETF、COLLECTIVE_INVESTMENT。新单和改单请求仍统一发送 EQUITY。
+- 订单映射保留原始 asset_type，按 HOLDINGS_ASSET_TYPES 生成 supported_asset。未知或缺失类型不进入持仓订单、成交统计或保护单操作。前端只读映射结果，不维护品种名单。
+- released_child 表示订单是已成交 BUY / SELL_SHORT TRIGGER 的直接子单。同一 ID 的顶层副本沿用此标记。它只替代保护单的 editable 条件，仍须满足时段、结构、状态及提交时的持仓校验。
 - 数量为正整数。
 - 价格为有效的有限正数。
 - 买入单笔金额不超过配置上限；市价卖出和修改止损不受该上限限制。

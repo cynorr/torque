@@ -123,19 +123,41 @@ async def test_active_entry_child_does_not_reserve_current_holding(strategy):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('asset_type', ['EQUITY', 'ETF', 'COLLECTIVE_INVESTMENT'])
+async def test_released_stop_edit_with_standalone_copy(strategy, asset_type):
+    trade, server = strategy
+    stop = raw_order(124, status='WORKING', stopPrice='62.26', editable=False)
+    parent = raw_order(123, orderStrategyType='TRIGGER', status='FILLED', childOrderStrategies=[stop])
+    parent['orderLegCollection'][0]['instruction'] = 'BUY'
+    for order in (parent, stop):
+        order['orderLegCollection'][0]['instrument']['assetType'] = asset_type
+    server.order_list = [stop, parent]
+    await trade.action('stop', {'new_stop': '63.00'}, '124')
+    copies = [o for o in broker.flatten_orders(trade.runtime.state.orders) if o['order_id'] == '124']
+    assert len(copies) == 2 and all(o['supported_asset'] and o['released_child'] for o in copies)
+    assert [method for method, _ in payloads(server)] == ['PUT']
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('changes, fills, writes', [
     ({'buy_stop': '103'}, False, ['DELETE', 'POST']),
     ({'sell_stop': '96', 'child_id': '124'}, False, ['PUT']),
     ({'buy_stop': '103', 'sell_stop': '96', 'child_id': '124'}, False, ['DELETE', 'POST']),
     ({'buy_stop': '103', 'sell_stop': '96', 'child_id': '124'}, True, ['DELETE']),
 ])
-async def test_breakout_edit_reuses_child_id_or_cancels_before_recreating(strategy, changes, fills, writes):
+@pytest.mark.parametrize('asset_type', ['EQUITY', 'ETF', 'COLLECTIVE_INVESTMENT'])
+async def test_breakout_edit_reuses_child_id_or_cancels_before_recreating(strategy, changes, fills, writes, asset_type):
     trade, server = strategy
     child = raw_order(124, status='AWAITING_PARENT_ORDER', stopPrice='95', editable=False)
     parent = raw_order(123, orderStrategyType='TRIGGER', childOrderStrategies=[child],
                        duration='DAY', stopPrice='102', editable=False)
     parent['childOrderStrategies'].insert(0, raw_order(122, status='REPLACED', stopPrice='94'))
     parent['orderLegCollection'][0]['instruction'] = 'BUY'
+    for order in (parent, child):
+        order['orderLegCollection'][0]['instrument']['assetType'] = asset_type
+    mapped = broker.map_order(parent)
+    pending = mapped['child_orders'][-1]
+    assert mapped['supported_asset'] and pending['supported_asset'] and not pending['released_child']
     server.order_list = [parent]
 
     def replace(request):
